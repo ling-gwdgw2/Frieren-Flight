@@ -460,10 +460,11 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
      */
     private static void renderFireBeamAndShockwaves(PoseStack poseStack, MultiBufferSource bufferSource,
                                                    float progress, float ticks, Vec3 camRight, Vec3 camUp) {
-        if (progress < 0.60f) return;
+        if (progress <= 0.60f) return;
 
         float beamProgress = Mth.clamp((progress - 0.60f) / 0.35f, 0.0f, 1.0f);
         float height = beamProgress * 28.0f;
+        if (height < 0.05f) return;
         float halfW = (0.52f + 0.12f * Mth.sin(ticks * 0.7f)) * beamProgress;
         float vScroll = -ticks * 0.18f;
 
@@ -519,10 +520,12 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
         }
 
         // B2. 4 Rushing Skyward Shockwave Rings shooting up the beam into the clouds
+        double safeHeight = Math.max(1.0, height);
         for (int k = 0; k < 4; k++) {
-            double ringY = ((ticks * 0.85 + k * 7.0) % Math.max(1.0, height));
-            double ringRadius = (0.60 + 0.10 * (ringY / height)) * beamProgress;
-            float ringFade = (float) (1.0 - (ringY / height));
+            double ringY = ((ticks * 0.85 + k * 7.0) % safeHeight);
+            double heightFrac = Mth.clamp(ringY / safeHeight, 0.0, 1.0);
+            double ringRadius = (0.60 + 0.10 * heightFrac) * beamProgress;
+            float ringFade = (float) (1.0 - heightFrac);
             arc(lines, mat, new Vec3(0, ringY, 0), u, v, ringRadius, 0.028f, beamProgress * ringFade * 0.75f, 0.90f, 0.35f, 1.0f, Math.PI * 2);
         }
 

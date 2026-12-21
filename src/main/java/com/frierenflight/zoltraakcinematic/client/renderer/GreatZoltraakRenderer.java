@@ -79,12 +79,12 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
 
          flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
          double sealRadius = 9.3 * (0.65 + 0.35 * ease(t / 13.0F));
+         double rot = t * 0.03;
+         Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot)));
+         Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot)));
          boolean behindSeal = camera.dot(dir) < -0.08;
          if (!behindSeal) {
-            double rot = t * 0.03;
-            Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot)));
-            Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot)));
-            seal(buffers, mat, dir, ru, rv, sealRadius, ease(t / 3.0F) * fade);
+            seal(buffers, mat, dir, ru, rv, sealRadius, ease(t / 3.0F) * fade, e.black());
          }
 
          double inflate = ease((t - 10.0F) / 10.0F);
@@ -167,7 +167,7 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          }
 
          if (behindSeal) {
-            seal(buffers, mat, dir, u, v, sealRadius, ease(t / 3.0F) * fade);
+            seal(buffers, mat, dir, ru, rv, sealRadius, ease(t / 3.0F) * fade, e.black());
          }
 
          pose.popPose();
@@ -308,10 +308,11 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       vertex(b, m, a.add(w), 0.0F, 1.0F, ageNorm, spanNorm, widthNorm, alpha);
    }
 
-   private static void seal(MultiBufferSource buffers, Matrix4f m, Vec3 dir, Vec3 u, Vec3 v, double radius, float alpha) {
-      VertexConsumer b = buffers.getBuffer(ZoltraakRenderTypes.ZOL_CIRCLE);
+   private static void seal(MultiBufferSource buffers, Matrix4f m, Vec3 dir, Vec3 u, Vec3 v, double radius, float alpha, boolean black) {
+      RenderType circleType = black ? ZoltraakRenderTypes.BLACK_CIRCLE : ZoltraakRenderTypes.ZOL_CIRCLE;
+      VertexConsumer b = buffers.getBuffer(circleType);
       quad(b, m, dir.scale(-0.08), u.scale(radius), v.scale(radius), 1.0F, 1.0F, 1.0F, alpha);
-      flush(buffers, ZoltraakRenderTypes.ZOL_CIRCLE);
+      flush(buffers, circleType);
    }
 
    private static void ring(VertexConsumer b, Matrix4f m, Vec3 c, Vec3 u, Vec3 v, double r, float w, float alpha, float red, float green, float blue) {

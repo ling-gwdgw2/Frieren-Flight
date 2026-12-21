@@ -53,7 +53,10 @@ void main() {
     if (baseR > 1.0) discard;
 
     float t = GameTime * 1.8 + progress * 2.2 + seedVal * 7.9;
-    float angle = atan(baseShape.y, baseShape.x);
+    float angle = 0.0;
+    if (dot(baseShape, baseShape) > 1.0e-8) {
+        angle = atan(baseShape.y, baseShape.x);
+    }
     vec2 angDir = vec2(cos(angle), sin(angle));
 
     // Domain-warped FBM creates billowing, non-oval vapor wisps that fray apart cleanly over time

@@ -108,6 +108,8 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
     private static final RawAnimation ANIM_DEATH = RawAnimation.begin().thenPlayAndHold("death");
 
     private boolean scaledHealthInitialized = false;
+    private QualCataclysmicGoal cataclysmicGoal;
+    private int pendingCataclysmicCooldown = -1;
     private int lastKnownPlayerCount = 1;
     private int healthScalingCheckTimer = 0;
     private int spellCastCooldown = 40;
@@ -243,7 +245,12 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
 
         // Hierarchical Boss AI Goals:
         // Priority 1: Phase 4 Cataclysmic Overdrive Ultimate (HP < 20%)
-        this.goalSelector.addGoal(1, new QualCataclysmicGoal(this));
+        this.cataclysmicGoal = new QualCataclysmicGoal(this);
+        if (this.pendingCataclysmicCooldown >= 0) {
+            this.cataclysmicGoal.setCooldown(this.pendingCataclysmicCooldown);
+            this.pendingCataclysmicCooldown = -1;
+        }
+        this.goalSelector.addGoal(1, this.cataclysmicGoal);
         // Priority 2: Anti-Barrier Intelligence (Shadow Blink & Focused Dome Pressure)
         this.goalSelector.addGoal(2, new QualAntiBarrierGoal(this));
         // Priority 3: 4-Phase Combat Spellcasting Progression (Simultaneous with flight)
@@ -525,6 +532,11 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
         tag.putInt("Phase", getPhase());
         tag.putBoolean("ScaledHealth", this.scaledHealthInitialized);
         tag.putInt("LastKnownPlayerCount", this.lastKnownPlayerCount);
+        if (this.cataclysmicGoal != null) {
+            tag.putInt("CataclysmicCooldown", this.cataclysmicGoal.getCooldown());
+        } else if (this.pendingCataclysmicCooldown >= 0) {
+            tag.putInt("CataclysmicCooldown", this.pendingCataclysmicCooldown);
+        }
     }
 
     @Override
@@ -538,6 +550,14 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
         }
         if (tag.contains("LastKnownPlayerCount")) {
             this.lastKnownPlayerCount = tag.getInt("LastKnownPlayerCount");
+        }
+        if (tag.contains("CataclysmicCooldown")) {
+            int cd = Math.max(0, tag.getInt("CataclysmicCooldown"));
+            if (this.cataclysmicGoal != null) {
+                this.cataclysmicGoal.setCooldown(cd);
+            } else {
+                this.pendingCataclysmicCooldown = cd;
+            }
         }
     }
 

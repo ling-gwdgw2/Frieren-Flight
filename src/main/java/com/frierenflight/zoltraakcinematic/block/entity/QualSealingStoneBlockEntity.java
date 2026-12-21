@@ -65,6 +65,7 @@ public class QualSealingStoneBlockEntity extends BlockEntity {
 
         ServerLevel serverLevel = (ServerLevel) this.level;
         unsealTicks++;
+        this.setChanged();
 
         double cx = worldPosition.getX() + 0.5;
         double cy = worldPosition.getY() + 0.5;

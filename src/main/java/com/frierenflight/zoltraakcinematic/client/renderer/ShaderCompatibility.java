@@ -134,12 +134,12 @@ public final class ShaderCompatibility {
                try {
                   return Boolean.TRUE.equals(active.invoke(instance.invoke(null)));
                } catch (ReflectiveOperationException | LinkageError ex) {
-                  return unavailable(ex, method.equals("isShaderPackInUse"));
+                  return unavailable(ex, false);
                }
             };
          } catch (ClassNotFoundException ignored) {
          } catch (ReflectiveOperationException | LinkageError ex) {
-            return () -> unavailable(ex, method.equals("isShaderPackInUse"));
+            return () -> unavailable(ex, false);
          }
       }
       return () -> false;

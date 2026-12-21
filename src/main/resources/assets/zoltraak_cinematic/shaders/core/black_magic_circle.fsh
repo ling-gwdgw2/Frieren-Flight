@@ -49,7 +49,11 @@ void main() {
     float leadSpark = 0.0;
 
     if (formation < 0.999) {
-        float sweepAngle = fract((atan(-p_rot.x, p_rot.y) + 3.14159265) / 6.2831853);
+        float safeAtan = 0.0;
+        if (dot(p_rot, p_rot) > 1.0e-8) {
+            safeAtan = atan(-p_rot.x, p_rot.y);
+        }
+        float sweepAngle = fract((safeAtan + 3.14159265) / 6.2831853);
         float ringMask = smoothstep(sweepAngle - 0.02, sweepAngle, formation);
         float petalBloom = smoothstep(0.15, 0.90, formation);
         float petalRadiusMask = smoothstep(r / 0.62, (r / 0.62) - 0.08, petalBloom);

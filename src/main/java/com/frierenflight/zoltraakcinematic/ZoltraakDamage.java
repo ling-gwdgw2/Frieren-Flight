@@ -8,6 +8,7 @@ import io.redspace.ironsspellbooks.damage.SpellDamageSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.boss.EnderDragonPart;
 
 /**
  * Spell damage utility handling rapid invulnerability-frame bypass, multipart resolution, and magic resistance scaling.
@@ -44,6 +45,48 @@ public final class ZoltraakDamage {
             }
         }
         return null;
+    }
+
+    public static boolean isPreferredPart(Entity candidate, Entity existing) {
+        if (existing == null) {
+            return true;
+        }
+        boolean candHead = candidate instanceof EnderDragonPart part && "head".equals(part.name);
+        boolean existHead = existing instanceof EnderDragonPart part && "head".equals(part.name);
+        if (candHead != existHead) {
+            return candHead;
+        }
+        return (candidate instanceof EnderDragonPart) && !(existing instanceof EnderDragonPart);
+    }
+
+    /**
+     * Applies spell damage while preserving multipart hitboxes (such as Ender Dragon headshots)
+     * so hitting {@link EnderDragonPart} routes through {@code parentMob.hurt(part, ...)} instead
+     * of collapsing into a 25% body hit.
+     */
+    public static boolean applyToHitEntity(Entity rawEntity, LivingEntity resolvedTarget, float amount,
+                                           DamageSource source, SchoolType school, boolean rapid) {
+        if (rawEntity instanceof EnderDragonPart part) {
+            LivingEntity parent = resolvedTarget != null ? resolvedTarget : part.parentMob;
+            if (amount <= 0.0F || parent == null || parent.isDeadOrDying()) {
+                return false;
+            }
+            if (school != null) {
+                float resistMult = DamageSources.getResist(parent, school);
+                amount *= Math.max(0.0f, resistMult);
+                if (amount <= 0.0F) {
+                    return false;
+                }
+            }
+            if (rapid) {
+                parent.invulnerableTime = 0;
+            }
+            if (source.getEntity() instanceof LivingEntity attacker) {
+                attacker.setLastHurtMob(parent);
+            }
+            return part.parentMob.hurt(part, source, amount);
+        }
+        return apply(resolvedTarget, amount, source, school, rapid);
     }
 
     public static boolean apply(LivingEntity target, float amount, DamageSource source, boolean rapid) {

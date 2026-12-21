@@ -31,17 +31,26 @@ public class ZoltraakBarrageArrayRenderer {
     public static class ArrayState {
         public int introTicks = 0;
         public final int[] muzzleTicks = new int[FernBarrageSpell.BARRAGE_CIRCLE_COUNT];
-        public int lastSeenTick = 0;
+        public long lastSeenTick = -1L;
+        public long lastIntroTick = Long.MIN_VALUE;
         public int colorTheme = 0;
         public boolean wasCasting = false;
     }
 
     private static final Map<UUID, ArrayState> ACTIVE_ARRAYS = new HashMap<>();
 
+    public static void resetState() {
+        ACTIVE_ARRAYS.clear();
+        clearDeferred();
+    }
+
     public static void onCircleFired(LivingEntity caster, int circleIndex) {
         if (caster == null || circleIndex < 0 || circleIndex >= FernBarrageSpell.BARRAGE_CIRCLE_COUNT) return;
         ArrayState state = ACTIVE_ARRAYS.computeIfAbsent(caster.getUUID(), k -> new ArrayState());
         state.muzzleTicks[circleIndex] = 4; // 4 ticks of expanding shockwave ring
+        if (caster.level() != null) {
+            state.lastSeenTick = caster.level().getGameTime();
+        }
     }
 
     public static void clientTick() {
@@ -51,7 +60,7 @@ public class ZoltraakBarrageArrayRenderer {
             return;
         }
 
-        int currentTick = mc.player != null ? mc.player.tickCount : 0;
+        long currentTick = mc.level.getGameTime();
         Iterator<Map.Entry<UUID, ArrayState>> iter = ACTIVE_ARRAYS.entrySet().iterator();
 
         while (iter.hasNext()) {
@@ -65,8 +74,8 @@ public class ZoltraakBarrageArrayRenderer {
                 }
             }
 
-            // Clean up stale arrays if not updated within 10 ticks
-            if (currentTick - state.lastSeenTick > 10) {
+            // Clean up stale arrays if not updated within 10 ticks (monotonic level gameTime survives player respawn)
+            if (state.lastSeenTick >= 0 && (currentTick < state.lastSeenTick || currentTick - state.lastSeenTick > 10L)) {
                 iter.remove();
             }
         }
@@ -113,6 +122,7 @@ public class ZoltraakBarrageArrayRenderer {
 
     public static void renderArray(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
+        if (ShaderCompatibility.isShadowPass()) return;
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
@@ -123,7 +133,7 @@ public class ZoltraakBarrageArrayRenderer {
 
         MultiBufferSource.BufferSource bufferSource = mc.renderBuffers().bufferSource();
 
-        int gameTick = mc.player.tickCount;
+        long gameTick = mc.level.getGameTime();
 
         // Check local player and all nearby players
         List<LivingEntity> checkEntities = new ArrayList<>();
@@ -134,7 +144,7 @@ public class ZoltraakBarrageArrayRenderer {
             }
         }
 
-        // Update state and particles for all entities
+        // Update state and particles for all entities (tick-gated so animation speed is FPS-independent)
         boolean anyActive = false;
         for (LivingEntity living : checkEntities) {
             boolean isBarrage = false;
@@ -165,18 +175,30 @@ public class ZoltraakBarrageArrayRenderer {
                 }
             }
 
-            ArrayState state = ACTIVE_ARRAYS.computeIfAbsent(living.getUUID(), k -> new ArrayState());
+            ArrayState state = isBarrage
+                    ? ACTIVE_ARRAYS.computeIfAbsent(living.getUUID(), k -> new ArrayState())
+                    : ACTIVE_ARRAYS.get(living.getUUID());
+            if (state == null) {
+                continue;
+            }
             state.lastSeenTick = gameTick;
 
+            boolean newTick = state.lastIntroTick != gameTick;
             if (isBarrage) {
                 state.colorTheme = colorTheme;
                 state.wasCasting = true;
-                if (state.introTicks < 8) state.introTicks++;
+                if (newTick) {
+                    state.lastIntroTick = gameTick;
+                    if (state.introTicks < 8) state.introTicks++;
+                }
             } else {
                 if (state.wasCasting) {
                     state.wasCasting = false;
                 }
-                state.introTicks = Math.max(0, state.introTicks - 1);
+                if (newTick) {
+                    state.lastIntroTick = gameTick;
+                    state.introTicks = Math.max(0, state.introTicks - 1);
+                }
             }
 
             if (state.introTicks > 0) {
@@ -380,7 +402,8 @@ public class ZoltraakBarrageArrayRenderer {
                         float currentRadius = baseR * scaleEase;
                         float shockRadius = currentRadius * (0.95f + (1.0f - muzzleFrac) * 0.75f);
                         int fxAlpha = (int) (210 * muzzleFrac * scaleEase);
-                        renderDisc(poseStack, fxBuilder, shockRadius, fxAlpha, theme.ringR, theme.ringG, theme.ringB);
+                        // Pass theme.shockR/G/B so barrage_fx.fsh distinguishes Corrupted (dark violet) from Ordinary Magic
+                        renderDisc(poseStack, fxBuilder, shockRadius, fxAlpha, theme.shockR, theme.shockG, theme.shockB);
                         poseStack.popPose();
                     }
                 }

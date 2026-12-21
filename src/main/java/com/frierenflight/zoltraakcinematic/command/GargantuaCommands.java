@@ -94,15 +94,18 @@ public class GargantuaCommands {
                 pos = eye.add(look.scale(Math.max(1.5d, eye.distanceTo(los.getLocation()) - 1.5d)));
             }
 
-            Vec3 toHoleDir = pos.subtract(eye).normalize();
+            Vec3 toHole = pos.subtract(eye);
+            Vec3 toHoleDir = toHole.lengthSqr() > 1.0e-4d ? toHole.normalize() : look.normalize();
             Vec3 worldUp = new Vec3(0.0d, 1.0d, 0.0d);
             Vec3 holeRight = toHoleDir.cross(worldUp);
             holeRight = holeRight.lengthSqr() < 1.0e-5d ? new Vec3(1.0d, 0.0d, 0.0d) : holeRight.normalize();
-            Vec3 holeUp = holeRight.cross(toHoleDir).normalize();
+            Vec3 holeUpRaw = holeRight.cross(toHoleDir);
+            Vec3 holeUp = holeUpRaw.lengthSqr() < 1.0e-5d ? worldUp : holeUpRaw.normalize();
             double rollRad = Math.toRadians(3.8d);
             Vec3 tiltedUp = holeUp.scale(Math.cos(rollRad)).add(holeRight.scale(Math.sin(rollRad)));
             double grazingRad = Math.toRadians(5.8d);
-            spinAxis = tiltedUp.scale(Math.cos(grazingRad)).subtract(toHoleDir.scale(Math.sin(grazingRad))).normalize();
+            Vec3 axisRaw = tiltedUp.scale(Math.cos(grazingRad)).subtract(toHoleDir.scale(Math.sin(grazingRad)));
+            spinAxis = axisRaw.lengthSqr() < 1.0e-5d ? worldUp : axisRaw.normalize();
         } else {
             pos = source.getPosition().add(0, 22.0d, 0);
         }

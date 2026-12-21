@@ -222,7 +222,7 @@ public final class ExplosionPostProcessor {
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             int savedTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             if (depthSamplerId > 0 && GL11.glIsTexture(depthSamplerId)) {
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthSamplerId);
+                GlStateManager._bindTexture(depthSamplerId);
                 int cmpMode = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE);
                 if (cmpMode != GL14.GL_NONE) {
                     depthCompareSavedTex = depthSamplerId;
@@ -230,7 +230,7 @@ public final class ExplosionPostProcessor {
                     GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL14.GL_NONE);
                 }
             }
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, savedTex0);
+            GlStateManager._bindTexture(savedTex0);
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
 
             // Copy active scene into sceneCopy
@@ -293,7 +293,7 @@ public final class ExplosionPostProcessor {
             float flashStrength = ZoltraakCinematicClientConfig.isScreenFlashEnabled()
                     ? ZoltraakCinematicClientConfig.getFlashStrength()
                     : 0.0f;
-            float worldGlowFlag = !"OFF".equals(ZoltraakCinematicClientConfig.getWorldGlow()) ? 1.0f : 0.0f;
+            float worldGlowFlag = ZoltraakCinematicClientConfig.isWorldGlowActive(isShaderPack) ? 1.0f : 0.0f;
             float caFlag = ZoltraakCinematicClientConfig.isColorFringeEnabled() ? 1.0f : 0.0f;
             float impactFlag = ZoltraakCinematicClientConfig.isScreenFlashEnabled() ? 1.0f : 0.0f;
 
@@ -334,9 +334,9 @@ public final class ExplosionPostProcessor {
             if (depthCompareSavedTex > 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE0);
                 int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthCompareSavedTex);
+                GlStateManager._bindTexture(depthCompareSavedTex);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, depthCompareSavedMode);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
+                GlStateManager._bindTexture(prevTex0);
             }
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);

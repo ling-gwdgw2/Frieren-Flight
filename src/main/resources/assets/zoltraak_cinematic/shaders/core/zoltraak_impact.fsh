@@ -65,7 +65,10 @@ void main() {
 
     if (isSurface) {
         // MODE 1: Organic crater fracture scorch, superheated mana fissures & dual supersonic shock rings
-        float angle = atan(p.y, p.x);
+        float angle = 0.0;
+        if (dot(p, p) > 1.0e-8) {
+            angle = atan(p.y, p.x);
+        }
         vec2 polarWarp = vec2(cos(angle), sin(angle)) * (2.6 + r * 3.8);
         float fNoise = fbm(polarWarp + vec2(timeAnim * 0.12));
 

@@ -33,6 +33,10 @@ public final class CinematicRigController {
         return isEnabled() && activeTrack != null && !activeTrack.isComplete();
     }
 
+    public static int activePriority() {
+        return isPlaying() ? activeTrack.priority() : -1;
+    }
+
     public static float rigWeight() {
         return isPlaying() ? lastWeight : 0.0f;
     }

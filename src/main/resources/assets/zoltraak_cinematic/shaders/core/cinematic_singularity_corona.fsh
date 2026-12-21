@@ -34,7 +34,10 @@ void main() {
     float r = length(p);
     if (r > 1.0) discard;
 
-    float theta = atan(p.y, p.x);
+    float theta = 0.0;
+    if (dot(p, p) > 1.0e-8) {
+        theta = atan(p.y, p.x);
+    }
 
     // 1. Inward swirling spiral (driven by continuous GameTime and cyclic vertex age phase)
     float agePhase = sin(age * 0.02463994) * 0.25;

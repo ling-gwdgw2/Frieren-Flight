@@ -52,6 +52,17 @@ public class ZoltraakCinematicForgeMod {
         // Register event listeners
         DefenseEvents.register();
         FlightEvents.register();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                (net.minecraftforge.event.entity.EntityLeaveLevelEvent event) -> {
+                    if (!event.getLevel().isClientSide()
+                            && event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl
+                            && event.getEntity() instanceof com.frierenflight.zoltraakcinematic.entity.GargantuaEntity g) {
+                        g.reconstructSurfaceBlocks(sl);
+                    }
+                });
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                (net.minecraftforge.event.server.ServerStoppingEvent event) ->
+                        com.frierenflight.zoltraakcinematic.entity.GargantuaEntity.reconstructAllServerInstances());
 
         // Register Creative Tab contents
         modBus.addListener(this::buildCreativeModeTabContents);

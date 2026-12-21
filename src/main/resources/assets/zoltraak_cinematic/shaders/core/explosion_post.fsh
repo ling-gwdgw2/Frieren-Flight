@@ -306,7 +306,10 @@ void main() {
         float luma = dot(color, vec3(0.299, 0.587, 0.114));
         vec2 toCore = (vUv - blastUv) * vec2(aspect, 1.0);
         float radCore = length(toCore);
-        float ang = atan(toCore.y, toCore.x);
+        float ang = 0.0;
+        if (dot(toCore, toCore) > 1.0e-8) {
+            ang = atan(toCore.y, toCore.x);
+        }
         // Crisp anime radial shock lines radiating from the detonation center
         float rays = pow(0.5 + 0.5 * sin(ang * 26.0 + floor(dt * 2.0) * 1.9), 4.0) * smoothstep(0.10, 0.85, radCore);
 

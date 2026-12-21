@@ -166,20 +166,62 @@ public class QualFollowPlayerGoal extends Goal {
     }
 
     /**
-     * Prevents clipping into terrain, leaves, or mountains, keeping Qual airborne.
+     * Prevents clipping into terrain, leaves, or mountains while respecting cave/Nether ceilings
+     * so Qual stays inside enclosed arenas instead of pushing above roofs.
      */
     private double adjustAltitudeForTerrain(double x, double preferredY, double z) {
-        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos(x, preferredY, z);
+        int minY = qual.level().getMinBuildHeight() + 1;
+        int maxY = qual.level().getMaxBuildHeight() - 4;
+        LivingEntity refTarget = qual.getTarget();
+        double anchorY = (refTarget != null && refTarget.isAlive()) ? refTarget.getY() + 1.0 : qual.getY();
+        int scanStartY = Math.max(minY, Math.min(maxY, (int) Math.floor(Math.min(preferredY, anchorY + 1.0))));
 
-        // If preferred position is inside solid blocks, push upward
-        while (mpos.getY() < qual.level().getMaxBuildHeight() && !qual.level().isEmptyBlock(mpos)) {
+        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos(Math.floor(x), scanStartY, Math.floor(z));
+        if (!qual.level().isLoaded(mpos)) {
+            return preferredY;
+        }
+
+        // Check for an overhead ceiling within 16 blocks above the arena anchor
+        boolean hasCeiling = false;
+        double ceilingY = maxY;
+        for (int up = 1; up <= 16 && scanStartY + up <= maxY; up++) {
+            mpos.setY(scanStartY + up);
+            if (!qual.level().isEmptyBlock(mpos)) {
+                hasCeiling = true;
+                ceilingY = scanStartY + up;
+                break;
+            }
+        }
+
+        if (hasCeiling) {
+            // Stay safely below the ceiling (Qual is 2.8 blocks tall) and above the local floor
+            double maxSafeY = ceilingY - 3.2;
+            int floorScanStart = Math.max(minY, Math.min(maxY, (int) Math.floor(Math.min(preferredY, maxSafeY))));
+            double groundY = floorScanStart - 20.0;
+            for (int down = 0; down < 20 && floorScanStart - down >= minY; down++) {
+                mpos.setY(floorScanStart - down);
+                if (!qual.level().isEmptyBlock(mpos)) {
+                    groundY = (floorScanStart - down) + 1.0;
+                    break;
+                }
+            }
+            double minSafeY = Math.min(maxSafeY, groundY + 1.5);
+            return Math.max(minSafeY, Math.min(maxSafeY, preferredY));
+        }
+
+        // Open sky: if preferred position is inside solid terrain/trees, lift up cleanly (bounded)
+        int prefYInt = Math.max(minY, Math.min(maxY, (int) Math.floor(preferredY)));
+        mpos.setY(prefYInt);
+        int liftSteps = 0;
+        while (liftSteps < 16 && mpos.getY() < maxY && !qual.level().isEmptyBlock(mpos)) {
             mpos.move(0, 1, 0);
+            liftSteps++;
         }
         double clearY = mpos.getY();
 
         // Scan downwards to ensure clearance from terrain (minimum 3.5 blocks above ground)
         int steps = 0;
-        while (steps < 20 && mpos.getY() > qual.level().getMinBuildHeight() && qual.level().isEmptyBlock(mpos)) {
+        while (steps < 20 && mpos.getY() > minY && qual.level().isEmptyBlock(mpos)) {
             mpos.move(0, -1, 0);
             steps++;
         }

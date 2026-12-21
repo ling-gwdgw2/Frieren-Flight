@@ -167,12 +167,19 @@ void main() {
             // Crisp expanding shockwave / crater ripple ring
             float ringCore = exp(-pow((cr - 0.76) / max(pxW * 1.8, 0.015), 2.0)) * 1.15;
             float ringBloom = exp(-pow((cr - 0.76) * 10.0, 2.0)) * 0.28 * (1.0 - smoothstep(0.86, 1.0, cr));
-            float arcMod = 0.85 + 0.22 * valNoise2(vec2(atan(cp.y, cp.x) * 2.0 + anim * 0.5, cr * 4.0));
+            float arcAngle = 0.0;
+            if (dot(cp, cp) > 1.0e-8) {
+                arcAngle = atan(cp.y, cp.x);
+            }
+            float arcMod = 0.85 + 0.22 * valNoise2(vec2(arcAngle * 2.0 + anim * 0.5, cr * 4.0));
             col = mix(baseTint, vec3(1.10, 1.02, 0.86), clamp(ringCore * 0.40, 0.0, 1.0));
             alpha = clamp((ringCore + ringBloom) * arcMod * fade * ColorModulator.a, 0.0, 1.0);
         } else if (seedVal < 0.78) {
             // Molten Crater Fracture & Superheated Magma Fissure Ground Decal
-            float ang = atan(cp.y, cp.x);
+            float ang = 0.0;
+            if (dot(cp, cp) > 1.0e-8) {
+                ang = atan(cp.y, cp.x);
+            }
             vec2 dir = vec2(cos(ang), sin(ang));
             float nWarp = fbm2(dir * (2.8 + cr * 4.0) + vec2(progress * 0.6));
             vec2 crackP = cp * (4.2 + cr * 2.6) + vec2(cos(ang * 3.0), sin(ang * 5.0)) * 0.24;
@@ -192,7 +199,10 @@ void main() {
             alpha = clamp((fissureMask * 1.15 * emberPulse + craterCore * 0.72) * edgeFade * fade * ColorModulator.a, 0.0, 1.0);
         } else {
             // Crisp swirling golden-orange flame ribbons confined strictly to outer dome perimeter
-            float angle = atan(cp.y, cp.x);
+            float angle = 0.0;
+            if (dot(cp, cp) > 1.0e-8) {
+                angle = atan(cp.y, cp.x);
+            }
             vec2 angDir = vec2(cos(angle), sin(angle));
             float wNoise = fbm2(angDir * 3.2 + vec2(anim * 0.38, -anim * 0.44));
             float ringEnv = smoothstep(0.62, 0.72, cr) * (1.0 - smoothstep(0.84, 0.96, cr));
@@ -333,7 +343,10 @@ void main() {
     float r = radialDist;
     if (r > 1.0) discard;
 
-    float angle = atan(p.y, p.x);
+    float angle = 0.0;
+    if (dot(p, p) > 1.0e-8) {
+        angle = atan(p.y, p.x);
+    }
     vec3 color = vec3(0.0);
     float alpha = 0.0;
     vec2 angDir = vec2(cos(angle), sin(angle));

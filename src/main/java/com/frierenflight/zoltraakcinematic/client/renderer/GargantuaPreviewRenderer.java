@@ -51,6 +51,7 @@ public final class GargantuaPreviewRenderer {
     // Smoothly interpolated preview coordinates to eliminate frame jitter
     private static Vec3 smoothedTargetPos = null;
     private static Vec3 smoothedSpinAxis = null;
+    private static long lastSmoothNanos = 0L;
 
     // Deferred state for Iris / Oculus shaderpack compatibility pass
     private static PoseStack deferredPose;
@@ -124,6 +125,7 @@ public final class GargantuaPreviewRenderer {
             if (fadeTicks == 0) {
                 smoothedTargetPos = null;
                 smoothedSpinAxis = null;
+                lastSmoothNanos = 0L;
             }
         }
     }
@@ -138,6 +140,7 @@ public final class GargantuaPreviewRenderer {
         wasSelectedLastTick = false;
         smoothedTargetPos = null;
         smoothedSpinAxis = null;
+        lastSmoothNanos = 0L;
         clearDeferred();
     }
 
@@ -322,6 +325,7 @@ public final class GargantuaPreviewRenderer {
         if (ShaderCompatibility.useFullDetailPass()) {
             if (ShaderCompatibility.isShadowPass()) return;
 
+            updateSmoothedTarget(mc, partialTick);
             deferredPose = new PoseStack();
             deferredPose.last().pose().set(poseStack.last().pose());
             deferredPose.last().normal().set(poseStack.last().normal());
@@ -332,8 +336,32 @@ public final class GargantuaPreviewRenderer {
             return;
         }
 
+        updateSmoothedTarget(mc, partialTick);
         MultiBufferSource.BufferSource bufferSource = mc.renderBuffers().bufferSource();
         renderPreviewGeometry(poseStack, bufferSource, camera, partialTick);
+    }
+
+    private static void updateSmoothedTarget(Minecraft mc, float partialTick) {
+        if (mc.level == null || mc.player == null) return;
+
+        // Compute exact 1:1 raycast target position and 3D spinAxis shared with GargantuaSpell.onCast
+        Vec3 rawTargetPos = GargantuaSpell.computeTargetPosition(mc.level, mc.player, partialTick);
+        Vec3 rawSpinAxis = GargantuaSpell.computeSpinAxis(mc.player, rawTargetPos, partialTick);
+
+        long now = System.nanoTime();
+        double dtSec = lastSmoothNanos == 0L ? (1.0d / 60.0d) : Mth.clamp((now - lastSmoothNanos) * 1.0e-9d, 0.0d, 0.25d);
+        lastSmoothNanos = now;
+
+        if (smoothedTargetPos == null || smoothedTargetPos.distanceToSqr(rawTargetPos) > 64.0d) {
+            smoothedTargetPos = rawTargetPos;
+            smoothedSpinAxis = rawSpinAxis;
+        } else {
+            // FPS-independent exponential smoothing (~0.40 lerp per frame at 60 FPS)
+            double alpha = 1.0d - Math.exp(-30.65d * dtSec);
+            smoothedTargetPos = smoothedTargetPos.lerp(rawTargetPos, alpha);
+            Vec3 lerpedAxis = smoothedSpinAxis.lerp(rawSpinAxis, alpha);
+            smoothedSpinAxis = lerpedAxis.lengthSqr() > 1.0e-6d ? lerpedAxis.normalize() : rawSpinAxis;
+        }
     }
 
     private static void renderPreviewGeometry(PoseStack poseStack, MultiBufferSource.BufferSource buffers,
@@ -343,19 +371,9 @@ public final class GargantuaPreviewRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
 
-        // Compute exact 1:1 raycast target position and 3D spinAxis shared with GargantuaSpell.onCast
-        Vec3 rawTargetPos = GargantuaSpell.computeTargetPosition(mc.level, mc.player, partialTick);
-        Vec3 rawSpinAxis = GargantuaSpell.computeSpinAxis(mc.player, rawTargetPos, partialTick);
-
-        if (smoothedTargetPos == null || smoothedTargetPos.distanceToSqr(rawTargetPos) > 64.0d) {
-            smoothedTargetPos = rawTargetPos;
-            smoothedSpinAxis = rawSpinAxis;
-        } else {
-            smoothedTargetPos = smoothedTargetPos.lerp(rawTargetPos, 0.40d);
-            smoothedSpinAxis = smoothedSpinAxis.lerp(rawSpinAxis, 0.40d).normalize();
-        }
-
-        Vec3 targetPos = smoothedTargetPos;
+        Vec3 targetPos = smoothedTargetPos != null
+                ? smoothedTargetPos
+                : GargantuaSpell.computeTargetPosition(mc.level, mc.player, partialTick);
 
         boolean isCasting = isCurrentlyCastingGargantua();
         float castProgress = isCasting ? Mth.clamp(ClientMagicData.getCastCompletionPercent(), 0.0f, 1.0f) : 0.0f;

@@ -428,7 +428,7 @@ public final class ZoltraakEmbeddiumConfig {
                         "explosion_gold_sparks",
                         "config.zoltraak_cinematic.option.explosion_gold_sparks",
                         2, 32, 1,
-                        v -> Component.translatable("config.zoltraak_cinematic.option.explosion_gold_sparks.value", v * 10),
+                        v -> Component.literal(String.valueOf(v * 10)),
                         OptionImpact.LOW,
                         v -> safeSetInt(ZoltraakCinematicClientConfig.EXPLOSION_GOLD_SPARKS, v * 10),
                         () -> snapToRange(ZoltraakCinematicClientConfig.getExplosionGoldSparks() / 10.0f, 2, 32, 1)
@@ -437,7 +437,7 @@ public final class ZoltraakEmbeddiumConfig {
                         "explosion_stars",
                         "config.zoltraak_cinematic.option.explosion_stars",
                         2, 40, 1,
-                        v -> Component.translatable("config.zoltraak_cinematic.option.explosion_stars.value", v * 4),
+                        v -> Component.literal(String.valueOf(v * 4)),
                         OptionImpact.LOW,
                         v -> safeSetInt(ZoltraakCinematicClientConfig.EXPLOSION_FOUR_POINT_STARS, v * 4),
                         () -> snapToRange(ZoltraakCinematicClientConfig.getExplosionFourPointStars() / 4.0f, 2, 40, 1)
@@ -446,7 +446,7 @@ public final class ZoltraakEmbeddiumConfig {
                         "explosion_parabola",
                         "config.zoltraak_cinematic.option.explosion_parabola",
                         2, 40, 1,
-                        v -> Component.translatable("config.zoltraak_cinematic.option.explosion_parabola.value", v * 4),
+                        v -> Component.literal(String.valueOf(v * 4)),
                         OptionImpact.LOW,
                         v -> safeSetInt(ZoltraakCinematicClientConfig.EXPLOSION_PARABOLA_STREAMS, v * 4),
                         () -> snapToRange(ZoltraakCinematicClientConfig.getExplosionParabolaStreams() / 4.0f, 2, 40, 1)
@@ -469,8 +469,8 @@ public final class ZoltraakEmbeddiumConfig {
                         "config.zoltraak_cinematic.option.explosion_cross_rays",
                         0, 12, 1,
                         v -> v <= 0
-                                ? Component.translatable("config.zoltraak_cinematic.option.explosion_cross_rays.off")
-                                : Component.translatable("config.zoltraak_cinematic.option.explosion_cross_rays.value", v * 2),
+                                ? Component.translatable("config.zoltraak_cinematic.world_glow.off")
+                                : Component.literal(String.valueOf(v * 2)),
                         OptionImpact.LOW,
                         v -> safeSetInt(ZoltraakCinematicClientConfig.EXPLOSION_CROSS_RAYS, v),
                         () -> snapToRange(ZoltraakCinematicClientConfig.getExplosionCrossRays(), 0, 12, 1)
@@ -479,7 +479,7 @@ public final class ZoltraakEmbeddiumConfig {
                         "explosion_suction",
                         "config.zoltraak_cinematic.option.explosion_suction",
                         0, 30, 1,
-                        v -> Component.translatable("config.zoltraak_cinematic.option.explosion_suction.value", v * 2),
+                        v -> Component.literal(String.valueOf(v * 2)),
                         OptionImpact.LOW,
                         v -> safeSetInt(ZoltraakCinematicClientConfig.EXPLOSION_SUCTION_LINES, v * 2),
                         () -> snapToRange(ZoltraakCinematicClientConfig.getExplosionSuctionLines() / 2.0f, 0, 30, 1)

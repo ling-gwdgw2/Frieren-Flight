@@ -82,6 +82,7 @@ public final class GargantuaPostProcessor {
     private static final Vector3f SCRATCH_EYE_DISK_U = new Vector3f();
     private static final Vector4f SCRATCH_CORNER = new Vector4f();
     private static final int[] SCRATCH_BOUNDS = new int[4];
+    private static final int[] SCRATCH_SCISSOR_BOX = new int[4];
     private static final float[] SCRATCH_CLEAR_COLOR = new float[4];
 
     public static void clearDeferredIrisPass() {
@@ -239,6 +240,9 @@ public final class GargantuaPostProcessor {
         boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean prevScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        if (prevScissor) {
+            GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, SCRATCH_SCISSOR_BOX);
+        }
         boolean prevStencil = GL11.glIsEnabled(GL11.GL_STENCIL_TEST);
         GL11.glGetFloatv(GL11.GL_COLOR_CLEAR_VALUE, SCRATCH_CLEAR_COLOR);
         ShaderInstance prevShader = RenderSystem.getShader();
@@ -272,7 +276,7 @@ public final class GargantuaPostProcessor {
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             int savedTex0Binding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             if (depthSamplerId > 0 && GL11.glIsTexture(depthSamplerId)) {
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthSamplerId);
+                GlStateManager._bindTexture(depthSamplerId);
                 int cmpMode = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE);
                 if (cmpMode != GL14.GL_NONE) {
                     depthCompareSavedTex = depthSamplerId;
@@ -281,7 +285,7 @@ public final class GargantuaPostProcessor {
                 }
             }
             int noiseId = getNoiseTextureId(mc);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, savedTex0Binding);
+            GlStateManager._bindTexture(savedTex0Binding);
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
 
             SCRATCH_INV_PROJ.set(projection).invert();
@@ -548,16 +552,21 @@ public final class GargantuaPostProcessor {
             if (depthCompareSavedTex > 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE0);
                 int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthCompareSavedTex);
+                GlStateManager._bindTexture(depthCompareSavedTex);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, depthCompareSavedMode);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
+                GlStateManager._bindTexture(prevTex0);
             }
             GL11.glClearColor(SCRATCH_CLEAR_COLOR[0], SCRATCH_CLEAR_COLOR[1], SCRATCH_CLEAR_COLOR[2], SCRATCH_CLEAR_COLOR[3]);
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
             GlStateManager._viewport(0, 0, main.viewWidth, main.viewHeight);
-            if (prevScissor) GL11.glEnable(GL11.GL_SCISSOR_TEST); else GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            if (prevScissor) {
+                GL11.glScissor(SCRATCH_SCISSOR_BOX[0], SCRATCH_SCISSOR_BOX[1], SCRATCH_SCISSOR_BOX[2], SCRATCH_SCISSOR_BOX[3]);
+                GL11.glEnable(GL11.GL_SCISSOR_TEST);
+            } else {
+                GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            }
             if (prevStencil) GL11.glEnable(GL11.GL_STENCIL_TEST); else GL11.glDisable(GL11.GL_STENCIL_TEST);
             if (prevDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (prevCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
@@ -612,13 +621,13 @@ public final class GargantuaPostProcessor {
                 }
             }
 
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
+            GlStateManager._bindTexture(prevTex);
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
         }
     }
 
     private static void initRgba16fTarget(int fbo, int tex, int w, int h) {
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+        GlStateManager._bindTexture(tex);
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA16F, w, h, 0, GL11.GL_RGBA, GL11.GL_FLOAT, (ByteBuffer) null);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);

@@ -59,8 +59,9 @@ public final class ExplosionChargeRenderer {
 
     private static final class ChargeState {
         int introTicks = 0;
-        int lastSeenTick = 0;
-        int lastIntroTick = -1;
+        long lastSeenTick = -1L;
+        long lastIntroTick = Long.MIN_VALUE;
+        long lastTargetNanos = 0L;
         float smoothedProgress = 0.0F;
         boolean castingNow = false;
         boolean releasing = false;
@@ -111,7 +112,7 @@ public final class ExplosionChargeRenderer {
             resetState();
             return;
         }
-        int tick = mc.player != null ? mc.player.tickCount : 0;
+        long tick = mc.level.getGameTime();
         Iterator<Map.Entry<UUID, ChargeState>> it = ACTIVE.entrySet().iterator();
         while (it.hasNext()) {
             ChargeState s = it.next().getValue();
@@ -133,7 +134,7 @@ public final class ExplosionChargeRenderer {
                 s.outroTicks = 0;
                 s.outroMaxTicks = s.firedRelease ? 44 : 22;
             }
-            if (tick - s.lastSeenTick > 10 && s.introTicks <= 0 && !s.releasing) {
+            if ((s.lastSeenTick < 0L || tick < s.lastSeenTick || tick - s.lastSeenTick > 10L) && s.introTicks <= 0 && !s.releasing) {
                 it.remove();
             }
         }
@@ -159,7 +160,8 @@ public final class ExplosionChargeRenderer {
         if (mc.level == null) return;
 
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        int gameTick = mc.player != null ? mc.player.tickCount : 0;
+        long gameTick = mc.level.getGameTime();
+        long nowNanos = System.nanoTime();
         List<LivingEntity> candidates = new ArrayList<>();
         boolean anyActive = false;
 
@@ -172,7 +174,6 @@ public final class ExplosionChargeRenderer {
                     && (mc.player == null || living.distanceToSqr(mc.player) > 512.0 * 512.0)) {
                 continue;
             }
-            candidates.add(living);
 
             boolean isCastingExplosion = false;
             float progress = 0.0F;
@@ -195,7 +196,14 @@ public final class ExplosionChargeRenderer {
                 }
             }
 
-            ChargeState state = ACTIVE.computeIfAbsent(living.getUUID(), k -> new ChargeState());
+            // Avoid allocating map entries for every idle mob within 512 blocks
+            ChargeState state = isCastingExplosion
+                    ? ACTIVE.computeIfAbsent(living.getUUID(), k -> new ChargeState())
+                    : ACTIVE.get(living.getUUID());
+            if (state == null) {
+                continue;
+            }
+            candidates.add(living);
             state.lastSeenTick = gameTick;
             state.castingNow = isCastingExplosion;
 
@@ -220,7 +228,12 @@ public final class ExplosionChargeRenderer {
                     state.smoothedProgress = Mth.clamp(state.smoothedProgress + stepPerTick, 0.0F, 0.98F);
                 }
                 Vec3 rawTarget = ExplosionSpell.computeTargetPosition(mc.level, living, partial, ExplosionSpell.CAST_RANGE);
-                state.smoothedTarget = state.smoothedTarget == null ? rawTarget : state.smoothedTarget.lerp(rawTarget, 0.25);
+                double dtSec = (state.lastTargetNanos > 0L)
+                        ? Mth.clamp((nowNanos - state.lastTargetNanos) * 1.0e-9d, 0.0d, 0.1d)
+                        : (1.0d / 60.0d);
+                state.lastTargetNanos = nowNanos;
+                double alpha = 1.0d - Math.exp(-17.0d * dtSec);
+                state.smoothedTarget = state.smoothedTarget == null ? rawTarget : state.smoothedTarget.lerp(rawTarget, alpha);
                 state.anchorCasterWorld = living.getPosition(partial);
                 state.anchorStaffWorld = ZoltraakCinematicBeamEntity.getStaffAnchorPos(living, partial);
                 state.anchorTargetWorld = state.smoothedTarget;

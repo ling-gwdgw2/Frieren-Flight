@@ -284,7 +284,8 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             return (float) this.tickCount + partialTicks;
         }
         float age = (float) (this.level().getGameTime() - start) + partialTicks;
-        if (age < 0.0f || age > (float) (this.tickCount + 40)) {
+        // Preserve synced start tick for late-tracking clients (only reject negative or impossibly stale ages)
+        if (age < 0.0f || age > (float) (getMaxLifetimeTicks() + 100)) {
             return (float) this.tickCount + partialTicks;
         }
         return Math.max(0.0f, age);
@@ -574,6 +575,9 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         }
     }
 
+    private static final java.util.Set<GargantuaEntity> ACTIVE_SERVER_INSTANCES =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     @Override
     public void remove(RemovalReason reason) {
         if (!this.level().isClientSide() && this.level() instanceof ServerLevel serverLevel) {
@@ -585,15 +589,27 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         }
     }
 
-    private void reconstructSurfaceBlocks(ServerLevel level) {
+    public void reconstructSurfaceBlocks(ServerLevel level) {
+        ACTIVE_SERVER_INSTANCES.remove(this);
         if (!ZoltraakCinematicConfig.isReconstructBlocksEnabled() || tornBlocksHistory.isEmpty()) return;
         for (Map.Entry<BlockPos, BlockState> entry : tornBlocksHistory.entrySet()) {
             BlockPos bp = entry.getKey();
-            if (level.getBlockState(bp).isAir()) {
+            if (level.isLoaded(bp) && level.getBlockState(bp).isAir()) {
                 level.setBlock(bp, entry.getValue(), 3);
             }
         }
         tornBlocksHistory.clear();
+    }
+
+    public static void reconstructAllServerInstances() {
+        for (GargantuaEntity g : java.util.List.copyOf(ACTIVE_SERVER_INSTANCES)) {
+            if (g.level() instanceof ServerLevel sl) {
+                g.reconstructSurfaceBlocks(sl);
+            } else {
+                ACTIVE_SERVER_INSTANCES.remove(g);
+            }
+        }
+        ACTIVE_SERVER_INSTANCES.clear();
     }
 
     private static final class ClientHandler {
@@ -691,6 +707,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             this.liveDebrisCount++;
             if (ZoltraakCinematicConfig.isReconstructBlocksEnabled()) {
                 tornBlocksHistory.putIfAbsent(targetPos.immutable(), state);
+                ACTIVE_SERVER_INSTANCES.add(this);
             }
 
             FallingBlockEntity falling = FallingBlockEntity.fall(level, targetPos, state);
@@ -740,7 +757,8 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         float tidalPct = (float) ZoltraakCinematicConfig.getTidalDamage();
         double baseAccel = ZoltraakCinematicConfig.getPullStrength();
         boolean doDamageTick = (this.tickCount % 8 == 0);
-        Set<UUID> damagedThisTick = doDamageTick ? new HashSet<>() : null;
+        java.util.Map<UUID, Entity> tidalHits = doDamageTick ? new java.util.LinkedHashMap<>() : null;
+        java.util.Map<UUID, Double> tidalDists = doDamageTick ? new java.util.HashMap<>() : null;
         int seenDebris = 0;
 
         for (Entity e : list) {
@@ -761,32 +779,16 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             double d = delta.length();
             if (d < 0.001) d = 0.001;
 
-            // --- DAMAGE LOGIC (Accretion Disk & Event Horizon) ---
+            // --- DAMAGE SELECTION (Accretion Disk & Event Horizon) ---
             if (doDamageTick && boxDist <= diskRadius) {
                 LivingEntity targetLiving = ZoltraakDamage.resolveLivingTarget(e);
-
-                if (targetLiving != null && targetLiving.isAlive() && !isEntityImmuneToVortex(targetLiving, caster)
-                        && damagedThisTick.add(targetLiving.getUUID())) {
-                    Entity damageCauser = (targetLiving instanceof Player && caster != null) ? caster : this;
-                    DamageSource damageSource = GargantuaDamage.source(level, this, damageCauser);
-                    if (caster instanceof Player player) {
-                        targetLiving.setLastHurtByPlayer(player);
-                    }
-
-                    float spellPowerMult = Math.max(0.1f, getSpellPower() / 500.0f);
-                    float maxTidalCap = 200.0f * spellPowerMult;
-                    float dmg;
-                    if (boxDist <= eventHorizonDist) {
-                        dmg = Math.max(35.0f * spellPowerMult, targetLiving.getMaxHealth() * (tidalPct * spellPowerMult));
-                    } else {
-                        double proximity = (diskRadius - boxDist) / (diskRadius - eventHorizonDist);
-                        float plasmaFactor = (float) (0.30 + 0.70 * proximity);
-                        dmg = Math.max(20.0f * spellPowerMult, targetLiving.getMaxHealth() * (tidalPct * plasmaFactor * spellPowerMult));
-                    }
-                    dmg = Math.min(maxTidalCap, dmg);
-
-                    if (ZoltraakDamage.apply(targetLiving, dmg, damageSource, ModCinematicSchools.BLACK_HOLE.get(), true)) {
-                        noteSwallowed();
+                if (targetLiving != null && targetLiving.isAlive() && !isEntityImmuneToVortex(targetLiving, caster)) {
+                    UUID id = targetLiving.getUUID();
+                    Entity prev = tidalHits.get(id);
+                    if (prev == null || ZoltraakDamage.isPreferredPart(e, prev)
+                            || (!ZoltraakDamage.isPreferredPart(prev, e) && boxDist < tidalDists.get(id))) {
+                        tidalHits.put(id, e);
+                        tidalDists.put(id, boxDist);
                     }
                 }
             }
@@ -853,7 +855,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                     continue;
                 }
 
-                double proximity = (pullDist - d) / pullDist;
+                double proximity = Mth.clamp((pullDist - d) / pullDist, 0.0, 1.0);
                 double strength = baseAccel * (1.0 + proximity * 3.5);
                 Vec3 accel = delta.scale(strength / d);
 
@@ -867,6 +869,35 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 } else {
                     e.setDeltaMovement(e.getDeltaMovement().scale(0.92).add(accel));
                     e.hurtMarked = true;
+                }
+            }
+        }
+        if (doDamageTick && !tidalHits.isEmpty()) {
+            float spellPowerMult = Math.max(0.1f, getSpellPower() / 500.0f);
+            float maxTidalCap = 200.0f * spellPowerMult;
+            for (java.util.Map.Entry<UUID, Entity> entry : tidalHits.entrySet()) {
+                Entity rawEntity = entry.getValue();
+                LivingEntity targetLiving = ZoltraakDamage.resolveLivingTarget(rawEntity);
+                if (targetLiving == null || !targetLiving.isAlive()) continue;
+                double boxDist = tidalDists.get(entry.getKey());
+                Entity damageCauser = (targetLiving instanceof Player && caster != null) ? caster : this;
+                DamageSource damageSource = GargantuaDamage.source(level, this, damageCauser);
+                if (caster instanceof Player player) {
+                    targetLiving.setLastHurtByPlayer(player);
+                }
+
+                float dmg;
+                if (boxDist <= eventHorizonDist) {
+                    dmg = Math.max(35.0f * spellPowerMult, targetLiving.getMaxHealth() * (tidalPct * spellPowerMult));
+                } else {
+                    double proximity = Mth.clamp((diskRadius - boxDist) / (diskRadius - eventHorizonDist), 0.0, 1.0);
+                    float plasmaFactor = (float) (0.30 + 0.70 * proximity);
+                    dmg = Math.max(20.0f * spellPowerMult, targetLiving.getMaxHealth() * (tidalPct * plasmaFactor * spellPowerMult));
+                }
+                dmg = Math.min(maxTidalCap, dmg);
+
+                if (ZoltraakDamage.applyToHitEntity(rawEntity, targetLiving, dmg, damageSource, ModCinematicSchools.BLACK_HOLE.get(), true)) {
+                    noteSwallowed();
                 }
             }
         }
@@ -894,7 +925,8 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         }
 
         List<Entity> list = level.getEntities(this, blastBox, e -> e.isAlive() && !isEntityImmuneToVortex(e, caster));
-        Set<UUID> hitTargets = new HashSet<>();
+        java.util.Map<UUID, Entity> bestBlastHits = new java.util.LinkedHashMap<>();
+        java.util.Map<UUID, Double> bestBlastDists = new java.util.HashMap<>();
 
         float spellPowerMult = Math.max(0.1f, getSpellPower() / 500.0f);
         float baseBlast = ((float) ZoltraakCinematicConfig.getBlastDamage() * spellPowerMult);
@@ -905,7 +937,22 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         for (Entity e : list) {
             LivingEntity target = ZoltraakDamage.resolveLivingTarget(e);
             if (target == null || !target.isAlive() || isEntityImmuneToVortex(target, caster)) continue;
-            if (!hitTargets.add(target.getUUID())) continue;
+            double dist = Math.sqrt(e.getBoundingBox().distanceToSqr(center));
+            if (dist > blastRadius) continue;
+
+            UUID id = target.getUUID();
+            Entity prev = bestBlastHits.get(id);
+            if (prev == null || ZoltraakDamage.isPreferredPart(e, prev)
+                    || (!ZoltraakDamage.isPreferredPart(prev, e) && dist < bestBlastDists.get(id))) {
+                bestBlastHits.put(id, e);
+                bestBlastDists.put(id, dist);
+            }
+        }
+
+        for (java.util.Map.Entry<UUID, Entity> entry : bestBlastHits.entrySet()) {
+            Entity rawEntity = entry.getValue();
+            LivingEntity target = ZoltraakDamage.resolveLivingTarget(rawEntity);
+            if (target == null || !target.isAlive()) continue;
 
             Entity damageCauser = (target instanceof Player && caster != null) ? caster : this;
             DamageSource damageSource = GargantuaDamage.source(level, this, damageCauser);
@@ -913,10 +960,10 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 target.setLastHurtByPlayer(player);
             }
 
-            double dist = Math.sqrt(target.getBoundingBox().distanceToSqr(center));
+            double dist = bestBlastDists.get(entry.getKey());
             float falloff = (float) Math.max(0.25, 1.0 - dist / blastRadius);
             float finalDamage = baseDamage * falloff;
-            if (ZoltraakDamage.apply(target, finalDamage, damageSource, ModCinematicSchools.BLACK_HOLE.get(), false)) {
+            if (ZoltraakDamage.applyToHitEntity(rawEntity, target, finalDamage, damageSource, ModCinematicSchools.BLACK_HOLE.get(), false)) {
                 Vec3 push = target.position().subtract(center).normalize().scale(3.2 * falloff);
                 target.setDeltaMovement(target.getDeltaMovement().add(push));
                 target.hurtMarked = true;

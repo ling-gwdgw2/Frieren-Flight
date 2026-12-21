@@ -246,6 +246,9 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
     /** Ambient dark mana wisps floating around Qual. */
     private void renderSubtleDarkMiasma(QualBossEntity entity, Camera camera, float gameTime, PoseStack poseStack, MultiBufferSource bufferSource, boolean isOverdrive) {
         VertexConsumer glowBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
+        Matrix4f mat = poseStack.last().pose();
+        Vector3f camRight = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camera.rotation());
+        Vector3f camUp = new Vector3f(0.0F, 1.0F, 0.0F).rotate(camera.rotation());
         int particleCount = isOverdrive ? 8 : 5;
 
         for (int i = 0; i < particleCount; i++) {
@@ -266,13 +269,8 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
 
             if (alpha <= 4 || size <= 0.01f) continue;
 
-            poseStack.pushPose();
-            poseStack.translate(px, py, pz);
-            poseStack.mulPose(camera.rotation());
-
-            // Dark void / corrupted purple wisp
-            renderQuad(poseStack, glowBuilder, size, 110, 15, 160, alpha);
-            poseStack.popPose();
+            // Dark void / corrupted purple wisp (explicit camera basis keeps UV chirality identical on Forge 1.20.1 & NeoForge 1.21.1)
+            renderBillboardQuad(mat, glowBuilder, px, py, pz, camRight, camUp, size, 110, 15, 160, alpha);
         }
         flush(bufferSource, ZoltraakRenderTypes.BLACK_GLOW);
     }
@@ -283,21 +281,20 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
         poseStack.translate(0.0, 1.85, 1.35);
 
         float corePulse = 1.6f + 0.35f * Mth.sin(gameTime * 0.8f);
-        poseStack.pushPose();
-        poseStack.mulPose(camera.rotation());
+        Matrix4f coreMat = poseStack.last().pose();
+        Vector3f camRight = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camera.rotation());
+        Vector3f camUp = new Vector3f(0.0F, 1.0F, 0.0F).rotate(camera.rotation());
 
         VertexConsumer coronaBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.CORONA);
         int coronaAge = Mth.clamp(Math.round(gameTime % 255.0f), 0, 255);
-        renderQuad(poseStack, coronaBuilder, corePulse, coronaAge, 80, 255, 255);
+        renderBillboardQuad(coreMat, coronaBuilder, 0.0f, 0.0f, 0.0f, camRight, camUp, corePulse, coronaAge, 80, 255, 255);
         flush(bufferSource, ZoltraakRenderTypes.CORONA);
 
         if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
             VertexConsumer flareBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
-            renderQuad(poseStack, flareBuilder, corePulse * 1.8f, 230, 30, 255, 240);
+            renderBillboardQuad(coreMat, flareBuilder, 0.0f, 0.0f, 0.0f, camRight, camUp, corePulse * 1.8f, 230, 30, 255, 240);
             flush(bufferSource, ZoltraakRenderTypes.BLACK_GLOW);
         }
-
-        poseStack.popPose();
 
         VertexConsumer lightBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.LIGHT);
         Matrix4f mat = poseStack.last().pose();
@@ -361,6 +358,18 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
         renderQuad(poseStack, impactBuilder, radius, progressByte, 255, 255, alpha);
         poseStack.popPose();
         flush(bufferSource, ZoltraakRenderTypes.ZOL_IMPACT);
+    }
+
+    private static void renderBillboardQuad(Matrix4f mat, VertexConsumer builder,
+                                            float cx, float cy, float cz,
+                                            Vector3f right, Vector3f up, float radius,
+                                            int r, int g, int b, int a) {
+        float rx = right.x * radius, ry = right.y * radius, rz = right.z * radius;
+        float ux = up.x * radius, uy = up.y * radius, uz = up.z * radius;
+        builder.addVertex(mat, cx - rx + ux, cy - ry + uy, cz - rz + uz).setUv(0.0f, 0.0f).setColor(r, g, b, a);
+        builder.addVertex(mat, cx + rx + ux, cy + ry + uy, cz + rz + uz).setUv(1.0f, 0.0f).setColor(r, g, b, a);
+        builder.addVertex(mat, cx + rx - ux, cy + ry - uy, cz + rz - uz).setUv(1.0f, 1.0f).setColor(r, g, b, a);
+        builder.addVertex(mat, cx - rx - ux, cy - ry - uy, cz - rz - uz).setUv(0.0f, 1.0f).setColor(r, g, b, a);
     }
 
     private static void renderQuad(PoseStack poseStack, VertexConsumer builder, float radius, int r, int g, int b, int a) {

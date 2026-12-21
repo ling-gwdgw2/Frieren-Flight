@@ -28,7 +28,7 @@ public class QualSealingStoneBlock extends Block implements EntityBlock {
 
     protected static final VoxelShape SHAPE = Shapes.or(
             Block.box(0.0D, 0.0D, 0.0D, 16.0D, 7.2D, 16.0D),
-            Block.box(3.0D, 7.2D, 3.0D, 13.0D, 25.0D, 13.0D)
+            Block.box(3.0D, 7.2D, 3.0D, 13.0D, 24.0D, 13.0D)
     );
 
     public QualSealingStoneBlock() {

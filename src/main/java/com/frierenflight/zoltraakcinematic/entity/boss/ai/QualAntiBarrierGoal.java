@@ -105,19 +105,33 @@ public class QualAntiBarrierGoal extends Goal {
     private void executeShadowBlink(LivingEntity target) {
         if (!(qual.level() instanceof ServerLevel serverLevel)) return;
 
-        Vec3 origin = qual.position();
-
-        // Calculate position directly behind player's look vector
-        Vec3 targetLook = target.getLookAngle().normalize();
+        // Use horizontal yaw (not 3D pitch) so looking upward at flying Qual never aims Shadow Blink underground
+        Vec3 horizLook = Vec3.directionFromRotation(0.0F, target.getYRot()).normalize();
+        Vec3 flankRight = new Vec3(-horizLook.z, 0.0, horizLook.x);
         double blinkDistance = 7.5 + qual.getRandom().nextDouble() * 2.5;
-        Vec3 destination = target.position()
-                .subtract(targetLook.scale(blinkDistance))
-                .add(0, 2.2 + qual.getRandom().nextDouble() * 1.5, 0);
+        double flankDist = blinkDistance * 0.78;
 
-        // Ensure Qual does not teleport inside solid blocks (e.g. wall behind player)
-        net.minecraft.core.BlockPos destBlock = net.minecraft.core.BlockPos.containing(destination);
-        if (!serverLevel.getBlockState(destBlock).isAir() || !serverLevel.getBlockState(destBlock.above()).isAir()) {
-            destination = target.position().add(0, 4.5, 0);
+        Vec3[] candidates = new Vec3[] {
+                target.position().subtract(horizLook.scale(blinkDistance)).add(0, 1.5, 0),
+                target.position().subtract(horizLook.scale(blinkDistance)).add(0, 2.5, 0),
+                target.position().subtract(horizLook.scale(blinkDistance)).add(0, 0.5, 0),
+                target.position().add(flankRight.scale(flankDist)).add(0, 1.5, 0),
+                target.position().subtract(flankRight.scale(flankDist)).add(0, 1.5, 0),
+                target.position().add(0, 3.5, 0),
+                target.position().add(0, 2.5, 0)
+        };
+
+        Vec3 destination = null;
+        for (Vec3 candidate : candidates) {
+            net.minecraft.core.BlockPos base = net.minecraft.core.BlockPos.containing(candidate);
+            if (hasVerticalClearance(serverLevel, base)) {
+                destination = candidate;
+                break;
+            }
+        }
+        // Abort teleport cleanly if every flank/rear/overhead spot is obstructed by solid terrain/ceilings
+        if (destination == null) {
+            return;
         }
 
         // Origin SFX
@@ -139,6 +153,20 @@ public class QualAntiBarrierGoal extends Goal {
         } else {
             qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1);
         }
+    }
+
+    /** Verifies 3 full blocks of vertical clearance for Qual's 2.8-block tall bounding box. */
+    private static boolean hasVerticalClearance(ServerLevel level, net.minecraft.core.BlockPos base) {
+        if (!level.isLoaded(base) || base.getY() <= level.getMinBuildHeight() + 1 || base.getY() >= level.getMaxBuildHeight() - 3) {
+            return false;
+        }
+        for (int dy = 0; dy < 3; dy++) {
+            net.minecraft.core.BlockPos p = base.above(dy);
+            if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

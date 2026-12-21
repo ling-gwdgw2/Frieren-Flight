@@ -76,6 +76,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         this.damage = Math.max(0.0F, damage);
     }
     private LivingEntity targetEntity;
+    private java.util.UUID targetUuid;
     private final List<Vec3> pathHistory = new ArrayList<>();
     private Vec3 impactNormal = new Vec3(0, 1, 0);
 
@@ -93,17 +94,33 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
 
     public void setTargetEntity(LivingEntity target) {
         this.targetEntity = target;
+        this.targetUuid = (target != null) ? target.getUUID() : null;
         this.entityData.set(DATA_TARGET_ID, target != null ? target.getId() : -1);
     }
 
     public LivingEntity getTargetEntity() {
-        if (this.targetEntity != null && this.targetEntity.isAlive()) {
-            return this.targetEntity;
+        Entity owner = getOwner();
+        if (this.targetEntity != null) {
+            if (isValidHostileTarget(this.targetEntity, owner)) {
+                return this.targetEntity;
+            }
+            this.targetEntity = null;
+        }
+        if (this.targetUuid != null && level() instanceof ServerLevel serverLevel) {
+            Entity e = serverLevel.getEntity(this.targetUuid);
+            if (e instanceof LivingEntity living && isValidHostileTarget(living, owner)) {
+                this.targetEntity = living;
+                if (this.entityData.get(DATA_TARGET_ID) != living.getId()) {
+                    this.entityData.set(DATA_TARGET_ID, living.getId());
+                }
+                return living;
+            }
+            return null;
         }
         int id = this.entityData.get(DATA_TARGET_ID);
         if (id != -1 && level() != null) {
             Entity e = level().getEntity(id);
-            if (e instanceof LivingEntity living && living.isAlive()) {
+            if (e instanceof LivingEntity living && isValidHostileTarget(living, owner)) {
                 this.targetEntity = living;
                 return living;
             }
@@ -446,6 +463,16 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         }
 
         Vec3 movement = getDeltaMovement();
+        if (!level().isClientSide && level() instanceof ServerLevel serverLevel) {
+            Entity owner = super.getOwner();
+            if (owner != null && this.entityData.get(DATA_OWNER_ID) != owner.getId()) {
+                this.entityData.set(DATA_OWNER_ID, owner.getId());
+            }
+            if (DefenseBarrierEntity.tryInterceptBarrageBolt(serverLevel, this, position(), position().add(movement))) {
+                return;
+            }
+        }
+
         HitResult hitResult = ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity);
 
         if (hitResult.getType() != HitResult.Type.MISS) {
@@ -521,23 +548,35 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
                     AABB blastBox = new AABB(hitPos.x - blastR, hitPos.y - blastR, hitPos.z - blastR,
                             hitPos.x + blastR, hitPos.y + blastR, hitPos.z + blastR);
                     float splashBase = damage * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageDamageScale() * 0.5f;
-                    Set<Integer> splashedIds = new HashSet<>();
+                    java.util.Map<Integer, Entity> splashHits = new java.util.LinkedHashMap<>();
+                    java.util.Map<Integer, Double> splashDists = new java.util.HashMap<>();
 
                     for (Entity candidate : serverLevel.getEntities(this, blastBox, Entity::isAlive)) {
                         LivingEntity spTarget = ZoltraakDamage.resolveLivingTarget(candidate);
-                        if (spTarget == null || spTarget == directTarget || !splashedIds.add(spTarget.getId())) {
-                            continue;
-                        }
-                        if (!isValidHostileTarget(spTarget, shooter)) {
+                        if (spTarget == null || spTarget == directTarget || !isValidHostileTarget(spTarget, shooter)) {
                             continue;
                         }
                         double dist = Math.sqrt(candidate.getBoundingBox().distanceToSqr(hitPos));
                         if (dist <= blastR) {
-                            float factor = (float) (1.0 - (dist / blastR));
-                            float splashDmg = Math.max(1.0f, splashBase * factor);
-                            net.minecraft.world.damagesource.DamageSource source = buildDamageSource(isPurple, shooter);
-                            ZoltraakDamage.apply(spTarget, splashDmg, source, ModCinematicSchools.ORDINARY_MAGIC.get(), false);
+                            int id = spTarget.getId();
+                            Entity prev = splashHits.get(id);
+                            if (prev == null || ZoltraakDamage.isPreferredPart(candidate, prev)
+                                    || (!ZoltraakDamage.isPreferredPart(prev, candidate) && dist < splashDists.get(id))) {
+                                splashHits.put(id, candidate);
+                                splashDists.put(id, dist);
+                            }
                         }
+                    }
+
+                    for (java.util.Map.Entry<Integer, Entity> entry : splashHits.entrySet()) {
+                        Entity candidate = entry.getValue();
+                        LivingEntity spTarget = ZoltraakDamage.resolveLivingTarget(candidate);
+                        if (spTarget == null) continue;
+                        double dist = splashDists.get(entry.getKey());
+                        float factor = (float) (1.0 - (dist / blastR));
+                        float splashDmg = Math.max(1.0f, splashBase * factor);
+                        net.minecraft.world.damagesource.DamageSource source = buildDamageSource(isPurple, shooter);
+                        ZoltraakDamage.applyToHitEntity(candidate, spTarget, splashDmg, source, ModCinematicSchools.ORDINARY_MAGIC.get(), false);
                     }
                 }
             }
@@ -580,14 +619,15 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         super.onHitEntity(entityHitResult);
         if (isImpactStopped()) return;
 
-        LivingEntity livingTarget = ZoltraakDamage.resolveLivingTarget(entityHitResult.getEntity());
+        Entity rawHit = entityHitResult.getEntity();
+        LivingEntity livingTarget = ZoltraakDamage.resolveLivingTarget(rawHit);
         Entity shooter = getOwner();
 
         if (livingTarget != null && isValidHostileTarget(livingTarget, shooter) && !level().isClientSide) {
             boolean isPurple = getColorTheme() == 1;
             float finalDamage = damage * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageDamageScale();
             net.minecraft.world.damagesource.DamageSource source = buildDamageSource(isPurple, shooter);
-            boolean damaged = ZoltraakDamage.apply(livingTarget, finalDamage, source, ModCinematicSchools.ORDINARY_MAGIC.get(), true);
+            boolean damaged = ZoltraakDamage.applyToHitEntity(rawHit, livingTarget, finalDamage, source, ModCinematicSchools.ORDINARY_MAGIC.get(), true);
 
             // Stagger effect and knockback: cancel item use & disable shield when attack is effective
             if (damaged) {
@@ -635,8 +675,9 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         compound.putFloat("Damage", this.damage);
         compound.putInt("ColorTheme", getColorTheme());
         compound.putInt("CircleIndex", getCircleIndex());
-        compound.putInt("OwnerId", this.entityData.get(DATA_OWNER_ID));
-        compound.putInt("TargetId", this.entityData.get(DATA_TARGET_ID));
+        if (this.targetUuid != null) {
+            compound.putUUID("TargetUuid", this.targetUuid);
+        }
         compound.putFloat("DoneAge", this.entityData.get(DATA_DONE_AGE));
         compound.putBoolean("ImpactStopped", this.entityData.get(DATA_IMPACT_STOPPED));
         if (this.spawnOrigin != null) {
@@ -652,12 +693,11 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         this.damage = compound.getFloat("Damage");
         setColorTheme(compound.getInt("ColorTheme"));
         setCircleIndex(compound.getInt("CircleIndex"));
-        if (compound.contains("OwnerId")) {
-            this.entityData.set(DATA_OWNER_ID, compound.getInt("OwnerId"));
-        }
-        if (compound.contains("TargetId")) {
-            this.entityData.set(DATA_TARGET_ID, compound.getInt("TargetId"));
-        }
+        // Never restore stale runtime Entity IDs across chunk/world reloads; resolve fresh IDs from UUIDs instead
+        this.entityData.set(DATA_OWNER_ID, -1);
+        this.entityData.set(DATA_TARGET_ID, -1);
+        this.targetEntity = null;
+        this.targetUuid = compound.hasUUID("TargetUuid") ? compound.getUUID("TargetUuid") : null;
         if (compound.contains("DoneAge")) {
             this.entityData.set(DATA_DONE_AGE, compound.getFloat("DoneAge"));
         }

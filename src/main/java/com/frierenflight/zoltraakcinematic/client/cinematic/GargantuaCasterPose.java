@@ -33,6 +33,10 @@ public final class GargantuaCasterPose {
 
     private GargantuaCasterPose() {}
 
+    public static void resetState() {
+        POSE_STATES.clear();
+    }
+
     private static boolean isCastingGargantua(Minecraft mc, Player player) {
         String gargantuaId = GargantuaSpell.ID.toString();
         if (mc.player != null && mc.player.getId() == player.getId()) {

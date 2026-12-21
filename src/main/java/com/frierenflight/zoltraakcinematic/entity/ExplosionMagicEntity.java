@@ -250,7 +250,8 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         boolean respectFF = ZoltraakCinematicConfig.isProtectAllies();
 
         List<Entity> candidates = level.getEntities(this, bounds, Entity::isAlive);
-        Set<UUID> hitTargets = new HashSet<>();
+        java.util.Map<UUID, Entity> bestHitByTarget = new java.util.LinkedHashMap<>();
+        java.util.Map<UUID, Double> bestDistByTarget = new java.util.HashMap<>();
 
         for (Entity e : candidates) {
             LivingEntity target = ZoltraakDamage.resolveLivingTarget(e);
@@ -261,7 +262,22 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
                     || (owner instanceof Player op && !op.canHarmPlayer(player)))) continue;
 
             double dist = Math.sqrt(e.getBoundingBox().distanceToSqr(center));
-            if (dist > reach || !hitTargets.add(target.getUUID())) continue;
+            if (dist > reach) continue;
+
+            UUID id = target.getUUID();
+            Entity prev = bestHitByTarget.get(id);
+            if (prev == null || ZoltraakDamage.isPreferredPart(e, prev)
+                    || (!ZoltraakDamage.isPreferredPart(prev, e) && dist < bestDistByTarget.get(id))) {
+                bestHitByTarget.put(id, e);
+                bestDistByTarget.put(id, dist);
+            }
+        }
+
+        for (java.util.Map.Entry<UUID, Entity> entry : bestHitByTarget.entrySet()) {
+            Entity rawEntity = entry.getValue();
+            LivingEntity target = ZoltraakDamage.resolveLivingTarget(rawEntity);
+            if (target == null || !target.isAlive()) continue;
+            double dist = bestDistByTarget.get(entry.getKey());
 
             // Use blast entity as causingEntity for mobs/bosses so range-capped bosses (e.g. L_Ender's Cataclysm)
             // measure distance from the detonation epicenter rather than the distant caster, while preserving kill credit.
@@ -272,7 +288,7 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
 
             double norm = Mth.clamp(dist / reach, 0.0, 1.0);
             float dmg = (float) (baseDamage * (1.0 - 0.68 * Math.pow(norm, 1.3)));
-            if (ZoltraakDamage.apply(target, dmg, dmgSource, school, true)) {
+            if (ZoltraakDamage.applyToHitEntity(rawEntity, target, dmg, dmgSource, school, true)) {
                 Vec3 delta = target.getBoundingBox().getCenter().subtract(center);
                 double deltaLen = delta.length();
                 Vec3 dir = deltaLen > 0.05 ? delta.scale(1.0 / deltaLen) : new Vec3(0.0, 1.0, 0.0);

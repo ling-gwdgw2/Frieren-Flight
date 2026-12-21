@@ -129,7 +129,12 @@ public final class FlightController {
             activeFlyers.add(player.getUUID());
 
             boolean isFlying = player.getAbilities().flying;
-            boolean isAirborne = !player.onGround() && !player.isInWater() && !player.isInLava();
+            boolean isAirborne = !player.onGround()
+                    && !player.isInWater()
+                    && !player.isInLava()
+                    && !player.isPassenger()
+                    && !player.isFallFlying()
+                    && !player.onClimbable();
 
             // Seamless auto-float engagement when in mid-air
             if (ZoltraakCinematicConfig.isAutoFlyInAir() && isAirborne && !isFlying) {

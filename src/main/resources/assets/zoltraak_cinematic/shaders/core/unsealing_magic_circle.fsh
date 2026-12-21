@@ -15,7 +15,10 @@ void main() {
     vec2 p = uv * 2.0 - 1.0;
     float r = length(p);
     vec2 dir = r > 0.001 ? p / r : vec2(0.0);
-    float theta = atan(p.y, p.x);
+    float theta = 0.0;
+    if (dot(p, p) > 1.0e-8) {
+        theta = atan(p.y, p.x);
+    }
     float t = GameTime * 2.5;
 
     // 1. Heat shimmer UV warp

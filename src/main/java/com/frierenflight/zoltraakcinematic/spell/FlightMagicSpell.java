@@ -86,7 +86,7 @@ public class FlightMagicSpell extends AbstractSpell {
     public float getBaseManaDrain(int spellLevel) {
         float baseDrain = (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBaseManaPerSec();
         float levelReduction = (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getManaSavePerLevel();
-        return Math.max(10.0f, baseDrain - (spellLevel - 1) * levelReduction);
+        return Math.max(1.0f, baseDrain - (spellLevel - 1) * levelReduction);
     }
 
     @Override

@@ -172,13 +172,15 @@ public class FernBarrageSpell extends AbstractSpell {
         Vec3 eyePos = caster.getEyePosition();
         Vec3 look = caster.getLookAngle().normalize();
 
+        boolean respectFF = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isProtectAllies();
         net.minecraft.world.phys.AABB searchBox = caster.getBoundingBox().inflate(maxRange);
         List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, searchBox, target -> {
-            if (target == caster || !target.isAlive()) return false;
+            if (target == caster || !target.isAlive() || target.isSpectator()) return false;
             if (target instanceof net.minecraft.world.entity.decoration.ArmorStand) return false;
-            if (io.redspace.ironsspellbooks.damage.DamageSources.isFriendlyFireBetween(caster, target)) return false;
+            if (respectFF && io.redspace.ironsspellbooks.damage.DamageSources.isFriendlyFireBetween(caster, target)) return false;
             if (target instanceof net.minecraft.world.entity.player.Player player) {
                 if (player.isCreative() || player.isSpectator()) return false;
+                if (caster instanceof net.minecraft.world.entity.player.Player cp && !cp.canHarmPlayer(player)) return false;
             }
             return true;
         });
@@ -224,7 +226,18 @@ public class FernBarrageSpell extends AbstractSpell {
 
         Vec3 eyePos = entity.getEyePosition();
         Vec3 look = entity.getLookAngle();
-        LivingEntity lockedTarget = findAutoTarget(level, entity, 56.0);
+        LivingEntity lockedTarget = null;
+        // Honor a Mob/Boss's explicit combat target instead of letting stray passive mobs steal its volley
+        if (entity instanceof net.minecraft.world.entity.Mob mob) {
+            LivingEntity mobTarget = mob.getTarget();
+            if (mobTarget != null && mobTarget.isAlive() && !mobTarget.isSpectator()
+                    && mobTarget.distanceToSqr(entity) <= 64.0 * 64.0) {
+                lockedTarget = mobTarget;
+            }
+        }
+        if (lockedTarget == null) {
+            lockedTarget = findAutoTarget(level, entity, 56.0);
+        }
 
         Vec3 targetPos;
         if (lockedTarget != null) {

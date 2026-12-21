@@ -38,6 +38,8 @@ public class ZoltraakCinematicClientEvents {
     private static net.minecraft.client.CameraType originalCameraType = null;
     private static boolean forcedThirdPerson = false;
     private static int cameraRestoreDelay = 0;
+    private static boolean gargantuaIncantationTriggered = false;
+    private static boolean gargantuaIncantationActive = false;
 
     public static final net.minecraft.client.KeyMapping KEY_DEFENSE = new net.minecraft.client.KeyMapping(
             "key.zoltraak_cinematic.defense",
@@ -216,11 +218,18 @@ public class ZoltraakCinematicClientEvents {
             }
             forcedThirdPerson = false;
             cameraRestoreDelay = 0;
+            gargantuaIncantationTriggered = false;
+            gargantuaIncantationActive = false;
+            com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.reset();
+            com.frierenflight.zoltraakcinematic.client.cinematic.GargantuaScreenFx.resetState();
+            com.frierenflight.zoltraakcinematic.client.cinematic.GargantuaCasterPose.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPostProcessor.release();
             com.frierenflight.zoltraakcinematic.client.renderer.ExplosionPostProcessor.release();
             com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPreviewRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ExplosionChargeRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ExplosionMagicRenderer.resetState();
+            com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageArrayRenderer.resetState();
+            com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakRenderPass.begin();
         }
     }
 
@@ -441,11 +450,16 @@ public class ZoltraakCinematicClientEvents {
             com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.tick();
 
             // Gargantua Incantation Cutscene (Act 0: Close-up & Dutch tilt) & Explosion Peak Micro-Tremor
+            boolean castingGargantuaNow = false;
             if (mc.player != null && io.redspace.ironsspellbooks.player.ClientMagicData.isCasting()) {
                 String spellId = io.redspace.ironsspellbooks.player.ClientMagicData.getCastingSpellId();
                 if (spellId != null && spellId.contains("gargantua")) {
-                    if (!com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.isPlaying()) {
+                    castingGargantuaNow = true;
+                    if (!gargantuaIncantationTriggered
+                            && !com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.isPlaying()) {
                         com.frierenflight.zoltraakcinematic.client.cinematic.GargantuaCutscenes.playIncantation(mc.player, 80);
+                        gargantuaIncantationTriggered = true;
+                        gargantuaIncantationActive = true;
                     }
                 } else if (spellId != null && (spellId.equals("zoltraak_cinematic:explosion") || spellId.endsWith(":explosion"))) {
                     if (io.redspace.ironsspellbooks.player.ClientMagicData.getCastCompletionPercent() > 0.78F) {
@@ -453,10 +467,20 @@ public class ZoltraakCinematicClientEvents {
                     }
                 }
             }
+            if (!castingGargantuaNow) {
+                if (gargantuaIncantationActive
+                        && com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.activePriority() == 10) {
+                    com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.cancelActive();
+                    cameraRestoreDelay = 0;
+                }
+                gargantuaIncantationTriggered = false;
+                gargantuaIncantationActive = false;
+            }
 
             // Allow skipping cinematic cutscenes by pressing Jump (Spacebar)
             if (com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.isPlaying() && mc.options.keyJump.consumeClick()) {
                 com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.cancelActive();
+                gargantuaIncantationActive = false;
                 cameraRestoreDelay = 0;
             }
 
@@ -491,9 +515,16 @@ public class ZoltraakCinematicClientEvents {
                     com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.sendFlightToggleToServer();
                 }
 
-                // Seamless zero-latency client flight re-engagement when airborne
-                if (mc.player.hasEffect(com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects.FLIGHT)) {
-                    if (!mc.player.onGround() && !mc.player.isInWater() && !mc.player.isInLava() && !mc.player.getAbilities().flying) {
+                // Seamless zero-latency client flight re-engagement when airborne (respects autoFlyInAir & mounts/elytra/ladders)
+                if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isAutoFlyInAir()
+                        && mc.player.hasEffect(com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects.FLIGHT)) {
+                    if (!mc.player.onGround()
+                            && !mc.player.isInWater()
+                            && !mc.player.isInLava()
+                            && !mc.player.isPassenger()
+                            && !mc.player.isFallFlying()
+                            && !mc.player.onClimbable()
+                            && !mc.player.getAbilities().flying) {
                         mc.player.getAbilities().flying = true;
                     }
                 }

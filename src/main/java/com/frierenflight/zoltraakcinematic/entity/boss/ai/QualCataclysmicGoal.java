@@ -42,6 +42,14 @@ public class QualCataclysmicGoal extends Goal {
         this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
+    public int getCooldown() {
+        return this.cooldown;
+    }
+
+    public void setCooldown(int ticks) {
+        this.cooldown = Math.max(0, ticks);
+    }
+
     @Override
     public boolean canUse() {
         LivingEntity target = qual.getTarget();

@@ -436,8 +436,14 @@ public final class DefenseBarrierEntity extends Entity {
 
         if (this.level() instanceof ServerLevel serverLevel) {
             LivingEntity caster = this.owner();
-            if (caster != null && caster.isAlive() && this.fade(0.0F) > 0.0F) {
+            if (caster != null && caster.isAlive() && !caster.isSpectator() && this.fade(0.0F) > 0.0F) {
                 CompoundTag stateTag = this.entityData.get(STATE);
+                if (!stateTag.contains("Owner") || stateTag.getInt("Owner") != caster.getId()) {
+                    CompoundTag syncedOwner = stateTag.copy();
+                    syncedOwner.putInt("Owner", caster.getId());
+                    this.entityData.set(STATE, syncedOwner);
+                    stateTag = syncedOwner;
+                }
                 int duration = stateTag.contains("Duration") ? stateTag.getInt("Duration") : 300;
 
                 // When duration is reached, start graceful dissolve
@@ -485,39 +491,17 @@ public final class DefenseBarrierEntity extends Entity {
                                 }
 
                                 // Corrupted Barrage shreds barrier capacity 2x faster and pierces 25% wither bleed.
-                                boolean corruptedBolt = (p instanceof ZoltraakBarrageProjectileEntity bp && bp.black());
-                                float barrierMult = corruptedBolt ? 2.0F : 1.0F;
-                                float absorbed = this.absorb(pDmg * barrierMult, contact.get());
-                                float remainingOrig = pDmg * Math.max(0.0F, 1.0F - absorbed / Math.max(0.001F, pDmg * barrierMult));
-
-                                if (corruptedBolt && pDmg > 0.0F) {
-                                    ZoltraakBarrageProjectileEntity bp = (ZoltraakBarrageProjectileEntity) p;
-                                    if (remainingOrig <= 0.001F) {
-                                        float bleedDmg = pDmg * 0.25F;
-                                        DamageSource bleedSrc = (bp.getOwner() instanceof LivingEntity livingShooter)
-                                                ? ModCinematicSpells.CORRUPTED_BARRAGE.get().getDamageSource(bp, livingShooter)
-                                                : serverLevel.damageSources().magic();
-                                        ZoltraakDamage.runBypassingBarriers(() -> {
-                                            if (ZoltraakDamage.apply(caster, bleedDmg, bleedSrc, ModCinematicSchools.ORDINARY_MAGIC.get(), true)) {
-                                                caster.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 0));
-                                            }
-                                        });
-                                        bp.stopOnImpact(contact.get());
-                                    } else {
-                                        bp.setDamage(barrageScale > 0.001F ? (remainingOrig / barrageScale) : 0.0F);
-                                    }
-                                } else if (absorbed >= pDmg && pDmg > 0.0F) {
-                                    if (p instanceof ZoltraakBarrageProjectileEntity bp) {
-                                        bp.stopOnImpact(contact.get());
-                                    } else {
+                                if (p instanceof ZoltraakBarrageProjectileEntity bp) {
+                                    applyBarrageBoltInterception(serverLevel, caster, bp, contact.get());
+                                } else {
+                                    float absorbed = this.absorb(pDmg, contact.get());
+                                    if (absorbed >= pDmg && pDmg > 0.0F) {
                                         p.discard();
+                                    } else if (p instanceof AbstractMagicProjectile m) {
+                                        m.setDamage(Math.max(0.0F, pDmg - absorbed));
+                                    } else if (p instanceof AbstractArrow arrow && pDmg > 0.0F) {
+                                        arrow.setBaseDamage(arrow.getBaseDamage() * (1.0F - absorbed / pDmg));
                                     }
-                                } else if (p instanceof AbstractMagicProjectile m) {
-                                    m.setDamage(Math.max(0.0F, pDmg - absorbed));
-                                } else if (p instanceof AbstractArrow arrow && pDmg > 0.0F) {
-                                    arrow.setBaseDamage(arrow.getBaseDamage() * (1.0F - absorbed / pDmg));
-                                } else if (p instanceof ZoltraakBarrageProjectileEntity bp) {
-                                    bp.setDamage(barrageScale > 0.001F ? Math.max(0.0F, (pDmg - absorbed) / barrageScale) : 0.0F);
                                 }
                             }
                         }
@@ -529,6 +513,72 @@ public final class DefenseBarrierEntity extends Entity {
         }
     }
 
+    /**
+     * Checks hostile active barriers along a barrage bolt's step segment so reactive barriers always
+     * receive Corrupted Barrage's 2x barrier shred and 25% Wither bleed regardless of entity tick order.
+     */
+    public static boolean tryInterceptBarrageBolt(ServerLevel serverLevel, ZoltraakBarrageProjectileEntity bolt, Vec3 from, Vec3 to) {
+        if (bolt == null || bolt.isImpactStopped() || !com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isBarrierBlockMagic()) {
+            return false;
+        }
+        List<DefenseBarrierEntity> barriers = serverLevel.getEntitiesOfClass(
+                DefenseBarrierEntity.class,
+                new AABB(from, to).inflate(DOME_RADIUS + 1.5),
+                b -> b.active() && !b.friendly(bolt.getOwner())
+        );
+        if (barriers.isEmpty()) {
+            return false;
+        }
+        barriers.sort(java.util.Comparator.comparingDouble(b -> b.position().distanceToSqr(from)));
+        for (DefenseBarrierEntity barrier : barriers) {
+            Optional<Vec3> contact = barrier.intersection(from, to);
+            if (contact.isPresent()) {
+                LivingEntity caster = barrier.owner();
+                barrier.applyBarrageBoltInterception(serverLevel, caster, bolt, contact.get());
+                if (bolt.isImpactStopped()) {
+                    return true;
+                }
+            }
+        }
+        return bolt.isImpactStopped();
+    }
+
+    private void applyBarrageBoltInterception(ServerLevel serverLevel, LivingEntity caster, ZoltraakBarrageProjectileEntity bp, Vec3 contactPoint) {
+        float barrageScale = (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageDamageScale();
+        float pDmg = bp.getDamage() * barrageScale;
+        if (pDmg <= 0.0F) {
+            bp.stopOnImpact(contactPoint);
+            return;
+        }
+        boolean corruptedBolt = bp.black();
+        float barrierMult = corruptedBolt ? 2.0F : 1.0F;
+        float absorbed = this.absorb(pDmg * barrierMult, contactPoint);
+        float remainingOrig = pDmg * Math.max(0.0F, 1.0F - absorbed / Math.max(0.001F, pDmg * barrierMult));
+
+        if (corruptedBolt) {
+            if (remainingOrig <= 0.001F) {
+                if (caster != null && caster.isAlive()) {
+                    float bleedDmg = pDmg * 0.25F;
+                    DamageSource bleedSrc = (bp.getOwner() instanceof LivingEntity livingShooter)
+                            ? ModCinematicSpells.CORRUPTED_BARRAGE.get().getDamageSource(bp, livingShooter)
+                            : serverLevel.damageSources().magic();
+                    ZoltraakDamage.runBypassingBarriers(() -> {
+                        if (ZoltraakDamage.apply(caster, bleedDmg, bleedSrc, ModCinematicSchools.ORDINARY_MAGIC.get(), true)) {
+                            caster.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 0));
+                        }
+                    });
+                }
+                bp.stopOnImpact(contactPoint);
+            } else {
+                bp.setDamage(barrageScale > 0.001F ? (remainingOrig / barrageScale) : 0.0F);
+            }
+        } else if (absorbed >= pDmg) {
+            bp.stopOnImpact(contactPoint);
+        } else {
+            bp.setDamage(barrageScale > 0.001F ? Math.max(0.0F, (pDmg - absorbed) / barrageScale) : 0.0F);
+        }
+    }
+
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         builder.define(STATE, new CompoundTag());
@@ -536,7 +586,9 @@ public final class DefenseBarrierEntity extends Entity {
 
     @Override
     protected void addAdditionalSaveData(CompoundTag t) {
-        t.put("State", this.entityData.get(STATE).copy());
+        CompoundTag stateCopy = this.entityData.get(STATE).copy();
+        stateCopy.remove("Owner"); // Never persist transient runtime Entity ID across reloads
+        t.put("State", stateCopy);
         if (this.ownerUUID != null) {
             t.putUUID("Owner", this.ownerUUID);
         }
@@ -544,7 +596,9 @@ public final class DefenseBarrierEntity extends Entity {
 
     @Override
     protected void readAdditionalSaveData(CompoundTag t) {
-        this.entityData.set(STATE, t.getCompound("State"));
+        CompoundTag stateCopy = t.getCompound("State").copy();
+        stateCopy.remove("Owner"); // Will be freshly resynced from ownerUUID in tick()
+        this.entityData.set(STATE, stateCopy);
         this.ownerUUID = t.hasUUID("Owner") ? t.getUUID("Owner") : null;
     }
 

@@ -14,7 +14,10 @@ void main() {
     float r = length(p);
     if (r > 1.0) discard;
 
-    float theta = atan(p.y, p.x);
+    float theta = 0.0;
+    if (dot(p, p) > 1.0e-8) {
+        theta = atan(p.y, p.x);
+    }
     float baseTime = GameTime > 0.001 ? GameTime : 1.0;
     float t = baseTime * 1.3;
 

@@ -34,6 +34,14 @@ public final class GargantuaScreenFx {
 
     private GargantuaScreenFx() {}
 
+    public static void resetState() {
+        supernovaFlashTicks = 0;
+        maxFlashTicks = 0;
+        flashIntensity = 0.0f;
+        BLAST_OBSERVED_ENTITIES.clear();
+        TEAR_OBSERVED_ENTITIES.clear();
+    }
+
     public static void clientTick(Minecraft mc) {
         if (supernovaFlashTicks > 0) {
             supernovaFlashTicks--;

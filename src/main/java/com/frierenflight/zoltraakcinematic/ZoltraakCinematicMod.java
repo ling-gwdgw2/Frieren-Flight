@@ -40,6 +40,17 @@ public class ZoltraakCinematicMod {
         com.frierenflight.zoltraakcinematic.event.DefenseEvents.register();
         com.frierenflight.zoltraakcinematic.event.FlightEvents.register();
         com.frierenflight.zoltraakcinematic.command.GargantuaCommands.register();
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) -> {
+                    if (!event.getLevel().isClientSide()
+                            && event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl
+                            && event.getEntity() instanceof com.frierenflight.zoltraakcinematic.entity.GargantuaEntity g) {
+                        g.reconstructSurfaceBlocks(sl);
+                    }
+                });
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.event.server.ServerStoppingEvent event) ->
+                        com.frierenflight.zoltraakcinematic.entity.GargantuaEntity.reconstructAllServerInstances());
         modEventBus.addListener(com.frierenflight.zoltraakcinematic.network.ModCinematicNetworking::register);
 
         modEventBus.addListener(this::buildCreativeModeTabContents);
