@@ -3,7 +3,9 @@ package com.frierenflight.zoltraakcinematic.client.renderer;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
+import com.frierenflight.zoltraakcinematic.entity.IZoltraakVisualEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity;
+import com.frierenflight.zoltraakcinematic.entity.ZoltraakMode;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;

@@ -497,8 +497,22 @@ def copy_forge_resources(bin_dir):
             rel = os.path.relpath(root, forge_res)
             target_root = os.path.join(bin_dir, rel) if rel != '.' else bin_dir
             os.makedirs(target_root, exist_ok=True)
+            rel_posix = '' if rel == '.' else rel.replace(os.sep, '/')
             for fname in files:
-                shutil.copy2(os.path.join(root, fname), os.path.join(target_root, fname))
+                src_path = os.path.join(root, fname)
+                dst_path = os.path.join(target_root, fname)
+                if rel_posix == 'META-INF' and fname == 'mods.toml':
+                    stamp_manifest_version(src_path, dst_path)
+                else:
+                    shutil.copy2(src_path, dst_path)
+
+
+def stamp_manifest_version(src, dst):
+    """Copy a mod manifest TOML while replacing ${mod_version} with MOD_VERSION."""
+    with open(src, 'r', encoding='utf-8') as rf:
+        content = rf.read().replace('${mod_version}', MOD_VERSION)
+    with open(dst, 'w', encoding='utf-8', newline='\n') as wf:
+        wf.write(content)
 
 
 def bundle_legal_files(bin_dir):
@@ -588,8 +602,14 @@ def build_neoforge(deploy=False, deploy_dirs=None):
         rel = os.path.relpath(root, res_dir)
         target_root = os.path.join(bin_dir, rel) if rel != '.' else bin_dir
         os.makedirs(target_root, exist_ok=True)
+        rel_posix = '' if rel == '.' else rel.replace(os.sep, '/')
         for fname in files:
-            shutil.copy2(os.path.join(root, fname), os.path.join(target_root, fname))
+            src_path = os.path.join(root, fname)
+            dst_path = os.path.join(target_root, fname)
+            if rel_posix == 'META-INF' and fname == 'neoforge.mods.toml':
+                stamp_manifest_version(src_path, dst_path)
+            else:
+                shutil.copy2(src_path, dst_path)
 
     bundle_legal_files(bin_dir)
 
@@ -784,15 +804,17 @@ def _verify_manifests_and_legal(rep, z, names, target_key, spec):
     manifest_file = spec['manifest_file']
     if manifest_file in names:
         m_content = z.read(manifest_file).decode('utf-8')
+        unstamped = '${mod_version}' in m_content
         valid_manifest = (
             f'modId="{MOD_ID}"' in m_content
             and f'version="{MOD_VERSION}"' in m_content
             and 'license="All Rights Reserved"' in m_content
+            and not unstamped
         )
         rep.check(
             valid_manifest,
             f"Mod manifest ({manifest_file}): modId={MOD_ID}, version={MOD_VERSION}, All Rights Reserved verified",
-            f"Mod manifest ({manifest_file}) missing modId/version/license!",
+            f"Mod manifest ({manifest_file}) invalid: unstamped '${{mod_version}}'={unstamped}, expected modId={MOD_ID}, version={MOD_VERSION}, license=All Rights Reserved!",
         )
     else:
         rep.check(False, "", f"Manifest {manifest_file} missing!")
@@ -1068,8 +1090,12 @@ def _verify_data_and_recipes(rep, z, names, target_key, spec):
 
 def _verify_loader_specifics(rep, z, names, target_key, spec):
     if target_key == 'forge':
-        for cls_name in ('com/frierenflight/zoltraakcinematic/event/FlightEvents.class',
-                         'com/frierenflight/zoltraakcinematic/event/DefenseEvents.class'):
+        for cls_name in (
+            'com/frierenflight/zoltraakcinematic/event/FlightController.class',
+            'com/frierenflight/zoltraakcinematic/event/DefenseBarrierInterceptor.class',
+            'com/frierenflight/zoltraakcinematic/event/FlightEvents.class',
+            'com/frierenflight/zoltraakcinematic/event/DefenseEvents.class',
+        ):
             cls_ok = cls_name in names and b'm_' in z.read(cls_name)
             rep.check(
                 cls_ok,
@@ -1156,6 +1182,17 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
             f"Sodium Config API: {sodium_cls} and mods.toml entrypoint verified (no duplicate @ConfigEntryPointForge)",
             f"Sodium Config API check failed (class={has_cls}, mods.toml={has_prop}, dup_annot={has_dup_annot})!",
         )
+
+        libs_dir = os.path.join(BASE_DIR, 'libs')
+        if os.path.isdir(libs_dir):
+            lib_jars = sorted(f for f in os.listdir(libs_dir) if f.lower().endswith('.jar'))
+            brigadier_jars = [f for f in lib_jars if f.lower().startswith('brigadier-')]
+            legacy_jars = [f for f in lib_jars if f.lower().startswith(('photon-', 'ldlib2-', 'kilagraph-'))]
+            rep.check(
+                len(brigadier_jars) <= 1 and not legacy_jars,
+                f"NeoForge libs/ hygiene: {len(brigadier_jars)} brigadier jar ({brigadier_jars[0] if brigadier_jars else 'none'}), 0 legacy photon/ldlib2/kilagraph jars",
+                f"NeoForge libs/ hygiene failure: brigadier={brigadier_jars}, legacy={legacy_jars}",
+            )
 
 
 def run_tests(targets=None):

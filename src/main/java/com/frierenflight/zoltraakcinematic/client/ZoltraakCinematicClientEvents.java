@@ -543,7 +543,7 @@ public class ZoltraakCinematicClientEvents {
                     }
                     if (beam.fired()
                             && beam.impact()
-                            && beam.mode() != com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakMode.LARGE
+                            && beam.mode() != com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.LARGE
                             && beam.age(1.0f) >= beam.impactAge()
                             && beam.markClientImpactShockTriggered()) {
                         triggerImpactShock(beam, beam.end());

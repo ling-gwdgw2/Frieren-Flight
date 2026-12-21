@@ -25,6 +25,7 @@ import java.lang.reflect.Method;
 public final class NeoForgeClientRenderHooks {
 
     private static boolean reflectionInitialized = false;
+    private static boolean loggedReflectionFailure = false;
     private static Field cameraDetachedField;
     private static Method cameraSetPositionMethod;
     private static Method cameraSetRotation3Method;
@@ -125,7 +126,8 @@ public final class NeoForgeClientRenderHooks {
             if (cameraSetPositionMethod != null) {
                 cameraSetPositionMethod.invoke(camera, pose.position());
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            logReflectionFailureOnce("Failed to apply cutscene camera override via reflection", t);
         }
     }
 
@@ -138,6 +140,26 @@ public final class NeoForgeClientRenderHooks {
         cameraSetPositionMethod = findMethod(Camera.class, "setPosition", Vec3.class);
         cameraSetRotation3Method = findMethod(Camera.class, "setRotation", float.class, float.class, float.class);
         cameraSetRotation2Method = findMethod(Camera.class, "setRotation", float.class, float.class);
+        if (cameraDetachedField == null
+                || cameraSetPositionMethod == null
+                || (cameraSetRotation3Method == null && cameraSetRotation2Method == null)) {
+            logReflectionFailureOnce(
+                    "Cutscene camera reflection missing handle(s): detached=" + (cameraDetachedField != null)
+                            + ", setPosition=" + (cameraSetPositionMethod != null)
+                            + ", setRotation3=" + (cameraSetRotation3Method != null)
+                            + ", setRotation2=" + (cameraSetRotation2Method != null),
+                    null
+            );
+        }
+    }
+
+    private static void logReflectionFailureOnce(String detail, Throwable error) {
+        if (loggedReflectionFailure) {
+            return;
+        }
+        loggedReflectionFailure = true;
+        String suffix = (error != null) ? " (" + error.getClass().getSimpleName() + ": " + error.getMessage() + ")" : "";
+        System.err.println("[ZoltraakCinematic] " + detail + suffix);
     }
 
     private static Field findField(Class<?> owner, String name) {

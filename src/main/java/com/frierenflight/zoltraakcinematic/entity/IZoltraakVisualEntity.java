@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
-package com.frierenflight.zoltraakcinematic.client.renderer;
+package com.frierenflight.zoltraakcinematic.entity;
 
 import net.minecraft.world.phys.Vec3;
 import java.util.List;

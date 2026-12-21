@@ -9,6 +9,7 @@ public final class ShaderCompatibility {
    private static final BooleanSupplier SHADOW = findShaderApi("isRenderingShadowPass");
    private static final java.util.function.IntSupplier DEPTH = findDepthSupplier();
    private static boolean warned;
+   private static boolean warnedDepth = false;
 
    public static boolean useFullDetailPass() {
       return ACTIVE.getAsBoolean();
@@ -25,6 +26,7 @@ public final class ShaderCompatibility {
       try {
          return DEPTH.getAsInt();
       } catch (Throwable t) {
+         warnDepthOnce("Failed to retrieve Iris shader depth texture", t);
          return 0;
       }
    }
@@ -70,12 +72,20 @@ public final class ShaderCompatibility {
                         }
                      }
 
-                     if (cachedRenderTargetsField == null) return 0;
+                     if (cachedRenderTargetsField == null) {
+                        warnDepthOnce("Iris pipeline " + pClass.getName() + " missing 'renderTargets' field for depth extraction", null);
+                        return 0;
+                     }
                      Object renderTargets = cachedRenderTargetsField.get(pipeline);
                      if (renderTargets == null) return 0;
 
                      if (cachedGetDepthTexture == null) {
-                        cachedGetDepthTexture = renderTargets.getClass().getMethod("getDepthTexture");
+                        try {
+                           cachedGetDepthTexture = renderTargets.getClass().getMethod("getDepthTexture");
+                        } catch (NoSuchMethodException ex) {
+                           warnDepthOnce("Iris renderTargets " + renderTargets.getClass().getName() + " missing getDepthTexture()", ex);
+                           return 0;
+                        }
                      }
                      Object result = cachedGetDepthTexture.invoke(renderTargets);
                      if (result instanceof Integer i) {
@@ -86,7 +96,12 @@ public final class ShaderCompatibility {
                            try {
                               cachedGetTextureId = result.getClass().getMethod("getTextureId");
                            } catch (NoSuchMethodException ignored) {
-                              cachedGetTextureId = result.getClass().getMethod("getId");
+                              try {
+                                 cachedGetTextureId = result.getClass().getMethod("getId");
+                              } catch (NoSuchMethodException ex) {
+                                 warnDepthOnce("Iris depth texture object " + result.getClass().getName() + " missing getTextureId()/getId()", ex);
+                                 return 0;
+                              }
                            }
                            cachedGetTextureId.setAccessible(true);
                         }
@@ -97,6 +112,7 @@ public final class ShaderCompatibility {
                      }
                      return 0;
                   } catch (Throwable t) {
+                     warnDepthOnce("Failed to read Iris shader depth texture ID", t);
                      return 0;
                   }
                }
@@ -135,6 +151,15 @@ public final class ShaderCompatibility {
          System.err.println("[ZoltraakCinematic] Optional shader API call unavailable: " + ex.getMessage());
       }
       return defaultValue;
+   }
+
+   private static void warnDepthOnce(String detail, Throwable error) {
+      if (warnedDepth) {
+         return;
+      }
+      warnedDepth = true;
+      String suffix = (error != null) ? " (" + error.getClass().getSimpleName() + ": " + error.getMessage() + ")" : "";
+      System.err.println("[ZoltraakCinematic] " + detail + suffix);
    }
 
    private ShaderCompatibility() {}

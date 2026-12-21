@@ -2,8 +2,6 @@
 package com.frierenflight.zoltraakcinematic.entity;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakDamage;
-import com.frierenflight.zoltraakcinematic.client.renderer.IZoltraakVisualEntity;
-import com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakMode;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;

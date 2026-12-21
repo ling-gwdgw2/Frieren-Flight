@@ -97,7 +97,7 @@ public class CorruptedZoltraakSpell extends AbstractSpell {
             // Spawns Beam with Color Theme 1 (HUMAN_KILLING / Dark Purple)
             ZoltraakCinematicBeamEntity beam = new ZoltraakCinematicBeamEntity(serverLevel, entity, damage, range, 1);
             if (isLarge) {
-                beam.setMode(com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakMode.LARGE);
+                beam.setMode(com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.LARGE);
             }
             beam.setPos(spawnPos.x, spawnPos.y, spawnPos.z);
             beam.setYRot(net.minecraft.util.Mth.wrapDegrees(entity.getYRot()));

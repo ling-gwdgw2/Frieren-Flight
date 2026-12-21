@@ -25,6 +25,7 @@ import java.lang.reflect.Method;
 public final class ForgeClientRenderHooks {
 
     private static boolean reflectionInitialized = false;
+    private static boolean loggedReflectionFailure = false;
     private static Field cameraDetachedField;
     private static Method cameraSetPositionMethod;
     private static Method cameraSetRotationMethod;
@@ -112,7 +113,8 @@ public final class ForgeClientRenderHooks {
             if (cameraSetPositionMethod != null) {
                 cameraSetPositionMethod.invoke(camera, pose.position());
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            logReflectionFailureOnce("Failed to apply cutscene camera override via reflection", t);
         }
     }
 
@@ -124,6 +126,23 @@ public final class ForgeClientRenderHooks {
         cameraDetachedField = findField(Camera.class, "f_90560_", "detached");
         cameraSetPositionMethod = findMethod(Camera.class, new String[]{"m_90581_", "setPosition"}, Vec3.class);
         cameraSetRotationMethod = findMethod(Camera.class, new String[]{"m_90572_", "setRotation"}, float.class, float.class);
+        if (cameraDetachedField == null || cameraSetPositionMethod == null || cameraSetRotationMethod == null) {
+            logReflectionFailureOnce(
+                    "Cutscene camera reflection missing handle(s): detached=" + (cameraDetachedField != null)
+                            + ", setPosition=" + (cameraSetPositionMethod != null)
+                            + ", setRotation=" + (cameraSetRotationMethod != null),
+                    null
+            );
+        }
+    }
+
+    private static void logReflectionFailureOnce(String detail, Throwable error) {
+        if (loggedReflectionFailure) {
+            return;
+        }
+        loggedReflectionFailure = true;
+        String suffix = (error != null) ? " (" + error.getClass().getSimpleName() + ": " + error.getMessage() + ")" : "";
+        System.err.println("[ZoltraakCinematic] " + detail + suffix);
     }
 
     private static Field findField(Class<?> owner, String... names) {
