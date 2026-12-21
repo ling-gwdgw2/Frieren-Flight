@@ -7,6 +7,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 
 /**
@@ -19,6 +20,11 @@ public final class FlightEvents {
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGH, FlightEvents::onLivingHurt);
         MinecraftForge.EVENT_BUS.addListener(FlightEvents::onPlayerLoggedOut);
         MinecraftForge.EVENT_BUS.addListener(FlightEvents::onPlayerLoggedIn);
+        MinecraftForge.EVENT_BUS.addListener(FlightEvents::onServerStopping);
+    }
+
+    public static void onServerStopping(ServerStoppingEvent event) {
+        FlightController.clearAll();
     }
 
     public static void enableFlight(ServerPlayer player) {

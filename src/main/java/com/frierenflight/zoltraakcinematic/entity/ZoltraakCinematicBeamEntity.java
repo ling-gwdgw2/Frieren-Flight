@@ -84,6 +84,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     private boolean soundPlayed = false;
     private boolean barrierAbsorbed = false;
     private float barrierAbsorbedAmount = 0.0f;
+    private float barrierHitDistance = Float.MAX_VALUE;
     private boolean clientFireShockTriggered = false;
     private boolean clientImpactShockTriggered = false;
     private final Set<Integer> hitEntityIds = new HashSet<>();
@@ -729,10 +730,11 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     }
 
     private void applyPiercingBeamDamage(ServerLevel serverLevel, Vec3 start, Vec3 look) {
-        float beamDamage = Math.max(0.0f, effectiveBeamDamage() - barrierAbsorbedAmount);
-        if (beamDamage <= 0.001f) {
+        float fullBeamDamage = effectiveBeamDamage();
+        if (fullBeamDamage <= 0.001f) {
             return;
         }
+        float postBarrierDamage = Math.max(0.0f, fullBeamDamage - barrierAbsorbedAmount);
         Vec3 pEnd = start.add(look.scale(getBeamLength()));
         AABB beamBox = new AABB(start, pEnd).inflate(mode() == ZoltraakMode.LARGE ? 5.25 : 2.25);
         List<Entity> rawBeamEntities = serverLevel.getEntities(this, beamBox, Entity::isAlive);
@@ -750,9 +752,14 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             if (proj >= 0 && proj <= getBeamLength()) {
                 Vec3 closest = start.add(look.scale(proj));
                 if (rawEntity.getBoundingBox().distanceToSqr(closest) <= (mode() == ZoltraakMode.LARGE ? 20.25 : 4.05)) {
+                    boolean behindBarrier = (barrierHitDistance < Float.MAX_VALUE) && (proj >= barrierHitDistance - 0.15);
+                    float targetDamage = behindBarrier ? postBarrierDamage : fullBeamDamage;
+                    if (targetDamage <= 0.001f) {
+                        continue;
+                    }
                     hitEntityIds.add(target.getId());
 
-                    if (applyBeamDamage(target, beamDamage, spellSource)) {
+                    if (applyBeamDamage(target, targetDamage, spellSource)) {
                         Vec3 pushVec = look.normalize().scale(mode() == ZoltraakMode.LARGE ? 1.5 : 0.8);
                         target.push(pushVec.x, 0.25, pushVec.z);
                         target.hurtMarked = true;
@@ -865,6 +872,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             float beamDamage = effectiveBeamDamage();
             float barrierMult = black() ? 1.75f : 1.0f;
             float absorbed = hitBarrier.absorb(beamDamage * barrierMult, barrierContact);
+            this.barrierHitDistance = barrierHitDist;
             this.barrierAbsorbedAmount = absorbed / barrierMult;
 
             // Corrupted Zoltraak breaks barriers 1.75x faster and pierces through if shattered.

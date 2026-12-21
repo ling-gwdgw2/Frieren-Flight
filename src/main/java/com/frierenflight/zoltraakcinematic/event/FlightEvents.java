@@ -8,6 +8,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 /**
@@ -20,6 +21,11 @@ public final class FlightEvents {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, FlightEvents::onLivingIncomingDamage);
         NeoForge.EVENT_BUS.addListener(FlightEvents::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(FlightEvents::onPlayerLoggedIn);
+        NeoForge.EVENT_BUS.addListener(FlightEvents::onServerStopping);
+    }
+
+    public static void onServerStopping(ServerStoppingEvent event) {
+        FlightController.clearAll();
     }
 
     public static void enableFlight(ServerPlayer player) {

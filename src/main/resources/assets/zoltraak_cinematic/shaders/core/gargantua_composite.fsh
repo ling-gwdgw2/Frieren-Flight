@@ -100,8 +100,13 @@ vec3 computeWorldTerrainGlow(
     float nDotL = max(rawDot, 0.0);
     float lambert = pow(nDotL, 1.05) * 0.94 + 0.06 * smoothstep(-0.15, 0.25, rawDot);
 
-    vec3 halfVec = normalize(lightDir - rayDir);
-    float spec = pow(max(dot(surfN, halfVec), 0.0), 28.0) * nDotL * 0.28;
+    vec3 halfRaw = lightDir - rayDir;
+    float halfLen = length(halfRaw);
+    float spec = 0.0;
+    if (halfLen > 1.0e-5) {
+        vec3 halfVec = halfRaw / halfLen;
+        spec = pow(max(dot(surfN, halfVec), 0.0), 28.0) * nDotL * 0.28;
+    }
 
     float eqAlign = 1.0 - abs(dot(lightDir, axis));
     vec3 diskCoreGold = vec3(1.12, 0.86, 0.58);
@@ -215,8 +220,9 @@ void main() {
     float shockR = 0.42 * baseScale + 12.2 * sedov;
     float holeDistUnits = holeDistance / uScale;
 
+    float bloomBound = boundRadius * 2.4;
     if (!isBlasting) {
-        if (along <= 0.0 || impactR >= boundRadius * 1.35) {
+        if (holeDistUnits > bloomBound && (along <= 0.0 || impactR >= bloomBound)) {
             vec3 outCol = (worldGlowFlag > 0.5) ? applySoftTerrainLight(rawScene, terrainGlow) : rawScene;
             if (crit > 0.01) {
                 float vigDist = smoothstep(0.45, 1.38, length(vUv * 2.0 - 1.0));
@@ -226,7 +232,7 @@ void main() {
             return;
         }
 
-        bool foregroundOccluded = (!isActualSky && sceneDistance < (along - boundRadius * uScale));
+        bool foregroundOccluded = (!isActualSky && along > 0.0 && holeDistUnits > boundRadius && sceneDistance < (along - boundRadius * uScale));
         if (foregroundOccluded) {
             vec3 outCol = (worldGlowFlag > 0.5) ? applySoftTerrainLight(rawScene, terrainGlow) : rawScene;
             if (crit > 0.01) {
@@ -237,7 +243,7 @@ void main() {
             return;
         }
     } else if (blastProg >= 0.045) {
-        float blastCullBound = max(boundRadius, shockR + max(4.5, 0.14 * holeDistUnits));
+        float blastCullBound = max(bloomBound, shockR + max(4.5, 0.14 * holeDistUnits));
         if (holeDistUnits > blastCullBound) {
             bool outOfBlast = (along <= 0.0 || impactR >= blastCullBound * 1.15);
             bool occludedInFront = (!isActualSky && along > 0.0 && sceneDistance < (along - blastCullBound * uScale));
@@ -254,14 +260,20 @@ void main() {
     float transmittance = clamp(hdrSample.a, 0.0, 1.0);
 
     // Analytic Schwarzschild gravitational lensing + Relativistic gravity-snap shockwave distortion
-    float edgeFade = smoothstep(boundRadius * 0.96, boundRadius * 0.24, impactR);
+    float lensFrontFade = smoothstep(-0.25 * boundRadius, 0.35 * boundRadius, along / uScale);
+    float edgeFade = smoothstep(boundRadius * 0.96, boundRadius * 0.24, impactR) * lensFrontFade;
     float rSafe = max(impactR, photonR * 0.92);
     float gravWeight = isBlasting ? (1.0 - smoothstep(0.0, 0.14, blastProg)) * 1.45 : (1.0 + 0.55 * crit * crit);
     float bendAngle = (1.35 * horizonR / (rSafe * rSafe + 0.08)
                      + 0.48 * (horizonR * horizonR) / max(rSafe * rSafe * rSafe, 0.02))
                      * edgeFade * openFactor * lensMult * gravWeight;
     vec3 radialUnit = (impact > 1.0e-5) ? (impactVec / impact) : vec3(1.0, 0.0, 0.0);
-    vec3 lensedD = normalize(rayDir - radialUnit * bendAngle);
+    vec3 lensedRaw = rayDir - radialUnit * bendAngle;
+    float lensedRawLen = length(lensedRaw);
+    vec3 lensedD = rayDir;
+    if (lensedRawLen > 1.0e-5) {
+        lensedD = lensedRaw / lensedRawLen;
+    }
 
     float aspect = InverseProjectionMat[0][0] / max(InverseProjectionMat[1][1], 1.0e-5);
     vec2 lensScale = vec2(1.0 / max(aspect, 0.1), 1.0);
@@ -358,10 +370,13 @@ void main() {
     color = pow(max(color, vec3(0.0)), vec3(1.02, 1.12, 1.28));
     vec3 preLift = saturateVec3(color * 1.02);
 
-    // Smooth filmic gamma lift that keeps faint outer haze transparent against the Minecraft sky (no circular fog dome)
+    // Smooth filmic gamma lift that keeps faint outer haze transparent against the Minecraft sky
+    // without hard-clipping the 6-level bloom halo or slicing rays when camera is inside boundRadius.
     vec3 lifted = pow(max(preLift, vec3(1.0e-6)), vec3(0.55));
     float peakPre = max(preLift.r, max(preLift.g, preLift.b));
-    float boundaryFeather = smoothstep(boundRadius * 1.08, boundRadius * 0.58, impactR);
+    float boundaryFeather = smoothstep(boundRadius * 2.25, boundRadius * 0.95, impactR);
+    float insideVolumeLift = smoothstep(boundRadius * 1.15, boundRadius * 0.85, holeDistUnits);
+    boundaryFeather = max(boundaryFeather, insideVolumeLift);
     if (isBlasting) {
         boundaryFeather = mix(boundaryFeather, 1.0, smoothstep(0.0, 0.03, blastProg));
     }

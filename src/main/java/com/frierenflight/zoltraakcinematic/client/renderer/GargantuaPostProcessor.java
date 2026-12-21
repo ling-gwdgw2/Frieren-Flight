@@ -320,44 +320,55 @@ public final class GargantuaPostProcessor {
                 );
                 SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_EYE_CENTER);
 
-                // Use dynamic scissored bounds whenever full-screen worldGlow, late crit vignette, and 4-frame Impact Frame are inactive
-                boolean useScissor = (entities.size() == 1)
-                        && !worldGlowActive
-                        && (isBlasting ? (blastProg >= 0.045f) : (crit < 0.70f));
+                // Compute projected bounds for Pass 1 raymarching optimization and off-screen frustum culling.
+                // Pass 4 composite & sceneCopy blit always run fullscreen so Act 3 vignette never pops in a box,
+                // gravitational lensing + CA never read stale/black sceneCopy edges, and 6-level bloom never clips.
+                float uScale = Math.max(rg * 1.65f, 0.05f);
+                float sedov = isBlasting ? (float) Math.pow(Math.max(blastProg, 1.0e-4f), 0.54) : 0.0f;
+                float shockR = 0.42f + 12.2f * sedov;
+                float activeBoundUnit = isBlasting ? Math.max(boundRadiusUnit, shockR + 4.5f) : boundRadiusUnit;
+
+                boolean hasFullScreenEffect = worldGlowActive
+                        || (isBlasting ? (blastProg < 0.045f) : (crit > 0.01f));
+                boolean usePass1Scissor = false;
                 int px0 = 0;
                 int py0 = 0;
                 int px1 = main.width;
                 int py1 = main.height;
 
-                if (useScissor) {
-                    float uScale = Math.max(rg * 1.65f, 0.05f);
-                    float sedov = isBlasting ? (float) Math.pow(Math.max(blastProg, 1.0e-4f), 0.54) : 0.0f;
-                    float shockR = 0.42f + 12.2f * sedov;
-                    float activeBoundUnit = isBlasting ? Math.max(boundRadiusUnit, shockR + 4.5f) : boundRadiusUnit;
-                    float outerVisualRadius = activeBoundUnit * uScale * 1.45f;
-                    int status = computeProjectedBounds(
-                            SCRATCH_EYE_CENTER, outerVisualRadius, projection, main.width, main.height, SCRATCH_BOUNDS
-                    );
-                    if (status < 0) {
-                        // Completely behind or outside viewport -> skip all GPU passes cleanly
-                        continue;
-                    } else if (status == 1) {
-                        px0 = SCRATCH_BOUNDS[0];
-                        py0 = SCRATCH_BOUNDS[1];
-                        px1 = SCRATCH_BOUNDS[2];
-                        py1 = SCRATCH_BOUNDS[3];
-                    } else {
-                        useScissor = false;
+                float pass1VisualRadius = activeBoundUnit * uScale * 1.25f;
+                int pass1Status = computeProjectedBounds(
+                        SCRATCH_EYE_CENTER, pass1VisualRadius, projection, main.width, main.height, SCRATCH_BOUNDS
+                );
+                if (pass1Status < 0) {
+                    if (!hasFullScreenEffect) {
+                        // Also check expanded bloom halo radius before skipping all passes
+                        float bloomVisualRadius = activeBoundUnit * uScale * 2.4f;
+                        if (computeProjectedBounds(SCRATCH_EYE_CENTER, bloomVisualRadius, projection, main.width, main.height, SCRATCH_BOUNDS) < 0) {
+                            continue;
+                        }
                     }
+                    // Off-screen for Pass 1 raymarch, but fullscreen vignette/worldGlow/bloom still runs cleanly
+                    usePass1Scissor = true;
+                    px0 = 0;
+                    py0 = 0;
+                    px1 = 0;
+                    py1 = 0;
+                } else if (pass1Status == 1) {
+                    usePass1Scissor = true;
+                    px0 = SCRATCH_BOUNDS[0];
+                    py0 = SCRATCH_BOUNDS[1];
+                    px1 = SCRATCH_BOUNDS[2];
+                    py1 = SCRATCH_BOUNDS[3];
                 }
 
                 if (renderedCount == 0) {
-                    blitX0 = px0;
-                    blitY0 = py0;
-                    blitX1 = px1;
-                    blitY1 = py1;
+                    blitX0 = 0;
+                    blitY0 = 0;
+                    blitX1 = main.width;
+                    blitY1 = main.height;
 
-                    // Copy screen (only the active bounding rect when scissored) into sceneCopy
+                    // Copy full viewport into sceneCopy so lensing + chromatic aberration never sample stale/black pixels
                     GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, activeDrawFbo);
                     int prevReadBuffer = GL11.glGetInteger(GL11.GL_READ_BUFFER);
                     if (activeDrawFbo > 0 && prevReadBuffer != GL30.GL_COLOR_ATTACHMENT0) {
@@ -365,8 +376,8 @@ public final class GargantuaPostProcessor {
                     }
                     GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, sceneCopy.frameBufferId);
                     GlStateManager._glBlitFrameBuffer(
-                            blitX0, blitY0, blitX1, blitY1,
-                            blitX0, blitY0, blitX1, blitY1,
+                            0, 0, main.width, main.height,
+                            0, 0, main.width, main.height,
                             GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST
                     );
                     if (activeDrawFbo > 0 && prevReadBuffer != GL30.GL_COLOR_ATTACHMENT0) {
@@ -390,7 +401,6 @@ public final class GargantuaPostProcessor {
                     blitY0 = 0;
                     blitX1 = main.width;
                     blitY1 = main.height;
-                    useScissor = false;
                 }
 
                 Vec3 axis = entity.spinAxis();
@@ -433,24 +443,29 @@ public final class GargantuaPostProcessor {
                 GlStateManager._viewport(0, 0, main.width, main.height);
                 GL11.glDisable(GL11.GL_SCISSOR_TEST);
 
-                if (useScissor) {
+                if (usePass1Scissor) {
                     GL11.glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
                     GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-                    GL11.glEnable(GL11.GL_SCISSOR_TEST);
-                    GL11.glScissor(px0, py0, px1 - px0, py1 - py0);
                 }
 
-                rayShader.setSampler("DepthSampler", depthSamplerId);
-                rayShader.setSampler("NoiseSampler", noiseId);
-                rayShader.safeGetUniform("HoleCentre").set(SCRATCH_EYE_CENTER.x, SCRATCH_EYE_CENTER.y, SCRATCH_EYE_CENTER.z, rg);
-                rayShader.safeGetUniform("SpinAxis").set(SCRATCH_EYE_AXIS.x, SCRATCH_EYE_AXIS.y, SCRATCH_EYE_AXIS.z, lensMult);
-                rayShader.safeGetUniform("DiskU").set(SCRATCH_EYE_DISK_U.x, SCRATCH_EYE_DISK_U.y, SCRATCH_EYE_DISK_U.z, cinematicWeight);
-                rayShader.safeGetUniform("HoleState").set(opened, critAndBlast, timeSec, swallowed);
-                rayShader.safeGetUniform("DiskShape").set(worldGlowFlag, diskSizeCfg, holeSteps, effectiveBrightness);
-                rayShader.safeGetUniform("InverseProjectionMat").set(SCRATCH_INV_PROJ);
+                if (!usePass1Scissor || (px1 > px0 && py1 > py0)) {
+                    if (usePass1Scissor) {
+                        GL11.glEnable(GL11.GL_SCISSOR_TEST);
+                        GL11.glScissor(px0, py0, px1 - px0, py1 - py0);
+                    }
 
-                RenderSystem.setShader(() -> rayShader);
-                drawScreenQuad(ndcX0, ndcY0, ndcX1, ndcY1, u0, v0, u1, v1);
+                    rayShader.setSampler("DepthSampler", depthSamplerId);
+                    rayShader.setSampler("NoiseSampler", noiseId);
+                    rayShader.safeGetUniform("HoleCentre").set(SCRATCH_EYE_CENTER.x, SCRATCH_EYE_CENTER.y, SCRATCH_EYE_CENTER.z, rg);
+                    rayShader.safeGetUniform("SpinAxis").set(SCRATCH_EYE_AXIS.x, SCRATCH_EYE_AXIS.y, SCRATCH_EYE_AXIS.z, lensMult);
+                    rayShader.safeGetUniform("DiskU").set(SCRATCH_EYE_DISK_U.x, SCRATCH_EYE_DISK_U.y, SCRATCH_EYE_DISK_U.z, cinematicWeight);
+                    rayShader.safeGetUniform("HoleState").set(opened, critAndBlast, timeSec, swallowed);
+                    rayShader.safeGetUniform("DiskShape").set(worldGlowFlag, diskSizeCfg, holeSteps, effectiveBrightness);
+                    rayShader.safeGetUniform("InverseProjectionMat").set(SCRATCH_INV_PROJ);
+
+                    RenderSystem.setShader(() -> rayShader);
+                    drawScreenQuad(ndcX0, ndcY0, ndcX1, ndcY1, u0, v0, u1, v1);
+                }
 
                 // =========================================================================
                 // PASS 2: 6-Level HDR Bloom Mip Downsample & Gaussian Blur Pyramid
@@ -489,15 +504,10 @@ public final class GargantuaPostProcessor {
                 }
 
                 // =========================================================================
-                // PASS 4: Analytic Lensing, World Glow & Filmic Composite
+                // PASS 4: Analytic Lensing, World Glow & Filmic Composite (Always Fullscreen)
                 // =========================================================================
                 postTarget.bindWrite(true);
-                if (useScissor) {
-                    GL11.glEnable(GL11.GL_SCISSOR_TEST);
-                    GL11.glScissor(px0, py0, px1 - px0, py1 - py0);
-                } else {
-                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
-                }
+                GL11.glDisable(GL11.GL_SCISSOR_TEST);
 
                 compShader.setSampler("SceneSampler", sceneCopy.getColorTextureId());
                 compShader.setSampler("DepthSampler", depthSamplerId);
@@ -512,7 +522,7 @@ public final class GargantuaPostProcessor {
                 compShader.safeGetUniform("InverseProjectionMat").set(SCRATCH_INV_PROJ);
 
                 RenderSystem.setShader(() -> compShader);
-                drawScreenQuad(ndcX0, ndcY0, ndcX1, ndcY1, u0, v0, u1, v1);
+                drawScreenQuad(-1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f);
                 renderedCount++;
             }
 

@@ -351,12 +351,14 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
         if (progress < 0.0f || progress > 1.0f) return;
 
         float radius = 5.2f * (1.0f - (float) Math.exp(-4.5 * progress));
-        int alpha = (int) (255 * (1.0f - progress) * (1.0f - progress));
+        int progressByte = Mth.clamp(Math.round(progress * 255.0f), 0, 255);
+        int alpha = Mth.clamp((int) (255 * (1.0f - progress) * (1.0f - progress)), 0, 255);
 
         poseStack.pushPose();
         poseStack.translate(0.0, 1.2, 0.0);
         poseStack.mulPose(Axis.XP.rotationDegrees(90.0f));
-        renderQuad(poseStack, impactBuilder, radius, 220, 40, 255, alpha);
+        // zoltraak_impact.fsh packs parameters into vertexColor: R = progress (0..1), G > 0.5 = isBlack, B > 0.5 = isSurface
+        renderQuad(poseStack, impactBuilder, radius, progressByte, 255, 255, alpha);
         poseStack.popPose();
         flush(bufferSource, ZoltraakRenderTypes.ZOL_IMPACT);
     }

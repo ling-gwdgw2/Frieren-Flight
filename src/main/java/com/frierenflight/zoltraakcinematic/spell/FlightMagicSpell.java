@@ -76,7 +76,8 @@ public class FlightMagicSpell extends AbstractSpell {
 
     @Override
     public CastResult canBeCastedBy(int spellLevel, CastSource castSource, MagicData magicData, net.minecraft.world.entity.player.Player player) {
-        if (player != null && player.isCreative()) {
+        if (player != null && (player.isCreative() || player.hasEffect(ModCinematicMobEffects.FLIGHT))) {
+            // Creative players and active flyers toggling Flight OFF bypass mana & cooldown checks
             return new CastResult(CastResult.Type.SUCCESS);
         }
         return super.canBeCastedBy(spellLevel, castSource, magicData, player);
@@ -106,18 +107,29 @@ public class FlightMagicSpell extends AbstractSpell {
     }
 
     @Override
+    public void castSpell(Level world, int spellLevel, ServerPlayer entity, CastSource castSource, boolean triggerCooldown) {
+        boolean turningOff = !world.isClientSide && entity != null && entity.hasEffect(ModCinematicMobEffects.FLIGHT);
+        MagicData magicData = turningOff ? MagicData.getPlayerMagicData(entity) : null;
+        float manaBefore = (magicData != null) ? magicData.getMana() : 0.0F;
+
+        super.castSpell(world, spellLevel, entity, castSource, triggerCooldown);
+
+        // Restore ONLY the exact mana deducted during deactivation when CastSource actually consumed mana
+        // (never creates free mana when mana < cost, never refunds SCROLL/COMMAND casts, never exceeds max mana).
+        if (turningOff && magicData != null && castSource != null && castSource.consumesMana()
+                && magicData.getMana() < manaBefore) {
+            magicData.setMana(manaBefore);
+            com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.syncPlayerMana(entity, magicData);
+        }
+    }
+
+    @Override
     public void onCast(Level level, int spellLevel, LivingEntity caster, CastSource castSource, MagicData playerMagicData) {
         if (!level.isClientSide && caster instanceof ServerPlayer player) {
             if (player.hasEffect(ModCinematicMobEffects.FLIGHT)) {
                 // Toggle OFF
                 player.removeEffect(ModCinematicMobEffects.FLIGHT);
                 FlightEvents.disableFlight(player);
-
-                // Refund mana charged by spell cast so deactivation is free
-                if (!player.isCreative() && playerMagicData != null) {
-                    playerMagicData.setMana(playerMagicData.getMana() + this.getManaCost(spellLevel));
-                    com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.syncPlayerMana(player, playerMagicData);
-                }
 
                 level.playSound(null, player.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.9F, 0.8F);
                 player.displayClientMessage(

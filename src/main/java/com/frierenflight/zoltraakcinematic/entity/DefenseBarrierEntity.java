@@ -177,7 +177,8 @@ public final class DefenseBarrierEntity extends Entity {
     }
 
     public boolean active() {
-        return !this.isRemoved() && this.capacity() > 0.0F && !isDissolving() && this.owner() != null && this.owner().isAlive();
+        LivingEntity o = this.owner();
+        return !this.isRemoved() && this.capacity() > 0.0F && !isDissolving() && o != null && o.isAlive() && !o.isSpectator();
     }
 
     public Vec3 normal() {
@@ -235,6 +236,25 @@ public final class DefenseBarrierEntity extends Entity {
         if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.1F, 1.5F);
             serverLevel.playSound(null, this.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.8F, 1.8F);
+        }
+    }
+
+    /**
+     * Converts an active directional barrier into a 360-degree dome without restoring lost health or extending duration.
+     */
+    public void upgradeToDome(float newDomeCapacity) {
+        float scaledDomeMax = newDomeCapacity * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrierHpScale();
+        CompoundTag t = this.entityData.get(STATE).copy();
+        float oldMax = Math.max(1.0F, t.getFloat("Maximum"));
+        float oldCap = Math.max(0.0F, t.getFloat("Capacity"));
+        float remainingFraction = Mth.clamp(oldCap / oldMax, 0.0F, 1.0F);
+        t.putInt("Mode", MODE_DOME);
+        t.putFloat("Maximum", scaledDomeMax);
+        t.putFloat("Capacity", Math.min(oldCap, scaledDomeMax * remainingFraction));
+        this.entityData.set(STATE, t);
+        if (this.level() instanceof ServerLevel serverLevel) {
+            serverLevel.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.3F, 1.5F);
+            serverLevel.playSound(null, this.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.9F, 1.8F);
         }
     }
 

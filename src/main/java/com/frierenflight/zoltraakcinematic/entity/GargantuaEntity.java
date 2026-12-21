@@ -6,6 +6,7 @@ import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
+import io.redspace.ironsspellbooks.damage.DamageSources;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.nbt.CompoundTag;
@@ -37,6 +38,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -96,6 +98,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
     private int tornBlockCount = 0;
     private int liveDebrisCount = 0;
     private final Map<BlockPos, BlockState> tornBlocksHistory = new LinkedHashMap<>();
+    private final Map<Long, Integer> columnInitialSurfaceY = new HashMap<>();
 
     public GargantuaEntity(EntityType<?> entityType, Level level) {
         super(entityType, level);
@@ -220,9 +223,18 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
     public static boolean isEntityImmuneToVortex(Entity entity, LivingEntity caster) {
         if (entity == null || entity == caster) return true;
         if (entity instanceof net.minecraft.world.entity.decoration.ArmorStand) return true;
-        if (entity instanceof Player p && (p.isCreative() || p.isSpectator())) return true;
+        LivingEntity living = (entity instanceof LivingEntity l) ? l : ZoltraakDamage.resolveLivingTarget(entity);
+        if (living == caster && caster != null) return true;
+        if (living instanceof Player p) {
+            if (p.isCreative() || p.isSpectator()) return true;
+            if (caster instanceof Player cp && !cp.canHarmPlayer(p)) return true;
+        }
         if (caster instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity &&
-            entity instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity) {
+            living instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity) {
+            return true;
+        }
+        if (caster != null && living != null && ZoltraakCinematicConfig.isProtectAllies()
+                && DamageSources.isFriendlyFireBetween(caster, living)) {
             return true;
         }
         return false;
@@ -632,6 +644,8 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         Vec3 axis = spinAxis();
 
         int attempts = 2;
+        double minTraceY = Math.max(level.getMinBuildHeight() + 2, center.y - 48.0d);
+        int maxAllowedY = Mth.floor(center.y) - 1;
         for (int i = 0; i < attempts; i++) {
             if (this.tornBlockCount >= maxTotal || this.liveDebrisCount >= maxLive) break;
             double angle = this.random.nextDouble() * Math.PI * 2.0;
@@ -639,19 +653,38 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
 
             int x = Mth.floor(center.x + Math.cos(angle) * r);
             int z = Mth.floor(center.z + Math.sin(angle) * r);
+            BlockPos startColPos = BlockPos.containing(x + 0.5, center.y, z + 0.5);
+            if (!level.isLoaded(startColPos)) continue;
+            // Skip columns blocked by solid geometry at singularity altitude (e.g. solid cave walls)
+            if (!level.getBlockState(startColPos).getCollisionShape(level, startColPos).isEmpty()) continue;
 
-            BlockPos topPos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos(x, 0, z)).below();
-            BlockPos targetPos = topPos;
+            // Raycast downward from singularity altitude so outdoors hits terrain beneath the 34m lift
+            // and caves/indoors hit the local cave floor instead of the Overworld surface above the roof.
+            Vec3 rayStart = new Vec3(x + 0.5, center.y, z + 0.5);
+            Vec3 rayEnd = new Vec3(x + 0.5, minTraceY, z + 0.5);
+            BlockHitResult hit = level.clip(new ClipContext(
+                    rayStart, rayEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this
+            ));
+            if (hit.getType() != HitResult.Type.BLOCK) continue;
+
+            BlockPos targetPos = hit.getBlockPos();
+            if (targetPos.getY() > maxAllowedY || !level.isLoaded(targetPos)) continue;
+            // Ensure the block is an exposed floor surface (allow non-colliding grass/flowers/snow above, skip solid rock)
+            BlockPos abovePos = targetPos.above();
+            if (!level.getBlockState(abovePos).getCollisionShape(level, abovePos).isEmpty()) continue;
 
             if (!canTearBlock(level, targetPos)) {
-                targetPos = topPos.below();
-                if (!canTearBlock(level, targetPos)) continue;
+                BlockPos below = targetPos.below();
+                if (!canTearBlock(level, below)) continue;
+                targetPos = below;
             }
 
+            long colKey = (((long) x) << 32) ^ (z & 0xffffffffL);
+            final int tearY = targetPos.getY();
+            int origSurfaceY = columnInitialSurfaceY.computeIfAbsent(colKey, k -> tearY);
             double normR = r / maxRadius;
             double maxDepth = Math.max(1.0, 4.0 * (1.0 - normR * normR));
-            double groundY = center.y - 14.0;
-            if (targetPos.getY() < groundY - maxDepth) continue;
+            if (tearY < origSurfaceY - maxDepth) continue;
 
             BlockState state = level.getBlockState(targetPos);
             this.tornBlockCount++;
@@ -668,8 +701,9 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             falling.addTag("gargantua_debris");
 
             Vec3 delta = center.subtract(targetPos.getX() + 0.5, targetPos.getY() + 0.5, targetPos.getZ() + 0.5);
-            Vec3 inward = delta.normalize();
-            Vec3 tangent = axis.cross(inward).normalize();
+            Vec3 inward = delta.lengthSqr() > 1.0e-6 ? delta.normalize() : new Vec3(0.0, 1.0, 0.0);
+            Vec3 rawTangent = axis.cross(inward);
+            Vec3 tangent = rawTangent.lengthSqr() > 1.0e-6 ? rawTangent.normalize() : new Vec3(1.0, 0.0, 0.0);
 
             Vec3 initVel = new Vec3(
                     tangent.x * 0.35 + inward.x * 0.15,

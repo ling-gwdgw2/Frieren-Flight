@@ -31,12 +31,23 @@ public final class NeoForgeClientRenderHooks {
     private static Method cameraSetRotation3Method;
     private static Method cameraSetRotation2Method;
 
+    // Per-frame base angles & external/recoil shake deltas captured across ComputeCameraAngles
+    // so cutscene takeover applies fresh roll, Zoltraak/Explosion shake, and single-pass GargantuaShake cleanly.
+    private static float frameBaseYaw = 0.0f;
+    private static float frameBasePitch = 0.0f;
+    private static float frameBaseRoll = 0.0f;
+    private static float frameDeltaYaw = 0.0f;
+    private static float frameDeltaPitch = 0.0f;
+    private static float frameDeltaRoll = 0.0f;
+    private static boolean hasDeferredCutsceneShake = false;
+
     private NeoForgeClientRenderHooks() {}
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, NeoForgeClientRenderHooks::onRenderFramePre);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, NeoForgeClientRenderHooks::onRenderLevelStage);
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, NeoForgeClientRenderHooks::onComputeCameraAngles);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, NeoForgeClientRenderHooks::onComputeCameraAnglesPre);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, NeoForgeClientRenderHooks::onComputeCameraAnglesPost);
         NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, NeoForgeClientRenderHooks::onComputeFov);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, NeoForgeClientRenderHooks::onRenderHand);
     }
@@ -53,14 +64,33 @@ public final class NeoForgeClientRenderHooks {
         }
     }
 
-    private static void onComputeCameraAngles(ViewportEvent.ComputeCameraAngles event) {
-        float partial = (float) event.getPartialTick();
+    private static void onComputeCameraAnglesPre(ViewportEvent.ComputeCameraAngles event) {
+        frameBaseYaw = event.getYaw();
+        frameBasePitch = event.getPitch();
+        frameBaseRoll = event.getRoll();
+        frameDeltaYaw = 0.0f;
+        frameDeltaPitch = 0.0f;
+        frameDeltaRoll = 0.0f;
+        hasDeferredCutsceneShake = false;
+    }
 
-        float cinematicRoll = CinematicRigController.rollDegrees();
-        if (Math.abs(cinematicRoll) > 0.001f) {
-            event.setRoll(event.getRoll() + cinematicRoll);
+    private static void onComputeCameraAnglesPost(ViewportEvent.ComputeCameraAngles event) {
+        if (CinematicRigController.isPlaying()) {
+            // Preserve recoil/explosion shake added by ZoltraakCinematicClientEvents & other mods,
+            // then reset event angles to clean base values so Camera#setup feeds un-shaken player angles
+            // into CinematicRigController.evaluateFrame (preventing double-applied shake during fades).
+            frameDeltaYaw = event.getYaw() - frameBaseYaw;
+            frameDeltaPitch = event.getPitch() - frameBasePitch;
+            frameDeltaRoll = event.getRoll() - frameBaseRoll;
+            hasDeferredCutsceneShake = true;
+            event.setYaw(frameBaseYaw);
+            event.setPitch(frameBasePitch);
+            event.setRoll(frameBaseRoll);
+            return;
         }
 
+        // Non-cutscene path: apply GargantuaShake strictly once here.
+        float partial = (float) event.getPartialTick();
         float shake = GargantuaShake.currentShake(partial);
         if (shake > 0.001f) {
             float t = (float) (System.nanoTime() % 100000000000L) / 1.0E9f;
@@ -92,39 +122,64 @@ public final class NeoForgeClientRenderHooks {
      * Bosses'Rise and other cinematic camera mods.
      */
     public static void applyCutsceneCamera(Camera camera, float partialTick) {
-        if (camera == null || !CinematicRigController.isPlaying()) {
+        if (camera == null || (!CinematicRigController.isPlaying() && !hasDeferredCutsceneShake)) {
             return;
         }
-        CameraTransform pose = CinematicRigController.evaluateFrame(
-                camera.getPosition(), camera.getYRot(), camera.getXRot(), partialTick
-        );
-        if (pose == null) {
-            return;
-        }
+        float extYaw = hasDeferredCutsceneShake ? frameDeltaYaw : 0.0f;
+        float extPitch = hasDeferredCutsceneShake ? frameDeltaPitch : 0.0f;
+        float extRoll = hasDeferredCutsceneShake ? frameDeltaRoll : 0.0f;
+        float baseRoll = hasDeferredCutsceneShake ? frameBaseRoll : 0.0f;
+        hasDeferredCutsceneShake = false;
+        frameDeltaYaw = 0.0f;
+        frameDeltaPitch = 0.0f;
+        frameDeltaRoll = 0.0f;
 
-        float yaw = pose.yawDeg();
-        float pitch = pose.pitchDeg();
-        float roll = camera.getRoll();
+        CameraTransform pose = CinematicRigController.isPlaying()
+                ? CinematicRigController.evaluateFrame(camera.getPosition(), camera.getYRot(), camera.getXRot(), partialTick)
+                : null;
 
+        float shakeYaw = 0.0f;
+        float shakePitch = 0.0f;
+        float shakeRoll = 0.0f;
         float shake = GargantuaShake.currentShake(partialTick);
         if (shake > 0.001f) {
             float t = (float) (System.nanoTime() % 100000000000L) / 1.0E9f;
-            yaw   += (float) (Math.sin(t * 37.0) * 0.6 + Math.sin(t * 61.0) * 0.4) * 2.6f * shake;
-            pitch += (float) (Math.sin(t * 43.0 + 1.3) * 0.6 + Math.sin(t * 71.0) * 0.4) * 2.2f * shake;
+            shakeYaw   = (float) (Math.sin(t * 37.0) * 0.6 + Math.sin(t * 61.0) * 0.4) * 2.6f * shake;
+            shakePitch = (float) (Math.sin(t * 43.0 + 1.3) * 0.6 + Math.sin(t * 71.0) * 0.4) * 2.2f * shake;
+            shakeRoll  = (float) Math.sin(t * 29.0 + 0.7) * 3.0f * shake;
         }
 
         initCameraReflection();
         try {
-            if (cameraDetachedField != null) {
-                cameraDetachedField.setBoolean(camera, true);
-            }
-            if (cameraSetRotation3Method != null) {
-                cameraSetRotation3Method.invoke(camera, yaw, pitch, roll);
-            } else if (cameraSetRotation2Method != null) {
-                cameraSetRotation2Method.invoke(camera, yaw, pitch);
-            }
-            if (cameraSetPositionMethod != null) {
-                cameraSetPositionMethod.invoke(camera, pose.position());
+            if (pose != null) {
+                // Read fresh cinematic roll AFTER evaluateFrame updates lastWeight/lastRollDeg,
+                // using clean baseRoll instead of camera.getRoll() (which F5 mirrored view negates or sleep zeroes).
+                float yaw = pose.yawDeg() + extYaw + shakeYaw;
+                float pitch = pose.pitchDeg() + extPitch + shakePitch;
+                float roll = baseRoll + extRoll + CinematicRigController.rollDegrees() + shakeRoll;
+
+                if (cameraDetachedField != null) {
+                    cameraDetachedField.setBoolean(camera, true);
+                }
+                if (cameraSetRotation3Method != null) {
+                    cameraSetRotation3Method.invoke(camera, yaw, pitch, roll);
+                } else if (cameraSetRotation2Method != null) {
+                    cameraSetRotation2Method.invoke(camera, yaw, pitch);
+                }
+                if (cameraSetPositionMethod != null) {
+                    cameraSetPositionMethod.invoke(camera, pose.position());
+                }
+            } else if (Math.abs(extYaw + shakeYaw) > 0.001f
+                    || Math.abs(extPitch + shakePitch) > 0.001f
+                    || Math.abs(extRoll + shakeRoll) > 0.001f) {
+                float yaw = camera.getYRot() + extYaw + shakeYaw;
+                float pitch = camera.getXRot() + extPitch + shakePitch;
+                float roll = camera.getRoll() + extRoll + shakeRoll;
+                if (cameraSetRotation3Method != null) {
+                    cameraSetRotation3Method.invoke(camera, yaw, pitch, roll);
+                } else if (cameraSetRotation2Method != null) {
+                    cameraSetRotation2Method.invoke(camera, yaw, pitch);
+                }
             }
         } catch (Throwable t) {
             logReflectionFailureOnce("Failed to apply cutscene camera override via reflection", t);

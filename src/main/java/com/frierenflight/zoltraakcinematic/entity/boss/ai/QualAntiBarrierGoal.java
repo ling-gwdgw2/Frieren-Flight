@@ -43,6 +43,9 @@ public class QualAntiBarrierGoal extends Goal {
 
     @Override
     public boolean canUse() {
+        if (qual.isCataclysmicCharging()) {
+            return false;
+        }
         LivingEntity target = qual.getTarget();
         if (target == null || !target.isAlive() || qual.getPhase() < 2) {
             return false;
@@ -53,7 +56,13 @@ public class QualAntiBarrierGoal extends Goal {
     }
 
     @Override
+    public boolean canContinueToUse() {
+        return !qual.isCataclysmicCharging() && canUse();
+    }
+
+    @Override
     public void tick() {
+        if (qual.isCataclysmicCharging()) return;
         LivingEntity target = qual.getTarget();
         if (target == null || !target.isAlive()) return;
 

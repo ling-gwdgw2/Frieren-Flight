@@ -332,8 +332,9 @@ public class ZoltraakCinematicClientEvents {
             event.setRoll(event.getRoll() + rumbleRoll);
         }
 
-        // Flight camera tilt
-        if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isFlightTiltEnabled()) {
+        // Flight camera tilt (skip during detached cutscene takeover so player yaw doesn't skew cutscene roll)
+        if (!com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.isPlaying()
+                && com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isFlightTiltEnabled()) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player != null && mc.player.hasEffect(com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects.FLIGHT) && mc.player.getAbilities().flying) {
                 float yRotDelta = mc.player.getYRot() - mc.player.yRotO;

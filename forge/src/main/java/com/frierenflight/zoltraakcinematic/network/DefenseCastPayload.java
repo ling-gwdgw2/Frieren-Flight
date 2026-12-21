@@ -5,6 +5,7 @@ import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
 import com.frierenflight.zoltraakcinematic.platform.Services;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
 import com.frierenflight.zoltraakcinematic.spell.DefensiveMagicSpell;
+import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.magic.MagicHelper;
 import io.redspace.ironsspellbooks.api.magic.SpellSelectionManager;
@@ -22,6 +23,13 @@ import net.minecraft.world.item.ItemStack;
 public record DefenseCastPayload(int mode) {
 
     public static void handleServer(ServerPlayer player, int mode) {
+        if (!player.isAlive() || player.isSpectator()) {
+            return;
+        }
+        int safeMode = (mode == DefenseBarrierEntity.MODE_DOME)
+                ? DefenseBarrierEntity.MODE_DOME
+                : DefenseBarrierEntity.MODE_DIRECTIONAL;
+
         int spellLevel = getPlayerDefensiveSpellLevel(player);
         if (spellLevel <= 0) {
             player.displayClientMessage(
@@ -39,15 +47,12 @@ public record DefenseCastPayload(int mode) {
 
         boolean isDoubleTapUpgrade = existing != null
                 && existing.mode() == DefenseBarrierEntity.MODE_DIRECTIONAL
-                && mode == DefenseBarrierEntity.MODE_DOME
+                && safeMode == DefenseBarrierEntity.MODE_DOME
                 && existing.age(0.0F) <= 20;
 
         if (isDoubleTapUpgrade) {
-            float capacity = spell.getSpellPower(spellLevel, player);
-            int duration = spell.getDurationTicks(spellLevel, player);
-            existing.refresh(capacity, DefenseBarrierEntity.MODE_DOME, duration);
-            level.playSound(null, existing.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.3F, 1.5F);
-            level.playSound(null, existing.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.9F, 1.8F);
+            float domeCapacity = spell.getSpellPower(spellLevel, player) * 0.75F;
+            existing.upgradeToDome(domeCapacity);
             return;
         }
 
@@ -71,13 +76,14 @@ public record DefenseCastPayload(int mode) {
 
         MagicHelper.MAGIC_MANAGER.addCooldown(player, spell, CastSource.SPELLBOOK);
 
-        float capacity = spell.getSpellPower(spellLevel, player);
+        float modeScale = (safeMode == DefenseBarrierEntity.MODE_DOME) ? 0.75F : 1.0F;
+        float capacity = spell.getSpellPower(spellLevel, player) * modeScale;
         int duration = spell.getDurationTicks(spellLevel, player);
 
         if (existing == null) {
-            level.addFreshEntity(DefenseBarrierEntity.create(level, player, capacity, mode, duration));
+            level.addFreshEntity(DefenseBarrierEntity.create(level, player, capacity, safeMode, duration));
         } else {
-            existing.refresh(capacity, mode, duration);
+            existing.refresh(capacity, safeMode, duration);
         }
     }
 
@@ -87,7 +93,8 @@ public record DefenseCastPayload(int mode) {
 
         SpellSelectionManager ssm = new SpellSelectionManager(player);
         for (SpellSelectionManager.SelectionOption option : ssm.getAllSpells()) {
-            if (option != null && option.spellData != null && option.spellData.getSpell() == spell) {
+            if (option != null && option.getCastSource() != CastSource.SCROLL
+                    && option.spellData != null && option.spellData.getSpell() == spell) {
                 bestLevel = Math.max(bestLevel, option.spellData.getLevel());
             }
         }
@@ -95,7 +102,7 @@ public record DefenseCastPayload(int mode) {
         if (bestLevel > 0) return bestLevel;
 
         for (ItemStack itemStack : player.getInventory().items) {
-            if (itemStack.isEmpty()) continue;
+            if (itemStack.isEmpty() || itemStack.getItem() instanceof IScroll) continue;
             if (ISpellContainer.isSpellContainer(itemStack)) {
                 ISpellContainer container = ISpellContainer.get(itemStack);
                 if (container != null) {

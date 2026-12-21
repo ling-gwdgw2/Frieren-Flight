@@ -89,8 +89,13 @@ vec3 computeExplosionTerrainGlow(
             float rawDot = dot(surfN, lDir);
             float nDotL = max(rawDot, 0.0);
             float lambert = pow(nDotL, 1.05) * 0.92 + 0.08 * smoothstep(-0.18, 0.25, rawDot);
-            vec3 halfVec = normalize(lDir - rayDir);
-            float spec = pow(max(dot(surfN, halfVec), 0.0), 24.0) * nDotL * 0.30;
+            vec3 halfRaw = lDir - rayDir;
+            float halfLen = length(halfRaw);
+            float spec = 0.0;
+            if (halfLen > 1.0e-5) {
+                vec3 halfVec = halfRaw / halfLen;
+                spec = pow(max(dot(surfN, halfVec), 0.0), 24.0) * nDotL * 0.30;
+            }
 
             float rNorm = distFire / max(visualR * 1.35, 6.0);
             float atten = (1.0 / (1.0 + rNorm * rNorm * 0.85)) * rangeMask;

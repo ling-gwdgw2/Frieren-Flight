@@ -30,10 +30,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * ability synchronization, fall-damage immunity, landing protection, and action bar HUD.
  */
 public final class FlightController {
+    private static final String LANDING_PROT_TAG = "zoltraak_flight_landing_prot";
     private static final Set<UUID> activeFlyers = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> landingProtection = ConcurrentHashMap.newKeySet();
 
     private FlightController() {
+    }
+
+    public static void clearAll() {
+        activeFlyers.clear();
+        landingProtection.clear();
     }
 
     public static void enableFlight(ServerPlayer player) {
@@ -44,6 +50,7 @@ public final class FlightController {
         UUID id = player.getUUID();
         activeFlyers.add(id);
         landingProtection.remove(id);
+        player.getPersistentData().remove(LANDING_PROT_TAG);
 
         if (player.onGround()) {
             player.setDeltaMovement(player.getDeltaMovement().add(0, 0.45, 0));
@@ -54,7 +61,13 @@ public final class FlightController {
     public static void disableFlight(ServerPlayer player) {
         UUID id = player.getUUID();
         activeFlyers.remove(id);
-        landingProtection.add(id);
+        if (!player.onGround()) {
+            landingProtection.add(id);
+            player.getPersistentData().putBoolean(LANDING_PROT_TAG, true);
+        } else {
+            landingProtection.remove(id);
+            player.getPersistentData().remove(LANDING_PROT_TAG);
+        }
 
         if (!player.isCreative() && !player.isSpectator()) {
             player.getAbilities().flying = false;
@@ -66,24 +79,34 @@ public final class FlightController {
 
     public static void onPlayerLoggedOut(Player player) {
         if (player != null) {
-            activeFlyers.remove(player.getUUID());
-            // Note: Retain landingProtection across logout so players reconnecting in mid-air do not plunge to their death!
+            UUID id = player.getUUID();
+            activeFlyers.remove(id);
+            // Landing protection for players who legitimately disabled flight mid-air is persisted via NBT
+            // (LANDING_PROT_TAG), so clear in-memory sets cleanly on logout to prevent unbounded leaks.
+            landingProtection.remove(id);
         }
     }
 
     public static void onPlayerLoggedIn(ServerPlayer player) {
         if (player.hasEffect(ModCinematicMobEffects.FLIGHT)) {
             enableFlight(player);
-        } else if (!player.onGround()) {
-            landingProtection.add(player.getUUID());
+        } else if (player.getPersistentData().getBoolean(LANDING_PROT_TAG)) {
+            if (!player.onGround()) {
+                landingProtection.add(player.getUUID());
+            } else {
+                player.getPersistentData().remove(LANDING_PROT_TAG);
+            }
         }
     }
 
     public static boolean shouldCancelFallDamage(ServerPlayer player) {
         UUID id = player.getUUID();
-        if (player.hasEffect(ModCinematicMobEffects.FLIGHT)
+        boolean hasFlightOrProt = player.hasEffect(ModCinematicMobEffects.FLIGHT)
                 || activeFlyers.contains(id)
-                || landingProtection.remove(id)) {
+                || landingProtection.remove(id)
+                || player.getPersistentData().getBoolean(LANDING_PROT_TAG);
+        if (hasFlightOrProt) {
+            player.getPersistentData().remove(LANDING_PROT_TAG);
             player.fallDistance = 0.0f;
             return true;
         }
@@ -93,7 +116,9 @@ public final class FlightController {
     public static void onServerPlayerTick(ServerPlayer player) {
         // Clear landing protection once player is grounded
         if (player.onGround()) {
-            landingProtection.remove(player.getUUID());
+            if (landingProtection.remove(player.getUUID()) || player.getPersistentData().contains(LANDING_PROT_TAG)) {
+                player.getPersistentData().remove(LANDING_PROT_TAG);
+            }
         }
 
         if (player.hasEffect(ModCinematicMobEffects.FLIGHT)) {

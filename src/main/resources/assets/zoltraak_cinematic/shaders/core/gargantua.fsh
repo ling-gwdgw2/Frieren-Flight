@@ -446,13 +446,20 @@ void evaluateRelativisticDetonation(
 
 // Inverse-square gravitational ray deflection step scaled by arbitrary geodesic step size ds
 void WarpSpace(inout vec3 eyevec, inout vec3 raypos, float stepScale, float lensMult) {
-    vec3 origin = vec3(0.0, 0.0, 0.0);
-    float singularityDist = distance(raypos, origin);
-    float warpFactor = 1.0 / (pow(singularityDist, 2.0) + 0.000001);
-    vec3 singularityVector = normalize(origin - raypos);
+    vec3 toSingularity = -raypos;
+    float singularityDist = length(toSingularity);
+    if (singularityDist < 1.0e-4) {
+        return;
+    }
+    float warpFactor = 1.0 / (singularityDist * singularityDist + 0.0001);
+    vec3 singularityVector = toSingularity / singularityDist;
     float warpAmount = 5.0 * lensMult;
 
-    eyevec = normalize(eyevec + singularityVector * warpFactor * (warpAmount / 200.0) * stepScale);
+    vec3 deflected = eyevec + singularityVector * warpFactor * (warpAmount / 200.0) * stepScale;
+    float deflectedLen = length(deflected);
+    if (deflectedLen > 1.0e-5) {
+        eyevec = deflected / deflectedLen;
+    }
 }
 
 void main() {
