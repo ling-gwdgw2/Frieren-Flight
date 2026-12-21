@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unittest
 import zipfile
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -96,6 +97,16 @@ NEOFORGE_ONLY_BYTECODE_MARKERS = [
     b'Matrix4fStack',
     b'ConfigEntryPointForge',
 ]
+
+VANILLA_DAMAGE_MESSAGE_IDS = frozenset({
+    'inFire', 'lightningBolt', 'onFire', 'lava', 'hotFloor', 'inWall', 'cramming',
+    'drown', 'starve', 'cactus', 'fall', 'flyIntoWall', 'outOfWorld', 'generic',
+    'magic', 'wither', 'anvil', 'fallingBlock', 'dragonBreath', 'dryout',
+    'sweetBerryBush', 'freeze', 'stalagmite', 'fallingStalactite', 'sting', 'mob',
+    'player', 'arrow', 'trident', 'fireworks', 'fireball', 'witherSkull', 'thrown',
+    'indirectMagic', 'thorns', 'explosion', 'sonic_boom', 'badRespawnPoint',
+    'outsideBorder', 'genericKill', 'wind_charge', 'mace_smash',
+})
 
 TARGET_SPECS = {
     'neoforge': {
@@ -295,7 +306,7 @@ def adapt_common_source_for_forge(filename, code):
 
     # 10. MobEffects Holder -> .get()
     if 'ModCinematicMobEffects.java' not in filename:
-        code = re.sub(r'ModCinematicMobEffects\.(\w+)(?!\.get\(\))', r'ModCinematicMobEffects.\1.get()', code)
+        code = re.sub(r'ModCinematicMobEffects\.(\w+)\b(?!\.get\(\))', r'ModCinematicMobEffects.\1.get()', code)
 
     # 11. Vertex transformation
     code = transform_vertex(code)
@@ -887,6 +898,49 @@ def _verify_mixins_and_refmap(rep, z, names, spec):
         )
 
 
+def strip_glsl_comments(src):
+    """Strip /* ... */ and // ... comments from GLSL source while preserving line count."""
+    def _preserve_newlines(match):
+        return '\n' * match.group(0).count('\n')
+
+    no_block = re.sub(r'/\*.*?\*/', _preserve_newlines, src, flags=re.DOTALL)
+    return re.sub(r'//[^\n]*', '', no_block)
+
+
+def find_veil_unsafe_ternaries(src):
+    """Return [(lineno, line)] for parenthesized ternaries nested inside expressions (Veil AST hazard)."""
+    issues = []
+    for lineno, line in enumerate(strip_glsl_comments(src).splitlines(), 1):
+        stripped = line.strip()
+        if '?' not in stripped:
+            continue
+        if (
+            re.search(r'(?:[+\-*/<>]=?|\b(?:if|while)\s*\()\s*[^;]*\([^()]*\?[^()]*:[^()]*\)', stripped)
+            or re.search(r'\([^()]*\?[^()]*:[^()]*\)\s*[+\-*/<>]=?', stripped)
+        ):
+            issues.append((lineno, stripped))
+    return issues
+
+
+def find_unguarded_atan2_calls(src):
+    """Return [(lineno, line)] for 2-argument atan(y, x) calls without a nearby non-zero vector guard."""
+    lines = strip_glsl_comments(src).splitlines()
+    issues = []
+    guard_pat = re.compile(r'\b(?:dot|length|abs)\s*\(|>\s*(?:0\.\d+|1\.0?[eE]-\d+)|!=\s*0\.0')
+    for idx, line in enumerate(lines):
+        if re.search(r'\batan\s*\([^,);]+,[^);]+\)', line):
+            window = '\n'.join(lines[max(0, idx - 3) : idx + 1])
+            if not guard_pat.search(window):
+                issues.append((idx + 1, line.strip()))
+    return issues
+
+
+def extract_lang_placeholders(text):
+    """Extract Minecraft/printf format specifiers (ignoring escaped '%%' and literal '20% Text') from a localization string."""
+    cleaned = text.replace('%%', '')
+    return re.findall(r'%(?:\d+\$)?[-+#0,(]*\d*(?:\.\d+)?[dfsxXegG]', cleaned)
+
+
 def _verify_json_and_lang(rep, z, names):
     bad_json = []
     for entry in sorted(names):
@@ -909,10 +963,15 @@ def _verify_json_and_lang(rep, z, names):
         missing_in_th = sorted(set(en_dict) - set(th_dict))
         extra_in_th = sorted(set(th_dict) - set(en_dict))
         blank_vals = [k for d in (en_dict, th_dict) for k, v in d.items() if not isinstance(v, str) or not v.strip()]
+        fmt_mismatches = [
+            f"{k} (en={extract_lang_placeholders(en_dict[k])}, th={extract_lang_placeholders(th_dict[k])})"
+            for k in sorted(set(en_dict) & set(th_dict))
+            if extract_lang_placeholders(en_dict[k]) != extract_lang_placeholders(th_dict[k])
+        ]
         rep.check(
-            len(en_dict) > 0 and not missing_in_th and not extra_in_th and not blank_vals,
-            f"Localization parity: en_us.json & th_th.json matched ({len(en_dict)} keys, zero blanks)",
-            f"Lang mismatch: missing_in_th={missing_in_th[:5]}, extra_in_th={extra_in_th[:5]}, blanks={blank_vals[:5]}",
+            len(en_dict) > 0 and not missing_in_th and not extra_in_th and not blank_vals and not fmt_mismatches,
+            f"Localization parity: en_us.json & th_th.json matched ({len(en_dict)} keys, zero blanks, format specifiers verified)",
+            f"Lang mismatch: missing_in_th={missing_in_th[:5]}, extra_in_th={extra_in_th[:5]}, blanks={blank_vals[:5]}, fmt={fmt_mismatches[:5]}",
         )
     else:
         rep.check(False, "", f"Missing lang files (en_us={en_path in names}, th_th={th_path in names})")
@@ -922,6 +981,8 @@ def _verify_shaders(rep, z, names):
     shader_prefix = f'assets/{MOD_ID}/shaders/core/'
     missing_shaders = []
     shader_errors = []
+    glsl_validator = shutil.which('glslangValidator')
+    compiled_count = 0
 
     for shader in CORE_SHADER_NAMES:
         paths = [f'{shader_prefix}{shader}{ext}' for ext in ('.json', '.vsh', '.fsh')]
@@ -933,43 +994,58 @@ def _verify_shaders(rep, z, names):
         cfg = json.loads(z.read(paths[0]).decode('utf-8'))
         vsh = z.read(paths[1]).decode('utf-8')
         fsh = z.read(paths[2]).decode('utf-8')
+        vsh_code = strip_glsl_comments(vsh)
+        fsh_code = strip_glsl_comments(fsh)
 
         if not vsh.lstrip().startswith('#version 150') or not fsh.lstrip().startswith('#version 150'):
             shader_errors.append(f"{shader}: missing '#version 150' header")
 
-        v_inputs = re.findall(r'(?m)^\s*in\s+\w+\s+(\w+)\s*;', vsh)
+        v_inputs = re.findall(r'(?m)^\s*in\s+\w+\s+(\w+)\s*;', vsh_code)
         j_attrs = cfg.get('attributes', [])
         if v_inputs != j_attrs:
             shader_errors.append(f"{shader}: .vsh inputs {v_inputs} != .json attributes {j_attrs}")
 
-        v_outs = sorted(re.findall(r'(?m)^\s*(?:flat\s+)?out\s+(\w+\s+\w+)\s*;', vsh))
-        f_ins = sorted(re.findall(r'(?m)^\s*(?:flat\s+)?in\s+(\w+\s+\w+)\s*;', fsh))
+        v_outs = sorted(re.findall(r'(?m)^\s*(?:flat\s+)?out\s+(\w+\s+\w+)\s*;', vsh_code))
+        f_ins = sorted(re.findall(r'(?m)^\s*(?:flat\s+)?in\s+(\w+\s+\w+)\s*;', fsh_code))
         if v_outs != f_ins:
             shader_errors.append(f"{shader}: .vsh outs {v_outs} != .fsh ins {f_ins}")
 
+        combined_code = vsh_code + '\n' + fsh_code
         for udecl in cfg.get('uniforms', []):
             uname = udecl.get('name', '')
-            if uname and uname not in vsh and uname not in fsh:
-                shader_errors.append(f"{shader}: uniform '{uname}' unused in .vsh/.fsh")
+            if uname and not re.search(rf'\buniform\s+\w+\s+{re.escape(uname)}\s*;', combined_code):
+                shader_errors.append(f"{shader}: uniform '{uname}' not declared in .vsh/.fsh")
 
         for sampler in cfg.get('samplers', []):
             sname = sampler.get('name', '')
-            if sname and sname not in fsh:
-                shader_errors.append(f"{shader}: sampler '{sname}' not referenced in .fsh")
+            if sname and not re.search(rf'\buniform\s+sampler\w*\s+{re.escape(sname)}\s*;', fsh_code):
+                shader_errors.append(f"{shader}: sampler '{sname}' not declared in .fsh")
 
         # Veil's GLSL AST recompiler strips parentheses around parenthesized ternaries nested
         # inside arithmetic/comparison expressions (e.g. `a * (cond ? b : c)` -> `a * cond ? b : c`).
         for stage_ext, stage_src in (('.vsh', vsh), ('.fsh', fsh)):
-            for lineno, sline in enumerate(stage_src.splitlines(), 1):
-                stripped = sline.strip()
-                if stripped.startswith('//') or '?' not in stripped:
-                    continue
-                if re.search(r'(?:[+\-*/<>]=?|\b(?:if|while)\s*\()\s*[^;]*\([^()]*\?[^()]*:[^()]*\)', stripped) or re.search(r'\([^()]*\?[^()]*:[^()]*\)\s*[+\-*/<>]=?', stripped):
-                    shader_errors.append(f"{shader}{stage_ext}:{lineno}: parenthesized ternary nested in expression (unsafe for Veil GLSL recompiler)")
+            for lineno, _ in find_veil_unsafe_ternaries(stage_src):
+                shader_errors.append(f"{shader}{stage_ext}:{lineno}: parenthesized ternary nested in expression (unsafe for Veil GLSL recompiler)")
+            for lineno, _ in find_unguarded_atan2_calls(stage_src):
+                shader_errors.append(f"{shader}{stage_ext}:{lineno}: unguarded 2-arg atan(y, x) (undefined at (0, 0))")
 
+        if glsl_validator:
+            for stage_flag, stage_ext, stage_src in (('vert', '.vsh', vsh), ('frag', '.fsh', fsh)):
+                res = subprocess.run(
+                    [glsl_validator, '--stdin', '-S', stage_flag],
+                    input=stage_src,
+                    capture_output=True,
+                    text=True,
+                )
+                compiled_count += 1
+                if res.returncode != 0:
+                    first_err = (res.stdout or res.stderr).strip().splitlines()[:1]
+                    shader_errors.append(f"{shader}{stage_ext}: glslangValidator error: {first_err}")
+
+    compiler_note = f", glslangValidator compiled {compiled_count} stages" if glsl_validator else ""
     rep.check(
         not missing_shaders and not shader_errors,
-        f"GLSL 150 Shaders: All {len(CORE_SHADER_NAMES)} pipelines ({len(CORE_SHADER_NAMES) * 3} files) verified (#version 150, attributes, varyings, uniforms, samplers)",
+        f"GLSL 150 Shaders: All {len(CORE_SHADER_NAMES)} pipelines ({len(CORE_SHADER_NAMES) * 3} files) verified (#version 150, declarations, Veil AST, atan2 guards{compiler_note})",
         f"Shader errors: missing={missing_shaders[:5]}, issues={shader_errors[:5]}",
     )
 
@@ -1009,6 +1085,17 @@ def _verify_assets_and_audio(rep, z, names):
             f"Audio integrity: All {len(sounds_json)} events in sounds.json map to bundled .ogg files",
             f"Missing .ogg sound files: {missing_ogg}",
         )
+
+        sounds_java = os.path.join(BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'registry', 'ModCinematicSounds.java')
+        if os.path.exists(sounds_java):
+            with open(sounds_java, 'r', encoding='utf-8') as sf:
+                reg_sounds = sorted(set(re.findall(r'SOUND_EVENTS\.register\(\s*"([^"]+)"', sf.read())))
+            json_sounds = sorted(sounds_json.keys())
+            rep.check(
+                reg_sounds == json_sounds,
+                f"Sound registry sync: ModCinematicSounds ({len(reg_sounds)} events) matches sounds.json 1:1",
+                f"ModCinematicSounds vs sounds.json mismatch: only_in_java={sorted(set(reg_sounds) - set(json_sounds))}, only_in_json={sorted(set(json_sounds) - set(reg_sounds))}",
+            )
 
     missing_refs = []
     model_prefix = f'assets/{MOD_ID}/models/'
@@ -1086,6 +1173,152 @@ def _verify_data_and_recipes(rep, z, names, target_key, spec):
         f"Focus loot protection ({lootable_path}): Excludes Nether Star & Dragon Egg focuses from dungeon chests",
         f"Missing or incomplete lootable_focus exclusion at {lootable_path}!",
     )
+
+    # Verify custom damage types never hijack vanilla death message IDs and have localized death messages
+    en_path = f'assets/{MOD_ID}/lang/en_us.json'
+    th_path = f'assets/{MOD_ID}/lang/th_th.json'
+    en_lang = json.loads(z.read(en_path).decode('utf-8')) if en_path in names else {}
+    th_lang = json.loads(z.read(th_path).decode('utf-8')) if th_path in names else {}
+    dmg_prefix = f'data/{MOD_ID}/damage_type/'
+    dmg_entries = sorted(n for n in names if n.startswith(dmg_prefix) and n.endswith('.json'))
+    dmg_issues = []
+    for dp in dmg_entries:
+        djson = json.loads(z.read(dp).decode('utf-8'))
+        msg_id = djson.get('message_id', '')
+        if not msg_id:
+            dmg_issues.append(f"{dp}: missing message_id")
+        elif msg_id in VANILLA_DAMAGE_MESSAGE_IDS:
+            dmg_issues.append(f"{dp}: message_id '{msg_id}' collides with vanilla Minecraft")
+        else:
+            key = f"death.attack.{msg_id}"
+            if key not in en_lang or key not in th_lang:
+                dmg_issues.append(f"{dp}: missing localization key '{key}'")
+    rep.check(
+        len(dmg_entries) > 0 and not dmg_issues,
+        f"Damage types ({len(dmg_entries)} files): Zero vanilla message_id collisions and death messages localized",
+        f"Damage type issues: {dmg_issues}",
+    )
+
+
+def _verify_config_ui_parity(rep):
+    """Verify every client config field is exposed across Vanilla, Sodium, and Embeddium settings screens."""
+    cfg_path = os.path.join(BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'config', 'ZoltraakCinematicClientConfig.java')
+    ui_files = {
+        'ZoltraakConfigScreen': os.path.join(BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'client', 'gui', 'ZoltraakConfigScreen.java'),
+        'ZoltraakSodiumConfig': os.path.join(BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'compat', 'sodium', 'ZoltraakSodiumConfig.java'),
+        'ZoltraakEmbeddiumConfig': os.path.join(BASE_DIR, 'forge', 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'forge', 'compat', 'ZoltraakEmbeddiumConfig.java'),
+    }
+    if not os.path.exists(cfg_path):
+        return
+    with open(cfg_path, 'r', encoding='utf-8') as cf:
+        fields = re.findall(r'public\s+static\s+final\s+ModConfigSpec\.\w+(?:<[^>]+>)?\s+(\w+)\s*;', cf.read())
+    missing = []
+    for ui_name, path in ui_files.items():
+        if not os.path.exists(path):
+            missing.append(f"{ui_name}:file_missing")
+            continue
+        with open(path, 'r', encoding='utf-8') as uf:
+            text = uf.read()
+        for field in fields:
+            if f'ZoltraakCinematicClientConfig.{field}' not in text:
+                missing.append(f"{ui_name}:{field}")
+    rep.check(
+        len(fields) > 0 and not missing,
+        f"Client config 3-way UI parity: All {len(fields)} keys wired across Vanilla, Sodium, and Embeddium",
+        f"Config UI parity missing entries: {missing[:8]}",
+    )
+
+
+def _verify_shared_renderer_chirality(rep):
+    """Ensure shared trunk renderers never apply raw camera.rotation()/cameraOrientation() to PoseStack (Forge 1.20.1 flips chirality)."""
+    client_root = os.path.join(BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'client')
+    hits = []
+    if os.path.isdir(client_root):
+        pat = re.compile(r'mulPose\s*\([^)]*(?:camera\.rotation\s*\(\)|cameraOrientation\s*\(\))')
+        for root, _, files in os.walk(client_root):
+            for fname in files:
+                if not fname.endswith('.java'):
+                    continue
+                fpath = os.path.join(root, fname)
+                with open(fpath, 'r', encoding='utf-8') as rf:
+                    for lineno, line in enumerate(rf, 1):
+                        if pat.search(line):
+                            hits.append(f"{fname}:{lineno}")
+    rep.check(
+        not hits,
+        "Cross-loader billboard chirality: Zero raw poseStack.mulPose(camera.rotation/cameraOrientation) calls in shared client trunk",
+        f"Raw camera mulPose chirality hazards (use explicit camRight/camUp basis): {hits}",
+    )
+
+
+def _ensure_bytecode_verifier_compiled():
+    """Compile tools/verify/BytecodeLinkVerifier.java into build/verifier/classes when needed."""
+    src_file = os.path.join(BASE_DIR, 'tools', 'verify', 'BytecodeLinkVerifier.java')
+    out_dir = os.path.join(BASE_DIR, 'build', 'verifier', 'classes')
+    cls_file = os.path.join(out_dir, 'BytecodeLinkVerifier.class')
+    asm_cp = os.pathsep.join([
+        os.path.join(BASE_DIR, 'tools', 'remapper', 'asm-9.7.1.jar'),
+        os.path.join(BASE_DIR, 'tools', 'remapper', 'asm-tree-9.7.1.jar'),
+    ])
+    if not os.path.exists(src_file):
+        return None, None, f"Verifier source missing: {src_file}"
+    needs_compile = (not os.path.exists(cls_file)) or (os.path.getmtime(src_file) > os.path.getmtime(cls_file))
+    if needs_compile:
+        os.makedirs(out_dir, exist_ok=True)
+        res = subprocess.run(
+            [javac_path, '-source', '21', '-target', '21', '-cp', asm_cp, '-d', out_dir, src_file],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            return None, None, f"Failed to compile BytecodeLinkVerifier: {res.stderr.strip()}"
+    return out_dir, asm_cp, None
+
+
+def _verify_bytecode_links(rep, target_key, spec, jar_file):
+    """Run ASM 9.7.1 bytecode link and Mixin/refmap target verification on the built JAR."""
+    out_dir, asm_cp, err = _ensure_bytecode_verifier_compiled()
+    if err:
+        rep.check(False, "", err)
+        return
+    libs_dir = os.path.join(BASE_DIR, 'libs' if target_key == 'neoforge' else 'libs_forge')
+    cmd = [
+        java_path, '-cp', f"{out_dir}{os.pathsep}{asm_cp}",
+        'BytecodeLinkVerifier',
+        '--target', target_key,
+        '--mod-jar', jar_file,
+        '--libs-dir', libs_dir,
+        '--mixin-config', spec['mixin_file'],
+    ]
+    if target_key == 'forge':
+        cmd.extend(['--srg-mappings', os.path.join(BASE_DIR, 'tools', 'remapper', 'mappings-srg.tiny')])
+    if spec['refmap_file']:
+        cmd.extend(['--refmap', spec['refmap_file']])
+
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    summary = (res.stdout or res.stderr).strip()
+    first_line = summary.splitlines()[0] if summary else "(no output)"
+    rep.check(
+        res.returncode == 0,
+        f"ASM Bytecode & Mixin Link Check: {first_line}",
+        f"ASM Bytecode & Mixin Link Check failed:\n{summary}",
+    )
+
+
+def run_python_unit_tests():
+    """Run Python unit tests under tests/python/ validating build_multiloader adaptations & guards."""
+    tests_dir = os.path.join(BASE_DIR, 'tests', 'python')
+    if not os.path.isdir(tests_dir):
+        print(f"  [SKIP] No Python unit tests directory at {tests_dir}")
+        return True
+    print("\n==================================================")
+    print("  UNIT TESTS: build_multiloader.py (tests/python/)")
+    print("==================================================")
+    loader = unittest.TestLoader()
+    suite = loader.discover(tests_dir, pattern='test_*.py')
+    runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=1)
+    result = runner.run(suite)
+    return result.wasSuccessful()
 
 
 def _verify_loader_specifics(rep, z, names, target_key, spec):
@@ -1223,6 +1456,16 @@ def run_tests(targets=None):
             _verify_assets_and_audio(rep, z, names)
             _verify_data_and_recipes(rep, z, names, target_key, spec)
             _verify_loader_specifics(rep, z, names, target_key, spec)
+            _verify_bytecode_links(rep, target_key, spec, jar_file)
+
+    print("\n==================================================")
+    print("  TESTING: Cross-Loader Source & Config Invariants")
+    print("==================================================")
+    _verify_config_ui_parity(rep)
+    _verify_shared_renderer_chirality(rep)
+
+    if not run_python_unit_tests():
+        rep.all_passed = False
 
     print("\n==================================================")
     if rep.all_passed:
@@ -1271,7 +1514,16 @@ def main():
         default=False,
         help="Run package verification on existing JARs (or build first if paired with --target)",
     )
+    parser.add_argument(
+        '--python-tests',
+        action='store_true',
+        default=False,
+        help="Run only Python unit tests under tests/python/ without building or scanning JARs",
+    )
     args = parser.parse_args()
+
+    if args.python_tests:
+        sys.exit(0 if run_python_unit_tests() else 1)
 
     if args.clean:
         clean_build()
