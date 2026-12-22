@@ -4,6 +4,48 @@ All notable changes, hotfixes, and compatibility updates for **Zoltraak: Cinemat
 
 ---
 
+## [2.0.3] — 2026-12-22 (Stability, Bugfix & Verification Overhaul)
+
+This major maintenance update fixes a critical **Explosion Magic** client crash on NeoForge 1.21.1 (`IllegalStateException: Not building!`), resolves **43 audited gameplay, boss AI, rendering, shader, camera, and Forge 1.20.1 bugs**, adds a complete English **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** covering all 97 options, and introduces an automated **ASM Bytecode / `BufferSource` / Dedicated-Server Dist-Safety** + **54-test** verification suite.
+
+### Fixed — Critical Crash & Rendering Pipeline Stability
+- **Fixed Explosion Magic charging crash (`IllegalStateException: Not building!`) on NeoForge 1.21.1 & silent star-halo corruption on Forge 1.20.1** ([`ExplosionChargeRenderer`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ExplosionChargeRenderer.java)):
+  - Strictly separated Pass 1j (`EXPLOSION_VORTEX_RING` Mode 5 star halos & parabolic spark dots) and Pass 2 (`LIGHT` 4-point cross-star triangle meshes) so `EXPLOSION_VORTEX_RING` is flushed with `batchBloom` scaling **before** opening `LIGHT`.
+  - Prevents vanilla MC 1.21.1 `MultiBufferSource.BufferSource` (both Iris deferred `ZoltraakRenderPass.BUFFERS` and non-Iris `mc.renderBuffers().bufferSource()` without batching mods like ImmediatelyFast) from closing `vortexVc` mid-pass, and eliminates silent `QUADS + UV` writes into `TRIANGLES + POSITION_COLOR` on Forge 1.20.1.
+- **Hardened Dedicated Server Isolation**:
+  - Isolated `QualBossEntity` client magic-data fallback inside `QualBossEntity$ClientHandler` guarded by `level().isClientSide && Services.PLATFORM.isClient()`, achieving 100% zero client-class references across all server-loadable classes on both loaders.
+- **Fixed Shaders, Post-Processing, Camera & UI Visual Bugs**:
+  - Fixed NeoForge 1.21.1 cutscene camera order (eliminated double `GargantuaShake`, preserved Zoltraak/Explosion shake during cutscenes, removed 1-frame roll lag, and fixed F5 mirrored front-view roll inversion).
+  - Eliminated `normalize(vec3(0.0))` `NaN`-poison black-screen blooms in `gargantua_composite.fsh`, `explosion_post.fsh`, and `gargantua.fsh`, and added zero-length guards to all 2-argument `atan(y, x)` calls across 9 core shaders.
+  - Fixed `GargantuaPostProcessor` scissor artifacts (Act 3 vignette box pop, lensing UV out-of-bounds reads, clipped 6-mip bloom edges, and `along <= 0.0` disc slice near `boundRadius`), `ExplosionPostProcessor` respecting `worldGlow = SHADERS_ONLY`, and `GlStateManager` / `GL_SCISSOR_BOX` state restoration.
+  - Fixed `PlayerModelPoseMixin` outer arm sleeves (`leftSleeve`/`rightSleeve`) detaching during Gargantua casts on both loaders, Gargantua cast cutscene Space-skip & cancel handling, `QualBossRenderer` teleport shockwave color encoding & Forge 1.20.1 billboard chirality, `ZoltraakBarrageArrayRenderer` FPS-tied `introTicks`/shadow-pass/corrupted muzzle color, `GreatZoltraakRenderer` back-view spin & corrupted circle shader, `QualSealingStoneRenderer` divide-by-zero NaN guard, `ShaderCompatibility` reflection fallback, `GargantuaPreviewRenderer` Iris frame sync, `LevelEvent.Unload` client state cleanup, duplicate Sodium/Embeddium Explosion slider labels, and compact-viewport `ZoltraakConfigScreen` footer clamping.
+
+### Fixed — Gameplay, Combat, Multiplayer, Boss AI & Cross-Loader Parity
+- **Fixed Vanilla Explosion Death Message Hijack**: Changed [`damage_type/explosion.json`](src/main/resources/data/zoltraak_cinematic/damage_type/explosion.json) `message_id` from `"explosion"` to `"zoltraak_cinematic.explosion"` so Creeper, TNT, End Crystal, and bed explosions retain their vanilla Minecraft death messages.
+- **Fixed Zoltraak, Barriers & Flight Combat Exploits / Consistency**:
+  - Fixed distant enemy barriers reducing or zeroing Zoltraak piercing damage against mobs standing *in front* of the barrier, preserved full Ender Dragon headshots (`EnderDragonPart`), guarded distant tunnel carving with `level.isLoaded(bp)`, and extended `ZoltraakMode.LARGE` entity lifetime to `126` ticks to match its fade-out curve.
+  - Blocked free unlimited Scroll casts via `X`/`V` hotkeys (`DefenseCastPayload` / `FlightTogglePayload`), aligned `X`-cast Dome HP to the intended `0.75x` scaling, prevented free double-tap barrier HP/duration resets, added Spectator/dead checks, and upgraded Forge 1.20.1 `FlightEvents`/`DefenseEvents` from `LivingHurtEvent` to `LivingAttackEvent` (preventing false hurt flashes/knockback/i-frames).
+  - Fixed `FlightMagicSpell` allowing toggle-off when mana `< 25` or spellbook is unequipped, stopped Scroll/Command mana refund farming, removed the relog mid-air fall-damage immunity exploit, respected `autoFlyInAir = false`, avoided conflicts with Elytra/mounts/ladders, and aligned tooltip minimum flight drain.
+  - Fixed `DefenseBarrierEntity` and `ZoltraakBarrageProjectileEntity` saving owner/target **UUIDs** instead of volatile runtime entity IDs to NBT, and resolved tick-order races on Corrupted Barrage `2x` barrier shred & Wither bleed.
+- **Fixed Gargantua & Qual Boss AI**:
+  - Fixed `GargantuaEntity.tearSurfaceBlocks()` failing to lift ground blocks outdoors and pulling mountain surface blocks when cast underground in caves; added `protectAllies`, `isFriendlyFireBetween`, and PvP (`canHarmPlayer`) checks to vortex pull & blast; clamped blast damage to true spherical radius; fixed late-join client visual age sync; ensured surface block reconstruction triggers on chunk unload (`EntityLeaveLevelEvent`) and server stop (`ServerStoppingEvent`).
+  - Locked `QualCombatGoal` and `QualAntiBarrierGoal` during Phase 4 Cataclysmic Gargantua charging, fixed Shadow Blink / aerial ceiling clearance for Qual's `2.8`-block height, fixed `FernBarrageSpell` auto-targeting PvP/mob priority, persisted Phase 4 cooldown across world reloads, and fixed `QualSealingStoneBlockEntity` `setChanged()` persistence & `VoxelShape` height bounds.
+
+### Added — Documentation & Automated Multi-Layer Verification
+- **New English Configuration Handbook ([`CONFIG_GUIDE.md`](CONFIG_GUIDE.md))**: Comprehensive player & server-admin guide documenting all **97** configuration options (`34` Client + `63` Common/Server), 5 ready-to-use presets, and FAQ; synced [`README.md`](README.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md).
+- **Offline ASM Bytecode Verifier & 54 Automated Unit Tests**:
+  - Added [`tools/verify/BytecodeLinkVerifier.java`](tools/verify/BytecodeLinkVerifier.java) verifying every class/method/field link, SRG mapping, Mixin/refmap target, CFG `MultiBufferSource.getBuffer`/`endBatch` stale-`VertexConsumer` lifecycle, and Dedicated-Server dist-leak boundaries across both NeoForge 1.21.1 and Forge 1.20.1 JARs.
+  - Added **21** Python unit & mutation tests ([`tests/python/test_build_adapter.py`](tests/python/test_build_adapter.py)) and **33** zero-dependency Pure-Java unit tests (`src/test/java/`), including a strict MC 1.21.1 `BufferSource` contract suite (`ExplosionChargeBufferContractTest`).
+
+### สรุปการอัปเดตเวอร์ชัน 2.0.3 (ภาษาไทย)
+- **แก้แครชวิกฤตตอนชาร์จเวท Explosion (`IllegalStateException: Not building!`)** บน NeoForge 1.21.1 (ทั้งตอนเปิด/ปิด Iris เมื่อไม่มีมอด batching อย่าง ImmediatelyFast) และแก้ halo ดาว 4 แฉกเพี้ยนเงียบๆ บน Forge 1.20.1 โดยแยก Pass ของ `EXPLOSION_VORTEX_RING` กับ `LIGHT` และ flush จบทีละ Pass อย่างสมบูรณ์
+- **แก้บั๊กใหญ่ 43 รายการทั่วทั้งมอด** ครอบคลุม:
+  - **การต่อสู้ & เวทมนตร์:** แก้บาเรียระยะไกลลดดาเมจมอนหน้าบาเรีย, คืนดาเมจยิงหัว Ender Dragon, กันข้อความตาย Creeper/TNT ถูกทับเป็น Explosion Magic, ปิดช่องโหว่กดคีย์ลัด `X`/`V` เสกเวทฟรีจาก Scroll / รีเซ็ต HP โล่ฟรี / ปั๊มมานาจาก Flight / relog กันดาเมจตก, ปรับ Forge 1.20.1 `FlightEvents`/`DefenseEvents` ใช้ `LivingAttackEvent`, เซฟ UUID แทน entity ID ใน NBT, แก้ Gargantua ดูดบล็อกพื้นผิวกลางแจ้ง/ในถ้ำ + เคารพกฎ PvP/protectAllies + คืนบล็อกตอน unload ชังก์และปิดเซิร์ฟเวอร์, และแก้ AI บอส Qual Phase 4 / Shadow Blink / การล็อกเป้า Barrage
+  - **กราฟิก, Shader, กล้อง & UI:** แก้ลำดับกล้อง Cutscene/แรงสั่น/F5 บน NeoForge 1.21.1, กัน `NaN` จอดำใน GLSL shaders (`normalize(0)` & `atan2`), แก้ขอบมืด/bloom โดนตัดใน `GargantuaPostProcessor`, ซิงก์แขนเสื้อชั้นนอกตอนร่าย Gargantua, แก้สีคลื่นวาร์ปและทิศวงเวท Qual บน Forge 1.20.1, แก้ป้ายชื่อ slider ซ้ำใน Sodium/Embeddium และปุ่มล้นจอบนหน้าจอเล็ก
+- **เพิ่มคู่มือการตั้งค่า [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** อธิบายครบทั้ง 97 ตัวเลือกพร้อมพรีเซ็ตสำเร็จรูป และเพิ่มระบบตรวจ ASM Bytecode (`BufferSource` lifecycle + Dedicated-Server dist-leak check) พร้อมชุดทดสอบอัตโนมัติรวม **54 เทสต์** (`21` Python + `33` Pure-Java)
+
+---
+
 ## [2.0.2] — 2026-11-24 (Audio Overhaul & Sky Vortex Ring Continuity Patch)
 
 This patch introduces newly synthesized anime-style **Zoltraak Beam** and **Explosion** sound effects, switches general charge/boss sound events to clean vanilla Minecraft audio, removes the post-blast ear-ringing sound, and fixes **Explosion Magic** 8-tier sky vortex ring reveal/handoff continuity across vanilla and Iris/Oculus shaderpacks.

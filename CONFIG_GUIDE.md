@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Configuration Guide
 
-> **Version:** `2.0.2` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `97` (`34` Client + `63` Common/Server)
+> **Version:** `2.0.3` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `97` (`34` Client + `63` Common/Server)
 >
 > A complete, player-friendly guide to every configuration option in **Zoltraak: Cinematic Edition**, including ready-to-use presets for low-end PCs, Iris/Oculus shaderpacks, anti-griefing SMP servers, and eye comfort.
 

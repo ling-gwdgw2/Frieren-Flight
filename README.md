@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Cinematic Zoltraak (一般攻撃魔法 - ゾルトラーク), Defensive Magic, Flight, Explosion Magic &amp; Relativistic Black Hole Spells for Iron's Spells 'n Spellbooks</strong><br>
-  <em>เวอร์ชัน 2.0.2 — รองรับทั้ง Minecraft NeoForge 1.21.1 และ Forge 1.20.1 พร้อมเอนจินเรนเดอร์และ GLSL 150 Shaders ในตัว 100%</em>
+  <em>เวอร์ชัน 2.0.3 — รองรับทั้ง Minecraft NeoForge 1.21.1 และ Forge 1.20.1 พร้อมเอนจินเรนเดอร์และ GLSL 150 Shaders ในตัว 100%</em>
 </p>
 
 <p align="center">
@@ -105,8 +105,8 @@ All spells integrate directly with **Iron's Spells 'n Spellbooks** progression (
 ### Supported Targets
 | Platform | Minecraft | Mod Loader | Output Artifact |
 | :--- | :---: | :---: | :--- |
-| **NeoForge** | `1.21.1` | NeoForge `21.1+` | `zoltraak_cinematic-neoforge-1.21.1-2.0.2.jar` |
-| **Forge** | `1.20.1` | Forge `47+` | `zoltraak_cinematic-forge-1.20.1-2.0.2.jar` |
+| **NeoForge** | `1.21.1` | NeoForge `21.1+` | `zoltraak_cinematic-neoforge-1.21.1-2.0.3.jar` |
+| **Forge** | `1.20.1` | Forge `47+` | `zoltraak_cinematic-forge-1.20.1-2.0.3.jar` |
 
 ### Dependencies
 - **Required**:
@@ -164,7 +164,7 @@ python build_multiloader.py --target neoforge --deploy --deploy-dir "path/to/ins
 ## Documentation / เอกสารประกอบในโปรเจกต์
 
 - **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player & server-admin configuration guide explaining all `97` options (`client.toml` + `common.toml`), recommended presets, and FAQ.
-- **[`CHANGELOG.md`](CHANGELOG.md)**: Release history and detailed patch notes (v2.0.2, v2.0.1 & v2.0.0).
+- **[`CHANGELOG.md`](CHANGELOG.md)**: Release history and detailed patch notes (v2.0.3, v2.0.2, v2.0.1 & v2.0.0).
 - **[`ARCHITECTURE.md`](ARCHITECTURE.md)**: Technical architecture, rendering pipeline, dual-loader staging, verification/testing suite, and entity/shader diagrams.
 - **[`LICENSE`](LICENSE)**: Full proprietary license terms (`All Rights Reserved`) with explicit permissions and Thai summary.
 - **[`NOTICE.txt`](NOTICE.txt)**: Clean-room originality statement, asset/shader/audio inventory, third-party exceptions, and fan work disclaimer.

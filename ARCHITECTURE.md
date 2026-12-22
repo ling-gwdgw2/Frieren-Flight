@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Architecture & Technical Documentation
 
-**Version:** 2.0.2 | **Minecraft:** 1.21.1 & 1.20.1 | **Mod Loaders:** NeoForge 21.1.248+ / Forge 47.3.0+ | **Target API:** Iron's Spells 'n Spellbooks
+**Version:** 2.0.3 | **Minecraft:** 1.21.1 & 1.20.1 | **Mod Loaders:** NeoForge 21.1.248+ / Forge 47.3.0+ | **Target API:** Iron's Spells 'n Spellbooks
 
 This document provides a comprehensive technical reference for **Zoltraak: Cinematic Edition** (`zoltraak_cinematic`), detailing the dual-loader build pipeline, domain registry, combat & singularity mechanics, Core GLSL 150 shader pipeline, Iris/Oculus Dual-Pass Emissive Bridge, cinematic camera choreography, real-time configuration UI, and official Sodium 0.8+ / Embeddium 0.3.x integration.
 
@@ -133,8 +133,8 @@ flowchart LR
     end
 
     subgraph Targets ["Production Artifacts"]
-        NF_Jar["zoltraak_cinematic-neoforge-1.21.1-2.0.2.jar"]
-        Forge_Jar["zoltraak_cinematic-forge-1.20.1-2.0.2.jar"]
+        NF_Jar["zoltraak_cinematic-neoforge-1.21.1-2.0.3.jar"]
+        Forge_Jar["zoltraak_cinematic-forge-1.20.1-2.0.3.jar"]
     end
 
     NF_Src --> JDK21
@@ -165,7 +165,7 @@ flowchart LR
 ```text
 Zoltraak Cinematic - NeoForge 1.21.1/
 ├── build_multiloader.py                        # Dual-loader compiler, recipe/tag/SRG adapter, --clean, --deploy, --unit-test & --test/--verify suite
-├── ARCHITECTURE.md                             # System architecture & technical specification (v2.0.2)
+├── ARCHITECTURE.md                             # System architecture & technical specification (v2.0.3)
 ├── CONFIG_GUIDE.md                             # Player & server-admin config handbook (97 options + presets + FAQ)
 ├── CHANGELOG.md                                # Version history & patch update notes
 ├── LICENSE                                     # Proprietary All Rights Reserved license with modpack & audio/image grants
@@ -511,8 +511,8 @@ All core spell, circle, barrier, impact, and preview shaders support `ColorModul
 
 [`build_multiloader.py`](build_multiloader.py) automates full cross-loader compilation, bytecode verification, and unit testing without a Gradle daemon:
 
-1. **NeoForge 1.21.1 Build (`--target neoforge`)**: Compiles `src/main/java` (**100** files) against `libs/` using `-source 21 -target 21`, stamps single-source-of-truth `MOD_VERSION` into `${mod_version}` inside `META-INF/neoforge.mods.toml`, merges resources/mixins, bundles root `LICENSE` and `NOTICE.txt` into both root and `META-INF/`, packages `zoltraak_cinematic-neoforge-1.21.1-2.0.2.jar`, and optionally deploys via `--deploy` (`--deploy-dir` or `ZOLTRAAK_NEOFORGE_DEPLOY_DIRS`).
-2. **Forge 1.20.1 Build (`--target forge`)**: Skips **14** trunk paths (**4** NeoForge-only files + **2** NeoForge `mixin/` files + **8** Forge override paths), adapts **86** shared trunk files (`adapt_common_source_for_forge`, including section `19b` camera billboard X-flip) alongside **16** Forge files (`forge/src/main/java`, **102** staged Java files total), compiles with `-source 17 -target 17` against `libs_forge/`, stamps `MOD_VERSION` into `${mod_version}` inside `META-INF/mods.toml`, converts MC 1.21+ data layouts (`data/zoltraak_cinematic/recipe/*.json` `result.id` -> `recipes/*.json` `result.item` and `tags/item` -> `tags/items`) plus MC 1.20.1 `IViewRotMat` core shaders, injects `MixinConfigs: zoltraak_cinematic.forge.mixins.json` into `META-INF/MANIFEST.MF` via `--manifest`, bundles `LICENSE` and `NOTICE.txt`, remaps bytecode to SRG using `tools/remapper/` (`tiny-remapper`, excluded via `.gitignore`), packages `zoltraak_cinematic-forge-1.20.1-2.0.2.jar`, and optionally deploys via `--deploy`.
+1. **NeoForge 1.21.1 Build (`--target neoforge`)**: Compiles `src/main/java` (**100** files) against `libs/` using `-source 21 -target 21`, stamps single-source-of-truth `MOD_VERSION` into `${mod_version}` inside `META-INF/neoforge.mods.toml`, merges resources/mixins, bundles root `LICENSE` and `NOTICE.txt` into both root and `META-INF/`, packages `zoltraak_cinematic-neoforge-1.21.1-2.0.3.jar`, and optionally deploys via `--deploy` (`--deploy-dir` or `ZOLTRAAK_NEOFORGE_DEPLOY_DIRS`).
+2. **Forge 1.20.1 Build (`--target forge`)**: Skips **14** trunk paths (**4** NeoForge-only files + **2** NeoForge `mixin/` files + **8** Forge override paths), adapts **86** shared trunk files (`adapt_common_source_for_forge`, including section `19b` camera billboard X-flip) alongside **16** Forge files (`forge/src/main/java`, **102** staged Java files total), compiles with `-source 17 -target 17` against `libs_forge/`, stamps `MOD_VERSION` into `${mod_version}` inside `META-INF/mods.toml`, converts MC 1.21+ data layouts (`data/zoltraak_cinematic/recipe/*.json` `result.id` -> `recipes/*.json` `result.item` and `tags/item` -> `tags/items`) plus MC 1.20.1 `IViewRotMat` core shaders, injects `MixinConfigs: zoltraak_cinematic.forge.mixins.json` into `META-INF/MANIFEST.MF` via `--manifest`, bundles `LICENSE` and `NOTICE.txt`, remaps bytecode to SRG using `tools/remapper/` (`tiny-remapper`, excluded via `.gitignore`), packages `zoltraak_cinematic-forge-1.20.1-2.0.3.jar`, and optionally deploys via `--deploy`.
 3. **Multi-Layer Automated Verification & Unit Testing (`--clean`, `--verify`, `--test`, `--unit-test`, `--python-tests`)**:
    - **Layer 1 — JAR, Semantic & ASM Bytecode Link Verification (`--verify` / `--test`)**:
      - **Offline ASM 9.7.1 Bytecode, Mixin, `BufferSource` & Dist-Safety Checker ([`tools/verify/BytecodeLinkVerifier.java`](tools/verify/BytecodeLinkVerifier.java))**: Indexes the mod JAR, JDK runtime, and loader dependency JARs (`libs/` or `libs_forge/`, translating `forge-1.20.1-minecraft-merged.jar` from Mojmap to SRG via `mappings-srg.tiny`), verifying every class, superclass/interface, `MethodInsnNode`, `FieldInsnNode`, `TypeInsnNode`, `LdcInsnNode`, `InvokeDynamicInsnNode` handle, `@Mixin`/`@Inject`/`@Shadow`/refmap target, CFG `MultiBufferSource.getBuffer`/`endBatch` stale-`VertexConsumer` lifecycle across all 24 multi-buffer methods, and dedicated-server dist-leak boundaries across all common classes (`136` classes / `61` server-safe / `14,804` method refs on NeoForge; `139` classes / `64` server-safe / `14,790` method refs on Forge; `0` errors).
