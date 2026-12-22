@@ -3,9 +3,11 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if REPO_ROOT not in sys.path:
@@ -238,6 +240,166 @@ class TestStaticValidators(unittest.TestCase):
         self.assertIn("explosion", bm.VANILLA_DAMAGE_MESSAGE_IDS)
         self.assertNotIn("zoltraak_cinematic.explosion", bm.VANILLA_DAMAGE_MESSAGE_IDS)
         self.assertNotIn("gargantua", bm.VANILLA_DAMAGE_MESSAGE_IDS)
+
+
+class TestBufferSourceBytecodeVerifier(unittest.TestCase):
+    """Positive and negative mutation tests for BytecodeLinkVerifier's ASM stale-VertexConsumer detector."""
+
+    STUBS = {
+        "net/minecraft/client/renderer/RenderType.java": (
+            "package net.minecraft.client.renderer;\n"
+            "public class RenderType {}\n"
+        ),
+        "com/mojang/blaze3d/vertex/VertexConsumer.java": (
+            "package com.mojang.blaze3d.vertex;\n"
+            "public interface VertexConsumer { VertexConsumer addVertex(float x, float y, float z); }\n"
+        ),
+        "net/minecraft/client/renderer/MultiBufferSource.java": (
+            "package net.minecraft.client.renderer;\n"
+            "import com.mojang.blaze3d.vertex.VertexConsumer;\n"
+            "public interface MultiBufferSource {\n"
+            "    VertexConsumer getBuffer(RenderType type);\n"
+            "    class BufferSource implements MultiBufferSource {\n"
+            "        public VertexConsumer getBuffer(RenderType type) { return null; }\n"
+            "        public void endBatch(RenderType type) {}\n"
+            "        public void endBatch() {}\n"
+            "    }\n"
+            "}\n"
+        ),
+        "com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakRenderPass.java": (
+            "package com.frierenflight.zoltraakcinematic.client.renderer;\n"
+            "import net.minecraft.client.renderer.MultiBufferSource;\n"
+            "import net.minecraft.client.renderer.RenderType;\n"
+            "public final class ZoltraakRenderPass {\n"
+            "    public static void endBatchWithBloom(MultiBufferSource b, RenderType t, float s) {}\n"
+            "}\n"
+        ),
+    }
+
+    def _run_verifier_on_synthetic(self, renderer_methods_java):
+        out_dir, asm_cp, err = bm._ensure_bytecode_verifier_compiled()
+        self.assertIsNone(err, f"Failed to compile BytecodeLinkVerifier: {err}")
+
+        with tempfile.TemporaryDirectory() as td:
+            src_dir = os.path.join(td, "src")
+            cls_dir = os.path.join(td, "cls")
+            os.makedirs(cls_dir, exist_ok=True)
+            java_files = []
+            for rel, content in self.STUBS.items():
+                fp = os.path.join(src_dir, rel)
+                os.makedirs(os.path.dirname(fp), exist_ok=True)
+                with open(fp, "w", encoding="utf-8") as f:
+                    f.write(content)
+                java_files.append(fp)
+
+            synth_path = os.path.join(src_dir, "com", "test", "SyntheticRenderer.java")
+            os.makedirs(os.path.dirname(synth_path), exist_ok=True)
+            with open(synth_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.test;\n"
+                    "import com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakRenderPass;\n"
+                    "import com.mojang.blaze3d.vertex.VertexConsumer;\n"
+                    "import net.minecraft.client.renderer.MultiBufferSource;\n"
+                    "import net.minecraft.client.renderer.RenderType;\n"
+                    "public final class SyntheticRenderer {\n"
+                    "    private static void emitPair(VertexConsumer a, VertexConsumer b) {\n"
+                    "        b.addVertex(0f, 0f, 0f); a.addVertex(1f, 0f, 0f);\n"
+                    "    }\n"
+                    + renderer_methods_java
+                    + "}\n"
+                )
+            java_files.append(synth_path)
+
+            cmp_res = subprocess.run(
+                [bm.javac_path, "-g", "-source", "17", "-target", "17", "-d", cls_dir] + java_files,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(cmp_res.returncode, 0, f"Synthetic javac failed:\n{cmp_res.stderr}")
+
+            jar_path = os.path.join(td, "synthetic.jar")
+            with zipfile.ZipFile(jar_path, "w") as zf:
+                zf.write(
+                    os.path.join(cls_dir, "com", "test", "SyntheticRenderer.class"),
+                    "com/test/SyntheticRenderer.class",
+                )
+
+            return subprocess.run(
+                [
+                    bm.java_path, "-cp", f"{out_dir}{os.pathsep}{asm_cp}",
+                    "BytecodeLinkVerifier", "--buffer-lifecycle-only", "--mod-jar", jar_path,
+                ],
+                capture_output=True,
+                text=True,
+            )
+
+    def test_detects_interleaved_getbuffer_crash1_pattern(self):
+        res = self._run_verifier_on_synthetic(
+            "    public static void buggyInterleaved(MultiBufferSource.BufferSource buffers, RenderType vortex, RenderType light) {\n"
+            "        VertexConsumer vortexVc = buffers.getBuffer(vortex);\n"
+            "        vortexVc.addVertex(0f, 0f, 0f);\n"
+            "        VertexConsumer starVc = buffers.getBuffer(light);\n"
+            "        for (int i = 0; i < 4; i++) {\n"
+            "            emitPair(starVc, vortexVc);\n"
+            "        }\n"
+            "        buffers.endBatch(vortex);\n"
+            "        buffers.endBatch(light);\n"
+            "    }\n"
+        )
+        self.assertNotEqual(res.returncode, 0, f"Expected failure on interleaved getBuffer bug:\n{res.stdout}")
+        self.assertIn("stale VertexConsumer", res.stdout)
+        self.assertIn("buggyInterleaved", res.stdout)
+
+    def test_detects_use_after_endbatch_and_loop_carried_endbatch(self):
+        res_direct = self._run_verifier_on_synthetic(
+            "    public static void buggyAfterEndBatch(MultiBufferSource.BufferSource buffers, RenderType t) {\n"
+            "        VertexConsumer vc = buffers.getBuffer(t);\n"
+            "        vc.addVertex(0f, 0f, 0f);\n"
+            "        ZoltraakRenderPass.endBatchWithBloom(buffers, t, 1.0f);\n"
+            "        vc.addVertex(1f, 0f, 0f);\n"
+            "    }\n"
+        )
+        self.assertNotEqual(res_direct.returncode, 0, f"Expected failure on use-after-endBatch:\n{res_direct.stdout}")
+        self.assertIn("buggyAfterEndBatch", res_direct.stdout)
+
+        res_loop = self._run_verifier_on_synthetic(
+            "    public static void buggyLoopEndBatch(MultiBufferSource.BufferSource buffers, RenderType t) {\n"
+            "        VertexConsumer vc = buffers.getBuffer(t);\n"
+            "        for (int i = 0; i < 3; i++) {\n"
+            "            vc.addVertex(i, 0f, 0f);\n"
+            "            ZoltraakRenderPass.endBatchWithBloom(buffers, t, 1.0f);\n"
+            "        }\n"
+            "    }\n"
+        )
+        self.assertNotEqual(res_loop.returncode, 0, f"Expected failure on loop-carried endBatch:\n{res_loop.stdout}")
+        self.assertIn("buggyLoopEndBatch", res_loop.stdout)
+
+    def test_allows_separated_passes_slot_reuse_and_exclusive_ternary(self):
+        res = self._run_verifier_on_synthetic(
+            "    public static void safeSeparated(MultiBufferSource.BufferSource buffers, RenderType vortex, RenderType light) {\n"
+            "        {\n"
+            "            VertexConsumer vortexVc = buffers.getBuffer(vortex);\n"
+            "            vortexVc.addVertex(0f, 0f, 0f);\n"
+            "            ZoltraakRenderPass.endBatchWithBloom(buffers, vortex, 1.0f);\n"
+            "        }\n"
+            "        {\n"
+            "            String reusedSlot = \"safe\";\n"
+            "            if (reusedSlot.length() == 0) return;\n"
+            "        }\n"
+            "        VertexConsumer starVc = buffers.getBuffer(light);\n"
+            "        starVc.addVertex(1f, 0f, 0f);\n"
+            "        ZoltraakRenderPass.endBatchWithBloom(buffers, light, 1.0f);\n"
+            "    }\n"
+            "    public static void safeExclusiveTernary(MultiBufferSource.BufferSource buffers, boolean iris, RenderType tIris, RenderType tNormal) {\n"
+            "        VertexConsumer activeIrisVc = iris ? buffers.getBuffer(tIris) : null;\n"
+            "        for (int i = 0; i < 3; i++) {\n"
+            "            VertexConsumer cur = iris ? activeIrisVc : buffers.getBuffer(tNormal);\n"
+            "            if (cur != null) cur.addVertex(i, 0f, 0f);\n"
+            "        }\n"
+            "        if (iris) buffers.endBatch(tIris); else buffers.endBatch(tNormal);\n"
+            "    }\n"
+        )
+        self.assertEqual(res.returncode, 0, f"Expected zero false positives on safe renderers:\n{res.stdout}\n{res.stderr}")
 
 
 if __name__ == '__main__':

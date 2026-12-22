@@ -8,11 +8,19 @@ import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.LineNumberNode;
+import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TableSwitchInsnNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -114,6 +122,7 @@ public final class BytecodeLinkVerifier {
     private int checkedMethodRefs = 0;
     private int checkedFieldRefs = 0;
     private int checkedMixinTargets = 0;
+    private int checkedBufferMethods = 0;
 
     public static void main(String[] args) throws Exception {
         String target = null;
@@ -122,6 +131,7 @@ public final class BytecodeLinkVerifier {
         String srgFile = null;
         String mixinConfig = null;
         String refmapFile = null;
+        boolean bufferLifecycleOnly = false;
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -131,8 +141,19 @@ public final class BytecodeLinkVerifier {
                 case "--srg-mappings" -> srgFile = args[++i];
                 case "--mixin-config" -> mixinConfig = args[++i];
                 case "--refmap" -> refmapFile = args[++i];
+                case "--buffer-lifecycle-only" -> bufferLifecycleOnly = true;
                 default -> throw new IllegalArgumentException("Unknown argument: " + args[i]);
             }
+        }
+
+        if (bufferLifecycleOnly) {
+            if (modJar == null) {
+                System.err.println("Usage: BytecodeLinkVerifier --buffer-lifecycle-only --mod-jar <jar>");
+                System.exit(2);
+            }
+            BytecodeLinkVerifier verifier = new BytecodeLinkVerifier();
+            boolean ok = verifier.runBufferLifecycleOnly(Path.of(modJar));
+            System.exit(ok ? 0 : 1);
         }
 
         if (target == null || modJar == null || libsDir == null) {
@@ -145,6 +166,26 @@ public final class BytecodeLinkVerifier {
                 srgFile != null && !srgFile.isEmpty() ? Path.of(srgFile) : null,
                 mixinConfig, refmapFile);
         System.exit(ok ? 0 : 1);
+    }
+
+    private boolean runBufferLifecycleOnly(Path modJar) throws Exception {
+        List<ClassNode> modClassNodes = indexJar(modJar, false, true);
+        for (ClassNode cn : modClassNodes) {
+            checkedClasses++;
+            for (MethodNode mn : cn.methods) {
+                verifyBufferSourceLifecycle(cn, mn);
+            }
+        }
+        if (errors.isEmpty()) {
+            System.out.printf("OK: Verified BufferSource lifecycle across %d classes (%d multi-buffer methods, 0 stale VertexConsumer uses)%n",
+                    checkedClasses, checkedBufferMethods);
+            return true;
+        }
+        System.out.printf("FAIL: %d BufferSource lifecycle error(s) found across %d classes:%n", errors.size(), checkedClasses);
+        for (String err : errors) {
+            System.out.println("  - " + err);
+        }
+        return false;
     }
 
     private boolean run(String target, Path modJar, Path libsDir, Path srgPath,
@@ -166,9 +207,12 @@ public final class BytecodeLinkVerifier {
         // 3. Index mod JAR itself (mod classes are already in target runtime namespace)
         List<ClassNode> modClassNodes = indexJar(modJar, false, true);
 
-        // 4. Verify every instruction and hierarchy edge in every mod class
+        // 4. Verify every instruction, hierarchy edge, and BufferSource VertexConsumer lifecycle in every mod class
         for (ClassNode cn : modClassNodes) {
             verifyModClass(cn);
+            for (MethodNode mn : cn.methods) {
+                verifyBufferSourceLifecycle(cn, mn);
+            }
         }
 
         // 5. Verify Mixin targets and refmap entries
@@ -178,8 +222,8 @@ public final class BytecodeLinkVerifier {
 
         if (errors.isEmpty()) {
             System.out.printf(
-                    "OK: Verified %d classes, %d method refs, %d field refs, %d mixin targets (0 broken links; %d unindexed non-core owners)%n",
-                    checkedClasses, checkedMethodRefs, checkedFieldRefs, checkedMixinTargets, unindexedExternalOwners.size());
+                    "OK: Verified %d classes, %d method refs, %d field refs, %d mixin targets, %d buffer methods (0 broken links; %d unindexed non-core owners)%n",
+                    checkedClasses, checkedMethodRefs, checkedFieldRefs, checkedMixinTargets, checkedBufferMethods, unindexedExternalOwners.size());
             return true;
         }
 
@@ -718,6 +762,513 @@ public final class BytecodeLinkVerifier {
             }
         }
         return false;
+    }
+
+    // =========================================================================
+    // BufferSource / VertexConsumer Stale-Handle Bytecode Lifecycle Verification
+    // =========================================================================
+    private static final String MULTI_BUFFER_SOURCE = "net/minecraft/client/renderer/MultiBufferSource";
+    private static final String BUFFER_SOURCE = "net/minecraft/client/renderer/MultiBufferSource$BufferSource";
+    private static final String GET_BUFFER_DESC = "(Lnet/minecraft/client/renderer/RenderType;)Lcom/mojang/blaze3d/vertex/VertexConsumer;";
+
+    private static boolean isGetBufferCall(MethodInsnNode min) {
+        if (!GET_BUFFER_DESC.equals(min.desc)) {
+            return false;
+        }
+        if (!MULTI_BUFFER_SOURCE.equals(min.owner) && !BUFFER_SOURCE.equals(min.owner)) {
+            return false;
+        }
+        return "getBuffer".equals(min.name) || "m_6299_".equals(min.name);
+    }
+
+    private static boolean isEndBatchCall(MethodInsnNode min) {
+        if (BUFFER_SOURCE.equals(min.owner)) {
+            return "endBatch".equals(min.name)
+                    || "endLastBatch".equals(min.name)
+                    || "m_109911_".equals(min.name)
+                    || "m_109912_".equals(min.name)
+                    || "m_109928_".equals(min.name);
+        }
+        if ("com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakRenderPass".equals(min.owner)
+                && "endBatchWithBloom".equals(min.name)) {
+            return true;
+        }
+        return "com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakRenderTypes".equals(min.owner)
+                && "endIrisBatch".equals(min.name);
+    }
+
+    private static boolean isMetaInsn(AbstractInsnNode insn) {
+        return insn instanceof LabelNode || insn instanceof LineNumberNode || insn instanceof FrameNode;
+    }
+
+    private static AbstractInsnNode nextRealInsn(AbstractInsnNode insn) {
+        AbstractInsnNode cur = insn != null ? insn.getNext() : null;
+        while (cur != null && isMetaInsn(cur)) {
+            cur = cur.getNext();
+        }
+        return cur;
+    }
+
+    private static boolean isStoreOpcode(int op) {
+        return op == Opcodes.ASTORE || op == Opcodes.ISTORE || op == Opcodes.LSTORE
+                || op == Opcodes.FSTORE || op == Opcodes.DSTORE;
+    }
+
+    private static boolean isTerminator(AbstractInsnNode insn) {
+        int op = insn.getOpcode();
+        if (insn instanceof JumpInsnNode || insn instanceof TableSwitchInsnNode || insn instanceof LookupSwitchInsnNode) {
+            return true;
+        }
+        return op == Opcodes.RETURN || op == Opcodes.IRETURN || op == Opcodes.LRETURN
+                || op == Opcodes.FRETURN || op == Opcodes.DRETURN || op == Opcodes.ARETURN
+                || op == Opcodes.ATHROW;
+    }
+
+    private static final class BasicBlock {
+        final int id;
+        final int startIdx;
+        int endIdx; // inclusive
+        final List<Integer> succs = new ArrayList<>();
+        final List<Integer> preds = new ArrayList<>();
+
+        BasicBlock(int id, int startIdx) {
+            this.id = id;
+            this.startIdx = startIdx;
+            this.endIdx = startIdx;
+        }
+    }
+
+    /**
+     * Forward CFG must-stale dataflow over local variable slots holding {@code VertexConsumer} handles
+     * returned by {@code MultiBufferSource.getBuffer(RenderType)}.
+     *
+     * In Minecraft 1.21.1, requesting a second unfixed RenderType from a {@code BufferSource} flushes and
+     * closes the previously active shared {@code BufferBuilder} ({@code building = false}), so any
+     * subsequent write to the old {@code VertexConsumer} throws {@code IllegalStateException: Not building!}.
+     * On Forge 1.20.1, it silently writes vertices into the wrong format/primitive mode.
+     */
+    private void verifyBufferSourceLifecycle(ClassNode cn, MethodNode mn) {
+        if (mn.instructions == null || mn.instructions.size() == 0) {
+            return;
+        }
+        int getBufferCount = 0;
+        int endBatchCount = 0;
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof MethodInsnNode min) {
+                if (isGetBufferCall(min)) getBufferCount++;
+                else if (isEndBatchCall(min)) endBatchCount++;
+            }
+        }
+        if (getBufferCount == 0 || (getBufferCount < 2 && endBatchCount == 0)) {
+            return;
+        }
+        checkedBufferMethods++;
+
+        AbstractInsnNode[] insns = mn.instructions.toArray();
+        int n = insns.length;
+        Map<LabelNode, Integer> labelToInsn = new HashMap<>();
+        int[] lineAt = new int[n];
+        int curLine = -1;
+        for (int i = 0; i < n; i++) {
+            if (insns[i] instanceof LabelNode lbl) {
+                labelToInsn.put(lbl, i);
+            } else if (insns[i] instanceof LineNumberNode lnn) {
+                curLine = lnn.line;
+            }
+            lineAt[i] = curLine;
+        }
+
+        // 1. Identify basic block leaders
+        boolean[] isLeader = new boolean[n];
+        isLeader[0] = true;
+        for (int i = 0; i < n; i++) {
+            AbstractInsnNode insn = insns[i];
+            if (insn instanceof JumpInsnNode jin) {
+                Integer tgt = labelToInsn.get(jin.label);
+                if (tgt != null) isLeader[tgt] = true;
+                if (i + 1 < n) isLeader[i + 1] = true;
+            } else if (insn instanceof TableSwitchInsnNode tsin) {
+                Integer dflt = labelToInsn.get(tsin.dflt);
+                if (dflt != null) isLeader[dflt] = true;
+                for (LabelNode l : tsin.labels) {
+                    Integer t = labelToInsn.get(l);
+                    if (t != null) isLeader[t] = true;
+                }
+                if (i + 1 < n) isLeader[i + 1] = true;
+            } else if (insn instanceof LookupSwitchInsnNode lsin) {
+                Integer dflt = labelToInsn.get(lsin.dflt);
+                if (dflt != null) isLeader[dflt] = true;
+                for (LabelNode l : lsin.labels) {
+                    Integer t = labelToInsn.get(l);
+                    if (t != null) isLeader[t] = true;
+                }
+                if (i + 1 < n) isLeader[i + 1] = true;
+            } else if (isTerminator(insn) && i + 1 < n) {
+                isLeader[i + 1] = true;
+            }
+        }
+        if (mn.tryCatchBlocks != null) {
+            for (TryCatchBlockNode tcb : mn.tryCatchBlocks) {
+                Integer h = labelToInsn.get(tcb.handler);
+                if (h != null) isLeader[h] = true;
+            }
+        }
+
+        List<BasicBlock> blocks = new ArrayList<>();
+        int[] insnToBlock = new int[n];
+        for (int i = 0; i < n; i++) {
+            if (isLeader[i]) {
+                if (!blocks.isEmpty()) {
+                    blocks.get(blocks.size() - 1).endIdx = i - 1;
+                }
+                blocks.add(new BasicBlock(blocks.size(), i));
+            }
+            insnToBlock[i] = blocks.size() - 1;
+        }
+        if (!blocks.isEmpty()) {
+            blocks.get(blocks.size() - 1).endIdx = n - 1;
+        }
+
+        // 2. Wire CFG edges
+        for (BasicBlock b : blocks) {
+            AbstractInsnNode last = insns[b.endIdx];
+            int op = last.getOpcode();
+            if (last instanceof JumpInsnNode jin) {
+                Integer tgt = labelToInsn.get(jin.label);
+                if (tgt != null) addCfgEdge(blocks, b.id, insnToBlock[tgt]);
+                if (op != Opcodes.GOTO && b.id + 1 < blocks.size()) {
+                    addCfgEdge(blocks, b.id, b.id + 1);
+                }
+            } else if (last instanceof TableSwitchInsnNode tsin) {
+                Integer dflt = labelToInsn.get(tsin.dflt);
+                if (dflt != null) addCfgEdge(blocks, b.id, insnToBlock[dflt]);
+                for (LabelNode l : tsin.labels) {
+                    Integer t = labelToInsn.get(l);
+                    if (t != null) addCfgEdge(blocks, b.id, insnToBlock[t]);
+                }
+            } else if (last instanceof LookupSwitchInsnNode lsin) {
+                Integer dflt = labelToInsn.get(lsin.dflt);
+                if (dflt != null) addCfgEdge(blocks, b.id, insnToBlock[dflt]);
+                for (LabelNode l : lsin.labels) {
+                    Integer t = labelToInsn.get(l);
+                    if (t != null) addCfgEdge(blocks, b.id, insnToBlock[t]);
+                }
+            } else if (!isTerminator(last) && b.id + 1 < blocks.size()) {
+                addCfgEdge(blocks, b.id, b.id + 1);
+            }
+        }
+        if (mn.tryCatchBlocks != null) {
+            for (TryCatchBlockNode tcb : mn.tryCatchBlocks) {
+                Integer s = labelToInsn.get(tcb.start);
+                Integer e = labelToInsn.get(tcb.end);
+                Integer h = labelToInsn.get(tcb.handler);
+                if (s == null || e == null || h == null) continue;
+                int hBlock = insnToBlock[h];
+                int startB = insnToBlock[s];
+                int endB = insnToBlock[Math.max(s, Math.min(n - 1, e - 1))];
+                for (int bid = startB; bid <= endB; bid++) {
+                    addCfgEdge(blocks, bid, hBlock);
+                }
+            }
+        }
+
+        // 3. Find reachable blocks from entry block 0
+        int bCount = blocks.size();
+        boolean[] reachable = new boolean[bCount];
+        Deque<Integer> work = new ArrayDeque<>();
+        reachable[0] = true;
+        work.add(0);
+        while (!work.isEmpty()) {
+            int cur = work.poll();
+            for (int succ : blocks.get(cur).succs) {
+                if (!reachable[succ]) {
+                    reachable[succ] = true;
+                    work.add(succ);
+                }
+            }
+        }
+
+        // 4. Forward dataflow:
+        //    liveVc  = may-hold a VertexConsumer acquired from getBuffer (union at merges)
+        //    staleVc = must-have-been-invalidated by a later getBuffer/endBatch (intersection at merges)
+        List<Set<Integer>> inLive = new ArrayList<>(bCount);
+        List<Set<Integer>> outLive = new ArrayList<>(bCount);
+        List<Set<Integer>> inStale = new ArrayList<>(bCount);
+        List<Set<Integer>> outStale = new ArrayList<>(bCount);
+        boolean[] hasOut = new boolean[bCount];
+        for (int i = 0; i < bCount; i++) {
+            inLive.add(new HashSet<>());
+            outLive.add(new HashSet<>());
+            inStale.add(new HashSet<>());
+            outStale.add(new HashSet<>());
+        }
+
+        boolean changed = true;
+        int iterations = 0;
+        while (changed && iterations++ < 256) {
+            changed = false;
+            for (int bid = 0; bid < bCount; bid++) {
+                if (!reachable[bid]) continue;
+                BasicBlock b = blocks.get(bid);
+
+                Set<Integer> nextInLive = new HashSet<>();
+                Set<Integer> nextInStale = null;
+                if (bid == 0) {
+                    nextInStale = new HashSet<>();
+                } else {
+                    for (int p : b.preds) {
+                        if (!reachable[p] || !hasOut[p]) continue;
+                        nextInLive.addAll(outLive.get(p));
+                        if (nextInStale == null) {
+                            nextInStale = new HashSet<>(outStale.get(p));
+                        } else {
+                            nextInStale.retainAll(outStale.get(p));
+                        }
+                    }
+                    if (nextInStale == null) {
+                        nextInStale = new HashSet<>();
+                    }
+                }
+
+                Set<Integer> curLive = new HashSet<>(nextInLive);
+                Set<Integer> curStale = new HashSet<>(nextInStale);
+                stepBlockBufferState(insns, b, curLive, curStale, null, null, null);
+
+                if (!hasOut[bid]
+                        || !nextInLive.equals(inLive.get(bid))
+                        || !nextInStale.equals(inStale.get(bid))
+                        || !curLive.equals(outLive.get(bid))
+                        || !curStale.equals(outStale.get(bid))) {
+                    inLive.set(bid, nextInLive);
+                    inStale.set(bid, nextInStale);
+                    outLive.set(bid, curLive);
+                    outStale.set(bid, curStale);
+                    hasOut[bid] = true;
+                    changed = true;
+                }
+            }
+        }
+
+        // 5. Propagate loop-carried staleness (for any back-edge p -> h where a slot is unconditionally
+        //    stale at the end of the loop body and already live at loop header h) forward into the loop body.
+        List<Set<Integer>> loopSeeds = new ArrayList<>(bCount);
+        boolean anyLoopSeed = false;
+        for (int bid = 0; bid < bCount; bid++) {
+            Set<Integer> seed = new HashSet<>();
+            if (reachable[bid]) {
+                for (int p : blocks.get(bid).preds) {
+                    if (p >= bid && reachable[p]) {
+                        for (int slot : outStale.get(p)) {
+                            if (inLive.get(bid).contains(slot)) {
+                                seed.add(slot);
+                                anyLoopSeed = true;
+                            }
+                        }
+                    }
+                }
+            }
+            loopSeeds.add(seed);
+        }
+
+        List<Set<Integer>> checkInStale = inStale;
+        if (anyLoopSeed) {
+            List<Set<Integer>> lIn = new ArrayList<>(bCount);
+            List<Set<Integer>> lOut = new ArrayList<>(bCount);
+            boolean[] lHasOut = new boolean[bCount];
+            for (int i = 0; i < bCount; i++) {
+                lIn.add(new HashSet<>(inStale.get(i)));
+                lOut.add(new HashSet<>(outStale.get(i)));
+            }
+            boolean lChanged = true;
+            int lIter = 0;
+            while (lChanged && lIter++ < 256) {
+                lChanged = false;
+                for (int bid = 0; bid < bCount; bid++) {
+                    if (!reachable[bid]) continue;
+                    BasicBlock b = blocks.get(bid);
+                    Set<Integer> nextIn = null;
+                    if (bid == 0) {
+                        nextIn = new HashSet<>(loopSeeds.get(0));
+                    } else {
+                        for (int p : b.preds) {
+                            if (!reachable[p] || !lHasOut[p]) continue;
+                            if (nextIn == null) {
+                                nextIn = new HashSet<>(lOut.get(p));
+                            } else {
+                                nextIn.retainAll(lOut.get(p));
+                            }
+                        }
+                        if (nextIn == null) {
+                            nextIn = new HashSet<>();
+                        }
+                        nextIn.addAll(inStale.get(bid));
+                        nextIn.addAll(loopSeeds.get(bid));
+                    }
+                    Set<Integer> curLive = new HashSet<>(inLive.get(bid));
+                    Set<Integer> curStale = new HashSet<>(nextIn);
+                    stepBlockBufferState(insns, b, curLive, curStale, null, null, null);
+                    if (!lHasOut[bid] || !nextIn.equals(lIn.get(bid)) || !curStale.equals(lOut.get(bid))) {
+                        lIn.set(bid, nextIn);
+                        lOut.set(bid, curStale);
+                        lHasOut[bid] = true;
+                        lChanged = true;
+                    }
+                }
+            }
+            checkInStale = lIn;
+        }
+
+        // 6. Final reporting pass on converged states
+        Set<String> reportedSites = new LinkedHashSet<>();
+        for (int bid = 0; bid < bCount; bid++) {
+            if (!reachable[bid]) continue;
+            BasicBlock b = blocks.get(bid);
+            Set<Integer> curLive = new HashSet<>(inLive.get(bid));
+            Set<Integer> curStale = new HashSet<>(checkInStale.get(bid));
+            stepBlockBufferState(insns, b, curLive, curStale, cn.name + "#" + mn.name, lineAt, reportedSites);
+        }
+        errors.addAll(reportedSites);
+    }
+
+    private static void addCfgEdge(List<BasicBlock> blocks, int from, int to) {
+        BasicBlock bf = blocks.get(from);
+        if (!bf.succs.contains(to)) {
+            bf.succs.add(to);
+            blocks.get(to).preds.add(from);
+        }
+    }
+
+    private static void stepBlockBufferState(
+            AbstractInsnNode[] insns,
+            BasicBlock b,
+            Set<Integer> liveVc,
+            Set<Integer> staleVc,
+            String methodCtx,
+            int[] lineAt,
+            Set<String> reportedSites
+    ) {
+        int i = b.startIdx;
+        int firstRealIdx = nextRealIndex(insns, b.startIdx - 1, b.endIdx);
+        while (i <= b.endIdx) {
+            AbstractInsnNode insn = insns[i];
+            if (isMetaInsn(insn)) {
+                i++;
+                continue;
+            }
+
+            if (insn instanceof MethodInsnNode min) {
+                if (isGetBufferCall(min)) {
+                    // Check if the returned VertexConsumer is immediately stored into a local slot
+                    // (either directly inside this block or right at the join target of a ternary GOTO)
+                    int destSlot = resolveImmediateStoreSlot(insns, i, b.endIdx);
+                    staleVc.addAll(liveVc);
+                    if (destSlot >= 0) {
+                        liveVc.add(destSlot);
+                        staleVc.remove(destSlot);
+                        // Skip the immediate ASTORE inside this block so it doesn't get treated as a generic clobber
+                        int nextIdx = nextRealIndex(insns, i, b.endIdx);
+                        if (nextIdx >= 0 && insns[nextIdx] instanceof VarInsnNode vin
+                                && vin.getOpcode() == Opcodes.ASTORE && vin.var == destSlot) {
+                            i = nextIdx + 1;
+                            continue;
+                        }
+                    }
+                    i++;
+                    continue;
+                }
+                if (isEndBatchCall(min)) {
+                    staleVc.addAll(liveVc);
+                    i++;
+                    continue;
+                }
+            }
+
+            if (insn instanceof VarInsnNode vin) {
+                int op = vin.getOpcode();
+                if (op == Opcodes.ALOAD) {
+                    int slot = vin.var;
+                    AbstractInsnNode next = nextRealInsn(insn);
+                    if (next instanceof JumpInsnNode jin
+                            && (jin.getOpcode() == Opcodes.IFNULL || jin.getOpcode() == Opcodes.IFNONNULL)) {
+                        // Pure null-check (e.g. if (vc == null)) does not emit vertices
+                        i++;
+                        continue;
+                    }
+                    int copyDest = resolveImmediateStoreSlot(insns, i, b.endIdx);
+                    if (copyDest >= 0) {
+                        // Local-to-local copy (direct or ternary branch -> join ASTORE): propagate live/stale tracking
+                        if (liveVc.contains(slot)) {
+                            liveVc.add(copyDest);
+                            if (staleVc.contains(slot)) {
+                                staleVc.add(copyDest);
+                            } else {
+                                staleVc.remove(copyDest);
+                            }
+                        } else {
+                            liveVc.remove(copyDest);
+                            staleVc.remove(copyDest);
+                        }
+                        int nextIdx = nextRealIndex(insns, i, b.endIdx);
+                        if (nextIdx >= 0 && insns[nextIdx] instanceof VarInsnNode dst
+                                && dst.getOpcode() == Opcodes.ASTORE && dst.var == copyDest) {
+                            i = nextIdx + 1;
+                            continue;
+                        }
+                        i++;
+                        continue;
+                    }
+                    if (reportedSites != null && staleVc.contains(slot)) {
+                        int line = (lineAt != null && i < lineAt.length) ? lineAt[i] : -1;
+                        String loc = line > 0 ? (methodCtx + ":" + line) : methodCtx;
+                        reportedSites.add(loc + " -> stale VertexConsumer local slot #" + slot
+                                + " used after another getBuffer() or endBatch() closed the shared BufferBuilder");
+                    }
+                } else if (isStoreOpcode(op)) {
+                    // If the very first real instruction of a join block is ASTORE into a slot already populated
+                    // across the incoming ternary stack edge, preserve its live/stale state.
+                    if (i == firstRealIdx && op == Opcodes.ASTORE && liveVc.contains(vin.var)) {
+                        i++;
+                        continue;
+                    }
+                    // Non-getBuffer assignment (or javac slot reuse by another variable): slot no longer holds a stale VertexConsumer
+                    liveVc.remove(vin.var);
+                    staleVc.remove(vin.var);
+                }
+            }
+            i++;
+        }
+    }
+
+    private static int nextRealIndex(AbstractInsnNode[] insns, int fromExclusive, int maxInclusive) {
+        for (int idx = fromExclusive + 1; idx <= maxInclusive; idx++) {
+            if (!isMetaInsn(insns[idx])) {
+                return idx;
+            }
+        }
+        return -1;
+    }
+
+    private static int resolveImmediateStoreSlot(AbstractInsnNode[] insns, int callIdx, int blockEnd) {
+        int nextIdx = nextRealIndex(insns, callIdx, blockEnd);
+        if (nextIdx >= 0) {
+            AbstractInsnNode next = insns[nextIdx];
+            if (next instanceof VarInsnNode vin && vin.getOpcode() == Opcodes.ASTORE) {
+                return vin.var;
+            }
+            if (next instanceof JumpInsnNode jin && jin.getOpcode() == Opcodes.GOTO) {
+                AbstractInsnNode tgt = nextRealInsn(jin.label);
+                if (tgt instanceof VarInsnNode vin && vin.getOpcode() == Opcodes.ASTORE) {
+                    return vin.var;
+                }
+            }
+        } else if (callIdx + 1 < insns.length) {
+            // Fallthrough across block boundary directly into ASTORE (e.g. end of ternary false branch)
+            AbstractInsnNode fall = nextRealInsn(insns[callIdx]);
+            if (fall instanceof VarInsnNode vin && vin.getOpcode() == Opcodes.ASTORE) {
+                return vin.var;
+            }
+        }
+        return -1;
     }
 
     // =========================================================================

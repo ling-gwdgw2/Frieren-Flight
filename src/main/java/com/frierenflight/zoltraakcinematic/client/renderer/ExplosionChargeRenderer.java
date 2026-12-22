@@ -619,75 +619,22 @@ public final class ExplosionChargeRenderer {
                 }
 
                 // =========================================================================
-                // PASS 2: Blooming 4-Point Cross-Stars (✦) -> Mode 5 Bloom Halo + LIGHT Star Mesh
+                // PASS 1j + PASS 2: Blooming 4-Point Cross-Stars (✦) & Parabolic Arc
+                // Complete ALL EXPLOSION_VORTEX_RING halos/dots and flush BEFORE opening LIGHT
+                // (MC 1.21.1 BufferSource auto-closes vortexVc on getBuffer(LIGHT) when sharing sharedBuffer).
                 // =========================================================================
-                VertexConsumer starVc = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
-
-                int casterStars = cfg.casterStars();
-                for (int i = 0; i < casterStars; i++) {
-                    float spSeed = ExplosionMagicRenderer.hashFloat(i * 41 + 9);
-                    float spBand = ExplosionMagicRenderer.hashFloat(i * 73 + 13);
-                    float cycle = (time * (0.018F + 0.014F * spSeed) + i / (float) casterStars) % 1.0F;
-                    double ang = i * 2.399 + time * (0.036 + 0.010 * spBand);
-                    double rOrbit = (isFpLocal ? 1.8 : 3.8) * (0.30 + 0.82 * (1.0 - cycle * 0.45)) * outroSpread;
-                    double sy = 0.20 + cycle * 5.2 + outroRise * (0.65 + 0.7 * spSeed);
-                    Vec3 spPos = casterPos.add(Math.cos(ang) * rOrbit, sy, Math.sin(ang) * rOrbit);
-                    float glintAlpha = fade * (float) Math.sin(cycle * Math.PI) * 0.95F;
-                    if (glintAlpha <= 0.02F) continue;
-                    double spSize = (0.16 + 0.16 * spSeed) * cfg.particleScale() * (0.68 + 0.42 * (float) Math.sin(time * 0.25 + i));
-                    emitBloomingFourPointStar(starVc, vortexVc, mat, spPos, camRight, camUp, spSize, i % 4, glintAlpha);
-                }
-
-                // Parabolic Spark & Star Stream Arcing from Caster UP to Target Sky Funnel
-                float arcEnv = releasing ? Math.max(0.0F, 1.0F - ExplosionMagicRenderer.smoothstep(outroT / 16.0F)) : 1.0F;
-                if (p > 0.16F && arcEnv > 0.02F) {
-                    float arcFade = ExplosionMagicRenderer.smoothstep((p - 0.16F) / 0.20F) * fade * arcEnv;
-                    Vec3 topFunnel = targetRel.add(0.0, ExplosionMagicRenderer.getSkyApexHeight(radius), 0.0);
-                    float arcHeightBoost = 0.70F + 0.30F * ZoltraakCinematicClientConfig.getExplosionSkyHeight();
-                    int arcParticles = cfg.arcParticles();
-                    for (int i = 0; i < arcParticles; i++) {
-                        float h = ExplosionMagicRenderer.hashFloat(i * 71 + 19);
-                        float hSide = ExplosionMagicRenderer.hashFloat(i * 89 + 31);
-                        float u = (time * (0.025F + 0.010F * hSide) + i / (float) arcParticles) % 1.0F;
-                        Vec3 baseLine = staffRel.lerp(topFunnel, u);
-                        double arcLift = Math.sin(u * Math.PI) * (5.6 + 4.2 * h) * arcHeightBoost + outroRise * 0.45;
-                        double sideSpread = Math.sin(u * Math.PI * 2.0 + i * 0.9) * (0.9 + 1.6 * hSide);
-                        Vec3 arcPos = baseLine.add(camRight.scale(sideSpread)).add(0.0, arcLift, 0.0);
-                        float pa = arcFade * (float) Math.sin(u * Math.PI) * 0.92F;
-                        if (i % 3 == 0) {
-                            emitBloomingFourPointStar(starVc, vortexVc, mat, arcPos, camRight, camUp, (0.18 + 0.14 * h) * cfg.particleScale(), i % 4, pa);
-                        } else {
-                            double gSz = (0.16 + 0.12 * h) * cfg.particleScale();
-                            ExplosionMagicRenderer.emitBillboardQuad(
-                                    vortexVc, mat, arcPos, camRight, camUp, gSz, gSz,
-                                    0.72F + 0.10F * hSide, 0.10F, 0.98F, pa
-                            );
-                        }
-                    }
-                }
-
-                // Swirling Funnel Embers & Multi-Colored 4-Point Stars Inside Target Sky Funnel
-                if (p > 0.14F && (!releasing || !firedRelease)) {
-                    float funnelFade = ExplosionMagicRenderer.smoothstep((p - 0.14F) / 0.22F) * fade;
-                    int funnelCount = Math.max(24, Math.round(cfg.arcParticles() * 1.15F));
-                    double maxH = ExplosionMagicRenderer.getSkyApexHeight(radius);
-                    double minH = Math.max(4.0, ExplosionMagicRenderer.getSkyRingY(radius, 0) * 0.56);
-                    for (int i = 0; i < funnelCount; i++) {
-                        float h = ExplosionMagicRenderer.hashFloat(i * 59 + 17);
-                        float cyc = (time * (0.018F + 0.012F * h) + i / (float) funnelCount) % 1.0F;
-                        double fy = minH + cyc * (maxH - minH);
-                        double funnelR = radius * (0.08 + 0.64 * Math.pow(cyc, 1.32)) * (0.55 + 0.55 * h) * ZoltraakCinematicClientConfig.getExplosionSkyRingScale();
-                        double ang = i * 2.1 + time * 0.075 - cyc * 4.2;
-                        Vec3 fPos = targetRel.add(Math.cos(ang) * funnelR, fy, Math.sin(ang) * funnelR);
-                        float sa = funnelFade * (float) Math.sin(cyc * Math.PI) * 0.92F;
-                        double fSize = (0.22 + 0.24 * h) * cfg.particleScale();
-                        emitBloomingFourPointStar(starVc, vortexVc, mat, fPos, camRight, camUp, fSize, i % 5, sa);
-                    }
-                }
-
                 float batchBloom = shadersActive ? bloom * 0.86F : bloom;
-                ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.EXPLOSION_VORTEX_RING, batchBloom);
-                ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.LIGHT, Math.max(0.45F, batchBloom));
+                emitChargeStarPasses(
+                        vortexVc,
+                        () -> ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.EXPLOSION_VORTEX_RING, batchBloom),
+                        () -> buffers.getBuffer(ZoltraakRenderTypes.LIGHT),
+                        () -> ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.LIGHT, Math.max(0.45F, batchBloom)),
+                        mat, casterPos, staffRel, targetRel, camRight, camUp,
+                        radius, p, time, fade, releasing, firedRelease, outroT, isFpLocal,
+                        cfg.casterStars(), cfg.arcParticles(), cfg.particleScale(),
+                        ZoltraakCinematicClientConfig.getExplosionSkyHeight(),
+                        ZoltraakCinematicClientConfig.getExplosionSkyRingScale()
+                );
 
                 // =========================================================================
                 // PASS 3: ZOL_GLOW (Configurable Anamorphic Horizontal Sky Flare across Target Rings)
@@ -970,20 +917,160 @@ public final class ExplosionChargeRenderer {
         }
     }
 
-    /** Emits a crisp 4-point star (✦) paired with a pure Gaussian radial bloom halo behind it (Mode 5). */
-    private static void emitBloomingFourPointStar(
-            VertexConsumer starVc, VertexConsumer bloomVc, Matrix4f mat,
+    /**
+     * Strictly separates the EXPLOSION_VORTEX_RING halo/spark pass from the LIGHT 4-point star pass.
+     * Flushes the vortex pass BEFORE acquiring the star buffer so vanilla MC 1.21.1 BufferSource
+     * (single sharedBuffer) never closes vortexVc while vertices are still being emitted to it,
+     * and Forge 1.20.1 never interleaves QUADS+UV vertices into the TRIANGLES+POSITION_COLOR buffer.
+     */
+    public static void emitChargeStarPasses(
+            VertexConsumer vortexVc,
+            Runnable flushVortexPass,
+            java.util.function.Supplier<VertexConsumer> acquireStarBuffer,
+            Runnable flushStarPass,
+            Matrix4f mat,
+            Vec3 casterPos, Vec3 staffRel, Vec3 targetRel, Vec3 camRight, Vec3 camUp,
+            double radius, float p, float time, float fade,
+            boolean releasing, boolean firedRelease, float outroT, boolean isFpLocal,
+            int casterStars, int arcParticles, float particleScale,
+            float skyHeight, float skyRingScale
+    ) {
+        emitChargeStarsAndArcLayer(
+                vortexVc, true, mat, casterPos, staffRel, targetRel, camRight, camUp,
+                radius, p, time, fade, releasing, firedRelease, outroT, isFpLocal,
+                casterStars, arcParticles, particleScale, skyHeight, skyRingScale
+        );
+        flushVortexPass.run();
+
+        VertexConsumer starVc = acquireStarBuffer.get();
+        emitChargeStarsAndArcLayer(
+                starVc, false, mat, casterPos, staffRel, targetRel, camRight, camUp,
+                radius, p, time, fade, releasing, firedRelease, outroT, isFpLocal,
+                casterStars, arcParticles, particleScale, skyHeight, skyRingScale
+        );
+        flushStarPass.run();
+    }
+
+    /**
+     * Emits either Pass 1j (haloPass=true: Mode 5 Gaussian bloom halos + parabolic spark dots into EXPLOSION_VORTEX_RING)
+     * or Pass 2 (haloPass=false: crisp 4-point star meshes into LIGHT) using identical deterministic geometry.
+     */
+    public static void emitChargeStarsAndArcLayer(
+            VertexConsumer vc, boolean haloPass, Matrix4f mat,
+            Vec3 casterPos, Vec3 staffRel, Vec3 targetRel, Vec3 camRight, Vec3 camUp,
+            double radius, float p, float time, float fade,
+            boolean releasing, boolean firedRelease, float outroT, boolean isFpLocal,
+            int casterStars, int arcParticles, float particleScale,
+            float skyHeight, float skyRingScale
+    ) {
+        double outroRise = releasing ? outroT * 0.14 : 0.0;
+        double outroSpread = releasing ? (1.0 + outroT * 0.015) : 1.0;
+
+        for (int i = 0; i < casterStars; i++) {
+            float spSeed = ExplosionMagicRenderer.hashFloat(i * 41 + 9);
+            float spBand = ExplosionMagicRenderer.hashFloat(i * 73 + 13);
+            float cycle = (time * (0.018F + 0.014F * spSeed) + i / (float) casterStars) % 1.0F;
+            double ang = i * 2.399 + time * (0.036 + 0.010 * spBand);
+            double rOrbit = (isFpLocal ? 1.8 : 3.8) * (0.30 + 0.82 * (1.0 - cycle * 0.45)) * outroSpread;
+            double sy = 0.20 + cycle * 5.2 + outroRise * (0.65 + 0.7 * spSeed);
+            Vec3 spPos = casterPos.add(Math.cos(ang) * rOrbit, sy, Math.sin(ang) * rOrbit);
+            float glintAlpha = fade * (float) Math.sin(cycle * Math.PI) * 0.95F;
+            if (glintAlpha <= 0.02F) continue;
+            double spSize = (0.16 + 0.16 * spSeed) * particleScale * (0.68 + 0.42 * (float) Math.sin(time * 0.25 + i));
+            if (haloPass) {
+                emitFourPointStarHalo(vc, mat, spPos, camRight, camUp, spSize, i % 4, glintAlpha);
+            } else {
+                emitFourPointStarCore(vc, mat, spPos, camRight, camUp, spSize, i % 4, glintAlpha);
+            }
+        }
+
+        double[] heightFactors = ExplosionMagicRenderer.SKY_RING_HEIGHT_FACTORS;
+        double skyApexH = (ExplosionMagicRenderer.SKY_RING_BASE_LIFT + radius * heightFactors[heightFactors.length - 1]) * skyHeight;
+        double skyRing0Y = (ExplosionMagicRenderer.SKY_RING_BASE_LIFT + radius * heightFactors[0]) * skyHeight;
+
+        // Parabolic Spark & Star Stream Arcing from Caster UP to Target Sky Funnel
+        float arcEnv = releasing ? Math.max(0.0F, 1.0F - ExplosionMagicRenderer.smoothstep(outroT / 16.0F)) : 1.0F;
+        if (p > 0.16F && arcEnv > 0.02F && arcParticles > 0) {
+            float arcFade = ExplosionMagicRenderer.smoothstep((p - 0.16F) / 0.20F) * fade * arcEnv;
+            Vec3 topFunnel = targetRel.add(0.0, skyApexH, 0.0);
+            float arcHeightBoost = 0.70F + 0.30F * skyHeight;
+            for (int i = 0; i < arcParticles; i++) {
+                float h = ExplosionMagicRenderer.hashFloat(i * 71 + 19);
+                float hSide = ExplosionMagicRenderer.hashFloat(i * 89 + 31);
+                float u = (time * (0.025F + 0.010F * hSide) + i / (float) arcParticles) % 1.0F;
+                Vec3 baseLine = staffRel.lerp(topFunnel, u);
+                double arcLift = Math.sin(u * Math.PI) * (5.6 + 4.2 * h) * arcHeightBoost + outroRise * 0.45;
+                double sideSpread = Math.sin(u * Math.PI * 2.0 + i * 0.9) * (0.9 + 1.6 * hSide);
+                Vec3 arcPos = baseLine.add(camRight.scale(sideSpread)).add(0.0, arcLift, 0.0);
+                float pa = arcFade * (float) Math.sin(u * Math.PI) * 0.92F;
+                if (i % 3 == 0) {
+                    double starSz = (0.18 + 0.14 * h) * particleScale;
+                    if (haloPass) {
+                        emitFourPointStarHalo(vc, mat, arcPos, camRight, camUp, starSz, i % 4, pa);
+                    } else {
+                        emitFourPointStarCore(vc, mat, arcPos, camRight, camUp, starSz, i % 4, pa);
+                    }
+                } else if (haloPass) {
+                    double gSz = (0.16 + 0.12 * h) * particleScale;
+                    ExplosionMagicRenderer.emitBillboardQuad(
+                            vc, mat, arcPos, camRight, camUp, gSz, gSz,
+                            0.72F + 0.10F * hSide, 0.10F, 0.98F, pa
+                    );
+                }
+            }
+        }
+
+        // Swirling Funnel Embers & Multi-Colored 4-Point Stars Inside Target Sky Funnel
+        if (p > 0.14F && (!releasing || !firedRelease)) {
+            float funnelFade = ExplosionMagicRenderer.smoothstep((p - 0.14F) / 0.22F) * fade;
+            int funnelCount = Math.max(24, Math.round(arcParticles * 1.15F));
+            double minH = Math.max(4.0, skyRing0Y * 0.56);
+            for (int i = 0; i < funnelCount; i++) {
+                float h = ExplosionMagicRenderer.hashFloat(i * 59 + 17);
+                float cyc = (time * (0.018F + 0.012F * h) + i / (float) funnelCount) % 1.0F;
+                double fy = minH + cyc * (skyApexH - minH);
+                double funnelR = radius * (0.08 + 0.64 * Math.pow(cyc, 1.32)) * (0.55 + 0.55 * h) * skyRingScale;
+                double ang = i * 2.1 + time * 0.075 - cyc * 4.2;
+                Vec3 fPos = targetRel.add(Math.cos(ang) * funnelR, fy, Math.sin(ang) * funnelR);
+                float sa = funnelFade * (float) Math.sin(cyc * Math.PI) * 0.92F;
+                double fSize = (0.22 + 0.24 * h) * particleScale;
+                if (haloPass) {
+                    emitFourPointStarHalo(vc, mat, fPos, camRight, camUp, fSize, i % 5, sa);
+                } else {
+                    emitFourPointStarCore(vc, mat, fPos, camRight, camUp, fSize, i % 5, sa);
+                }
+            }
+        }
+    }
+
+    /** Emits only the Mode 5 Gaussian radial bloom halo behind a 4-point star (EXPLOSION_VORTEX_RING pass). */
+    public static void emitFourPointStarHalo(
+            VertexConsumer bloomVc, Matrix4f mat,
             Vec3 center, Vec3 right, Vec3 up, double radius, int colorVariant, float alpha
     ) {
-        float r, g, b, palTint;
-        switch (colorVariant) {
-            case 0 -> { r = 0.22F; g = 1.00F; b = 0.36F; palTint = 0.92F; } // Neon green
-            case 1 -> { r = 1.00F; g = 0.26F; b = 0.88F; palTint = 0.08F; } // Hot magenta-pink
-            case 2 -> { r = 0.20F; g = 0.88F; b = 1.00F; palTint = 0.26F; } // Electric cyan
-            case 3 -> { r = 1.00F; g = 0.90F; b = 0.22F; palTint = 0.84F; } // Warm gold
-            default -> { r = 1.00F; g = 0.56F; b = 0.14F; palTint = 0.68F; } // Fiery orange-gold
-        }
+        float palTint = switch (colorVariant) {
+            case 0 -> 0.92F; // Neon green
+            case 1 -> 0.08F; // Hot magenta-pink
+            case 2 -> 0.26F; // Electric cyan
+            case 3 -> 0.84F; // Warm gold
+            default -> 0.68F; // Fiery orange-gold
+        };
         ExplosionMagicRenderer.emitBillboardQuad(bloomVc, mat, center, right, up, radius * 2.4, radius * 2.4, palTint, 0.10F, 0.98F, alpha * 0.62F);
+    }
+
+    /** Emits only the crisp 4-point star mesh (✦) into the LIGHT pass. */
+    public static void emitFourPointStarCore(
+            VertexConsumer starVc, Matrix4f mat,
+            Vec3 center, Vec3 right, Vec3 up, double radius, int colorVariant, float alpha
+    ) {
+        float r, g, b;
+        switch (colorVariant) {
+            case 0 -> { r = 0.22F; g = 1.00F; b = 0.36F; } // Neon green
+            case 1 -> { r = 1.00F; g = 0.26F; b = 0.88F; } // Hot magenta-pink
+            case 2 -> { r = 0.20F; g = 0.88F; b = 1.00F; } // Electric cyan
+            case 3 -> { r = 1.00F; g = 0.90F; b = 0.22F; } // Warm gold
+            default -> { r = 1.00F; g = 0.56F; b = 0.14F; } // Fiery orange-gold
+        }
         ExplosionMagicRenderer.emitFourPointStar(starVc, mat, center, right, up, radius, r, g, b, alpha);
     }
 
