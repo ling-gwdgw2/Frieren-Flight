@@ -273,11 +273,7 @@ public class ZoltraakCinematicClientConfig {
         return clampedUnitFloat(CIRCLE_OPACITY, 0.45F);
     }
 
-    private static String normalizeViewMode(ModConfigSpec.ConfigValue<String> specValue) {
-        if (!SPEC.isLoaded()) {
-            return "CENTER_FADE";
-        }
-        String raw = specValue.get();
+    public static String normalizeViewMode(String raw) {
         if (raw == null) {
             return "CENTER_FADE";
         }
@@ -289,6 +285,10 @@ public class ZoltraakCinematicClientConfig {
         };
     }
 
+    private static String normalizeViewMode(ModConfigSpec.ConfigValue<String> specValue) {
+        return SPEC.isLoaded() ? normalizeViewMode(specValue.get()) : "CENTER_FADE";
+    }
+
     private static float clampedUnitFloat(ModConfigSpec.DoubleValue specValue, float fallback) {
         if (!SPEC.isLoaded()) {
             return fallback;
@@ -296,11 +296,11 @@ public class ZoltraakCinematicClientConfig {
         return (float) Math.max(0.0d, Math.min(1.0d, specValue.get()));
     }
 
-    public static String getHoleQuality() {
-        if (!SPEC.isLoaded() || HOLE_QUALITY.get() == null) {
+    public static String normalizeHoleQuality(String raw) {
+        if (raw == null) {
             return "MEDIUM";
         }
-        return switch (HOLE_QUALITY.get().trim().toUpperCase(Locale.ROOT)) {
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
             case "LOW" -> "LOW";
             case "HIGH" -> "HIGH";
             case "ULTRA" -> "ULTRA";
@@ -308,13 +308,21 @@ public class ZoltraakCinematicClientConfig {
         };
     }
 
-    public static int getHoleSteps() {
-        return switch (getHoleQuality()) {
+    public static int holeStepsForQuality(String quality) {
+        return switch (normalizeHoleQuality(quality)) {
             case "LOW" -> 32;
             case "HIGH" -> 96;
             case "ULTRA" -> 128;
             default -> 72;
         };
+    }
+
+    public static String getHoleQuality() {
+        return SPEC.isLoaded() ? normalizeHoleQuality(HOLE_QUALITY.get()) : "MEDIUM";
+    }
+
+    public static int getHoleSteps() {
+        return holeStepsForQuality(getHoleQuality());
     }
 
     public static float getDiskSize() {
@@ -333,24 +341,32 @@ public class ZoltraakCinematicClientConfig {
         return !SPEC.isLoaded() || COLOR_FRINGE.get();
     }
 
-    /** Normalized world glow setting: SHADERS_ONLY, ALWAYS, or OFF. */
-    public static String getWorldGlow() {
-        if (!SPEC.isLoaded() || WORLD_GLOW.get() == null) {
+    public static String normalizeWorldGlow(String raw) {
+        if (raw == null) {
             return "SHADERS_ONLY";
         }
-        return switch (WORLD_GLOW.get().trim().toUpperCase(Locale.ROOT)) {
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
             case "ALWAYS" -> "ALWAYS";
             case "OFF" -> "OFF";
             default -> "SHADERS_ONLY";
         };
     }
 
-    public static boolean isWorldGlowActive(boolean shadersActive) {
-        return switch (getWorldGlow()) {
+    public static boolean isWorldGlowActive(String mode, boolean shadersActive) {
+        return switch (normalizeWorldGlow(mode)) {
             case "ALWAYS" -> true;
             case "OFF" -> false;
             default -> shadersActive;
         };
+    }
+
+    /** Normalized world glow setting: SHADERS_ONLY, ALWAYS, or OFF. */
+    public static String getWorldGlow() {
+        return SPEC.isLoaded() ? normalizeWorldGlow(WORLD_GLOW.get()) : "SHADERS_ONLY";
+    }
+
+    public static boolean isWorldGlowActive(boolean shadersActive) {
+        return isWorldGlowActive(getWorldGlow(), shadersActive);
     }
 
     public static float getModSoundVolume() {

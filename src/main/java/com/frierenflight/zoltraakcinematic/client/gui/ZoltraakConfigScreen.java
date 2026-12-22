@@ -100,10 +100,16 @@ public class ZoltraakConfigScreen extends Screen {
         this.addRenderableWidget(doneBtn);
     }
 
+    public static int computeFooterY(int screenHeight) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeConfigFooterY(screenHeight);
+    }
+
+    public static int[] computeExplosionTabMetrics(int contentY, int footerY, int defaultBtnH) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeExplosionTabMetrics(contentY, footerY, defaultBtnH);
+    }
+
     private int getFooterY() {
-        int ideal = Math.max(202, this.height - 26);
-        int clampedBottom = Math.max(80, this.height - 22);
-        return Math.min(ideal, clampedBottom);
+        return computeFooterY(this.height);
     }
 
     // Tab 0: Barrier
@@ -287,10 +293,10 @@ public class ZoltraakConfigScreen extends Screen {
 
     // Tab 4: Explosion Charge Particles & Flares
     private void buildExplosionTab(int c1, int c2, int y, int w, int h) {
-        int rowY = y - 2;
-        int availH = Math.max(96, (getFooterY() - 8) - rowY);
-        int rowStep = Math.min(22, Math.max(16, availH / 6));
-        int rowH = Math.min(h, Math.max(14, Math.min(19, rowStep - 2)));
+        int[] metrics = computeExplosionTabMetrics(y, getFooterY(), h);
+        int rowY = metrics[0];
+        int rowStep = metrics[1];
+        int rowH = metrics[2];
 
         addIntSlider(c1, rowY, w, rowH, "explosion_gold_sparks",
                 ZoltraakCinematicClientConfig.EXPLOSION_GOLD_SPARKS, 20, 320, 10,

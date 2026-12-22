@@ -180,25 +180,14 @@ public class GargantuaSpell extends AbstractSpell {
      * relative to the caster's line of sight toward targetPos.
      */
     public static Vec3 computeSpinAxis(LivingEntity entity, Vec3 targetPos, float partialTicks) {
-        Vec3 eyePos = entity.getEyePosition(partialTicks);
-        Vec3 lookVec = entity.getViewVector(partialTicks);
-        Vec3 toHole = targetPos.subtract(eyePos);
-        Vec3 toHoleDir = toHole.lengthSqr() > 1.0e-4d ? toHole.normalize() : lookVec.normalize();
-        Vec3 worldUp = new Vec3(0.0d, 1.0d, 0.0d);
-        Vec3 holeRight = toHoleDir.cross(worldUp);
-        if (holeRight.lengthSqr() < 1.0e-5d) {
-            holeRight = new Vec3(1.0d, 0.0d, 0.0d);
-        } else {
-            holeRight = holeRight.normalize();
-        }
-        Vec3 holeUp = holeRight.cross(toHoleDir).normalize();
+        return computeSpinAxis(entity.getEyePosition(partialTicks), entity.getViewVector(partialTicks), targetPos);
+    }
 
-        double rollRad = Math.toRadians(3.8d);
-        Vec3 tiltedUp = holeUp.scale(Math.cos(rollRad)).add(holeRight.scale(Math.sin(rollRad)));
-        double grazingRad = Math.toRadians(5.8d);
-        return tiltedUp.scale(Math.cos(grazingRad))
-                .subtract(toHoleDir.scale(Math.sin(grazingRad)))
-                .normalize();
+    /**
+     * Pure vector form of {@link #computeSpinAxis(LivingEntity, Vec3, float)} shared with commands and unit tests.
+     */
+    public static Vec3 computeSpinAxis(Vec3 eyePos, Vec3 lookVec, Vec3 targetPos) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaSpinAxis(eyePos, lookVec, targetPos);
     }
 
     /**

@@ -174,6 +174,14 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
         builder.define(DATA_TELEPORT_FLASH_TICKS, 0);
     }
 
+    public static double computeScaledMaxHealth(int playerCount, double baseHealth, double healthPerPlayer) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeQualScaledMaxHealth(playerCount, baseHealth, healthPerPlayer);
+    }
+
+    public static int computePhaseForHealthRatio(float hpPercent) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeQualPhase(hpPercent);
+    }
+
     public int getPhase() {
         return this.entityData.get(PHASE);
     }
@@ -295,7 +303,7 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
 
         if (forceInitial || !scaledHealthInitialized) {
             this.lastKnownPlayerCount = playerCount;
-            double scaledMax = baseHealth + (playerCount - 1) * healthPerPlayer;
+            double scaledMax = computeScaledMaxHealth(playerCount, baseHealth, healthPerPlayer);
 
             AttributeInstance maxHealthAttr = this.getAttribute(Attributes.MAX_HEALTH);
             if (maxHealthAttr != null) {
@@ -314,7 +322,7 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
         } else if (playerCount > this.lastKnownPlayerCount) {
             // New players joined the raid! Scale max health up while preserving HP percentage
             double oldMax = this.getMaxHealth();
-            double newMax = baseHealth + (playerCount - 1) * healthPerPlayer;
+            double newMax = computeScaledMaxHealth(playerCount, baseHealth, healthPerPlayer);
             float currentHealth = this.getHealth();
             float hpRatio = (float) (currentHealth / Math.max(1.0, oldMax));
 
@@ -370,16 +378,7 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
 
         // Determine combat phase from remaining HP percentage
         float hpPercent = this.getHealth() / this.getMaxHealth();
-        int targetPhase;
-        if (hpPercent > 0.75f) {
-            targetPhase = 1; // Probing Stance
-        } else if (hpPercent > 0.40f) {
-            targetPhase = 2; // Demonic Barrage Matrix
-        } else if (hpPercent > 0.20f) {
-            targetPhase = 3; // Tactical Adaptation
-        } else {
-            targetPhase = 4; // Cataclysmic Overdrive
-        }
+        int targetPhase = computePhaseForHealthRatio(hpPercent);
 
         if (targetPhase != getPhase()) {
             transitionToPhase(targetPhase);

@@ -269,18 +269,17 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         return (float) this.tickCount + partial;
     }
 
+    public static int maxLifetimeForMode(ZoltraakMode mode) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.beamMaxLifetimeForMode(mode);
+    }
+
+    public static float computeVisualAge(ZoltraakMode mode, float rawAge) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamVisualAge(mode, rawAge);
+    }
+
     @Override
     public float age(float partial) {
-        float a = rawAge(partial);
-        if (mode() == ZoltraakMode.LARGE) {
-            if (a < 20.0F) {
-                return Mth.clamp(a * 14.0F / 20.0F, 0.0F, 14.0F);
-            } else {
-                return a < 100.0F ? 14.0F + (a - 20.0F) * 9.0F / 80.0F : Mth.clamp(23.0F + (a - 100.0F) * 23.0F / 26.0F, 23.0F, 46.0F);
-            }
-        } else {
-            return Mth.clamp(a < (float)mode().charge ? a * 14.0F / (float)mode().charge : 14.0F + (a - (float)mode().charge) * 9.0F / (float)mode().pulse, 0.0F, 46.0F);
-        }
+        return computeVisualAge(mode(), rawAge(partial));
     }
 
     private void ensureOwnerResolved() {
@@ -470,7 +469,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     public void tick() {
         super.tick();
 
-        int maxLifetime = mode() == ZoltraakMode.LARGE ? 126 : LIFETIME;
+        int maxLifetime = maxLifetimeForMode(mode());
         if (tickCount >= maxLifetime) {
             discard();
             return;

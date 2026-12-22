@@ -180,7 +180,8 @@ public class ExplosionSpell extends AbstractSpell {
      * Shared center blast damage formula (~1200 at baseSpellPower 600).
      */
     public static float computeBlastDamage(float power) {
-        return (float) ((120.0 + power * 1.80) * ZoltraakCinematicConfig.getExplosionDamageScale());
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeExplosionBlastDamage(
+                power, ZoltraakCinematicConfig.getExplosionDamageScale());
     }
 
     @Override

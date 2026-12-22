@@ -237,6 +237,10 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         }
     }
 
+    public static float computeRadialDamage(float baseDamage, double dist, double reach) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeExplosionRadialDamage(baseDamage, dist, reach);
+    }
+
     private void applyBlastDamage(ServerLevel level, Vec3 center, double radius, Entity owner) {
         double reach = radius * 1.15;
         AABB bounds = new AABB(
@@ -287,8 +291,8 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
             }
 
             double norm = Mth.clamp(dist / reach, 0.0, 1.0);
-            float dmg = (float) (baseDamage * (1.0 - 0.68 * Math.pow(norm, 1.3)));
-            if (ZoltraakDamage.applyToHitEntity(rawEntity, target, dmg, dmgSource, school, true)) {
+            float dmg = computeRadialDamage(baseDamage, dist, reach);
+            if (dmg > 0.0f && ZoltraakDamage.applyToHitEntity(rawEntity, target, dmg, dmgSource, school, true)) {
                 Vec3 delta = target.getBoundingBox().getCenter().subtract(center);
                 double deltaLen = delta.length();
                 Vec3 dir = deltaLen > 0.05 ? delta.scale(1.0 / deltaLen) : new Vec3(0.0, 1.0, 0.0);

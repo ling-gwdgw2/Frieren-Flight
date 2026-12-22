@@ -42,6 +42,53 @@ public final class FlightController {
         landingProtection.clear();
     }
 
+    public static boolean isAirborneForAutoFlight(boolean onGround, boolean inWater, boolean inLava,
+                                                  boolean passenger, boolean fallFlying, boolean onClimbable) {
+        return !onGround && !inWater && !inLava && !passenger && !fallFlying && !onClimbable;
+    }
+
+    public static float computeBaseManaPerSec(int spellLevel, double baseManaPerSec, double manaSavePerLevel) {
+        return (float) Math.max(1.0, baseManaPerSec - (spellLevel - 1) * manaSavePerLevel);
+    }
+
+    public static float computeSpeedMultiplier(double speed, boolean sprinting, boolean scalingEnabled,
+                                               double speedCostPower, double maxSpeedScale) {
+        float speedMult = 1.0f;
+        if (scalingEnabled && speed > 0.10) {
+            double excess = speed - 0.10;
+            speedMult += (float) Math.pow(excess / 0.18, speedCostPower);
+        }
+        if (sprinting) {
+            speedMult += 0.5f;
+        }
+        return (float) Math.min(speedMult, maxSpeedScale);
+    }
+
+    public static float computeHeightMultiplier(double heightAboveGround, double verticalClimb, boolean scalingEnabled,
+                                                double heightCostPower, double maxHeightScale) {
+        float heightMult = 1.0f;
+        if (scalingEnabled && heightAboveGround > 3.0) {
+            double hExcess = heightAboveGround - 3.0;
+            heightMult += (float) Math.pow(hExcess / 10.0, heightCostPower);
+        }
+        if (scalingEnabled && verticalClimb > 0.05) {
+            heightMult += (float) (verticalClimb * 3.0);
+        }
+        return (float) Math.min(heightMult, maxHeightScale);
+    }
+
+    public static float computeFlightDrainPerTick(int spellLevel, double speed, double verticalClimb, boolean sprinting,
+                                                  double heightAboveGround, boolean scalingEnabled,
+                                                  double baseManaPerSec, double manaSavePerLevel,
+                                                  double speedCostPower, double maxSpeedScale,
+                                                  double heightCostPower, double maxHeightScale) {
+        float basePerTick = computeBaseManaPerSec(spellLevel, baseManaPerSec, manaSavePerLevel) / 20.0f;
+        float speedMult = computeSpeedMultiplier(speed, sprinting, scalingEnabled, speedCostPower, maxSpeedScale);
+        float heightMult = computeHeightMultiplier(heightAboveGround, verticalClimb, scalingEnabled, heightCostPower, maxHeightScale);
+        float totalMult = 1.0f + (speedMult - 1.0f) + (heightMult - 1.0f);
+        return basePerTick * totalMult;
+    }
+
     public static void enableFlight(ServerPlayer player) {
         player.getAbilities().mayfly = true;
         player.getAbilities().flying = true;
@@ -129,12 +176,14 @@ public final class FlightController {
             activeFlyers.add(player.getUUID());
 
             boolean isFlying = player.getAbilities().flying;
-            boolean isAirborne = !player.onGround()
-                    && !player.isInWater()
-                    && !player.isInLava()
-                    && !player.isPassenger()
-                    && !player.isFallFlying()
-                    && !player.onClimbable();
+            boolean isAirborne = isAirborneForAutoFlight(
+                    player.onGround(),
+                    player.isInWater(),
+                    player.isInLava(),
+                    player.isPassenger(),
+                    player.isFallFlying(),
+                    player.onClimbable()
+            );
 
             // Seamless auto-float engagement when in mid-air
             if (ZoltraakCinematicConfig.isAutoFlyInAir() && isAirborne && !isFlying) {
@@ -148,11 +197,6 @@ public final class FlightController {
 
                 int spellLevel = player.getEffect(ModCinematicMobEffects.FLIGHT).getAmplifier() + 1;
 
-                // Configurable Base consumption & scaling
-                float basePerSec = (float) Math.max(1.0, ZoltraakCinematicConfig.getBaseManaPerSec()
-                        - (spellLevel - 1) * ZoltraakCinematicConfig.getManaSavePerLevel());
-                float basePerTick = basePerSec / 20.0f;
-
                 // Accurate movement velocity (calculates actual tick displacement on server)
                 double dx = player.getX() - player.xOld;
                 double dy = player.getY() - player.yOld;
@@ -164,17 +208,9 @@ public final class FlightController {
                 double verticalClimb = Math.max(vel.y, dy);
 
                 boolean scalingEnabled = ZoltraakCinematicConfig.isMotionCostScalingEnabled();
-
-                // Exponential Speed Multiplier
-                float speedMult = 1.0f;
-                if (scalingEnabled && speed > 0.10) {
-                    double excess = speed - 0.10;
-                    speedMult += (float) Math.pow(excess / 0.18, ZoltraakCinematicConfig.getSpeedCostPower());
-                }
-                if (player.isSprinting()) {
-                    speedMult += 0.5f;
-                }
-                speedMult = (float) Math.min(speedMult, ZoltraakCinematicConfig.getMaxSpeedScale());
+                float speedMult = computeSpeedMultiplier(
+                        speed, player.isSprinting(), scalingEnabled,
+                        ZoltraakCinematicConfig.getSpeedCostPower(), ZoltraakCinematicConfig.getMaxSpeedScale());
 
                 // Exponential Altitude Multiplier (Height above ground)
                 Vec3 start = player.position();
@@ -182,20 +218,11 @@ public final class FlightController {
                 BlockHitResult hit = player.level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, player));
                 double heightAboveGround = (hit.getType() == HitResult.Type.BLOCK) ? Math.max(0.0, start.y - hit.getLocation().y) : 128.0;
 
-                float heightMult = 1.0f;
-                if (scalingEnabled && heightAboveGround > 3.0) {
-                    double hExcess = heightAboveGround - 3.0;
-                    heightMult += (float) Math.pow(hExcess / 10.0, ZoltraakCinematicConfig.getHeightCostPower());
-                }
-                // Rapid vertical climb mana surcharge
-                if (scalingEnabled && verticalClimb > 0.05) {
-                    heightMult += (float) (verticalClimb * 3.0);
-                }
-                heightMult = (float) Math.min(heightMult, ZoltraakCinematicConfig.getMaxHeightScale());
-
-                // Combined additive scaling prevents multiplicative runaway at high altitude + speed
-                float totalMult = 1.0f + (speedMult - 1.0f) + (heightMult - 1.0f);
-                float drainThisTick = basePerTick * totalMult;
+                float drainThisTick = computeFlightDrainPerTick(
+                        spellLevel, speed, verticalClimb, player.isSprinting(), heightAboveGround, scalingEnabled,
+                        ZoltraakCinematicConfig.getBaseManaPerSec(), ZoltraakCinematicConfig.getManaSavePerLevel(),
+                        ZoltraakCinematicConfig.getSpeedCostPower(), ZoltraakCinematicConfig.getMaxSpeedScale(),
+                        ZoltraakCinematicConfig.getHeightCostPower(), ZoltraakCinematicConfig.getMaxHeightScale());
 
                 if (!player.isCreative()) {
                     MagicData magicData = MagicData.getPlayerMagicData(player);

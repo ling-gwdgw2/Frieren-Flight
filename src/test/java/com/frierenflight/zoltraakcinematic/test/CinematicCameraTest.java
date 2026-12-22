@@ -1,0 +1,149 @@
+// Copyright (c) 2026 Aling7788565. All Rights Reserved.
+package com.frierenflight.zoltraakcinematic.test;
+
+import com.frierenflight.zoltraakcinematic.client.cinematic.CameraRigFrame;
+import com.frierenflight.zoltraakcinematic.client.cinematic.CameraTrack;
+import com.frierenflight.zoltraakcinematic.client.cinematic.CameraTransform;
+import com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController;
+import com.frierenflight.zoltraakcinematic.client.cinematic.GargantuaCasterPose;
+import com.frierenflight.zoltraakcinematic.client.cinematic.GargantuaScreenFx;
+import net.minecraft.world.phys.Vec3;
+
+import static com.frierenflight.zoltraakcinematic.test.Assertions.*;
+
+/**
+ * Pure-Java unit tests for CinematicRigController priority/skip state machine,
+ * CameraTrack blending/envelopes, CameraTransform shortest-arc interpolation, and CameraRigFrame (M13 lock).
+ */
+public final class CinematicCameraTest {
+
+    @UnitTest
+    public void cameraTransformAimAtAndShortestYawArcBlend() {
+        CameraTransform south = CameraTransform.aimAt(Vec3.ZERO, new Vec3(0.0, 0.0, 10.0), 70.0f, 0.0f);
+        assertNear(0.0f, south.yawDeg(), 1.0e-3f, "+Z look target has yaw 0 deg");
+        assertNear(0.0f, south.pitchDeg(), 1.0e-3f, "Level target has pitch 0 deg");
+
+        CameraTransform straightUp = CameraTransform.aimAt(Vec3.ZERO, new Vec3(0.0, 10.0, 0.0), 70.0f, 0.0f);
+        assertTrue(straightUp.pitchDeg() >= -89.95f && straightUp.pitchDeg() <= -89.0f,
+                "Straight-up target clamps pitch near -89.9 deg");
+
+        // Blending from +170 deg to -170 deg must cross +-180 deg, NOT pass through 0 deg
+        CameraTransform a = CameraTransform.fromAngles(Vec3.ZERO, 170.0f, 0.0f, 70.0f, 0.0f);
+        CameraTransform b = CameraTransform.fromAngles(new Vec3(10.0, 0.0, 0.0), -170.0f, 10.0f, 60.0f, -4.0f);
+        CameraTransform mid = a.blendTo(b, 0.5f);
+        assertNear(5.0, mid.position().x, 1.0e-5, "Midpoint X position");
+        assertNear(65.0f, mid.fovDeg(), 1.0e-4f, "Midpoint FOV");
+        assertNear(-2.0f, mid.rollDeg(), 1.0e-4f, "Midpoint roll");
+        assertTrue(Math.abs(mid.yawDeg()) > 175.0f, "Shortest yaw arc across +-180 deg must stay near +-180, got " + mid.yawDeg());
+    }
+
+    @UnitTest
+    public void cameraRigFrameHandlesStraightUpFallbackAndLocalOffsets() {
+        CameraRigFrame rig = CameraRigFrame.custom(
+                pt -> new Vec3(0.0, 2.0, 0.0),
+                pt -> Vec3.ZERO,
+                pt -> new Vec3(0.0, 1.0, 0.0), // degenerate vertical forward
+                pt -> new Vec3(0.0, 2.0, 10.0)
+        );
+        Vec3 fw = rig.flatForward(0.5f);
+        Vec3 rt = rig.flatRight(0.5f);
+        assertNear(1.0, fw.length(), 1.0e-5, "Fallback flatForward is unit vector");
+        assertNear(1.0, rt.length(), 1.0e-5, "flatRight is unit vector");
+        assertNear(0.0, fw.dot(rt), 1.0e-5, "flatForward and flatRight are orthogonal");
+        assertNear(0.0f, CameraRigFrame.smoothHermite(-0.5f), 1.0e-5f, "Hermite clamps below 0");
+        assertNear(0.5f, CameraRigFrame.smoothHermite(0.5f), 1.0e-5f, "Hermite midpoint is 0.5");
+        assertNear(1.0f, CameraRigFrame.smoothHermite(1.5f), 1.0e-5f, "Hermite clamps above 1");
+    }
+
+    @UnitTest
+    public void cameraTrackCrossfadeAndSkipFadeCompletion() {
+        CameraRigFrame rig = CameraRigFrame.custom(
+                pt -> Vec3.ZERO, pt -> Vec3.ZERO, pt -> new Vec3(0.0, 0.0, 1.0), pt -> new Vec3(0.0, 0.0, 10.0));
+        CameraTrack track = CameraTrack.builder(rig, 10)
+                .fadeEnvelope(2, 4)
+                .addCutPhase(10, (r, pt, k) -> CameraTransform.fromAngles(new Vec3(0.0, 0.0, 0.0), 0.0f, 0.0f, 70.0f, 0.0f))
+                .addBlendedPhase(10, 4, (r, pt, k) -> CameraTransform.fromAngles(new Vec3(10.0, 0.0, 0.0), 0.0f, 0.0f, 50.0f, 0.0f))
+                .build();
+
+        assertNear(0.0f, track.computeWeight(0.0f), 1.0e-5f, "Weight starts at 0 before fade-in");
+        for (int i = 0; i < 12; i++) {
+            track.advanceTick();
+        }
+        // At tick 12 (2 ticks into 4-tick blended phase 2), pose must be halfway between x=0 and x=10
+        CameraTransform blended = track.evaluateTransform(0.0f);
+        assertNear(5.0, blended.position().x, 1.0e-4, "Blended phase midpoint should crossfade cleanly");
+        assertNear(60.0f, blended.fovDeg(), 1.0e-4f, "Blended phase midpoint FOV");
+
+        // Request skip -> completes after 6 skip-fade ticks with monotonically decreasing weight
+        track.requestSkip();
+        float wBefore = track.computeWeight(0.0f);
+        assertTrue(wBefore > 0.9f, "Initial frozen weight at skip should be near 1.0");
+        for (int i = 0; i < 6; i++) {
+            assertFalse(track.isComplete(), "Track still fading out on skip tick " + i);
+            track.advanceTick();
+        }
+        assertTrue(track.isComplete(), "Track must complete after 6 skip-fade ticks");
+        assertNear(0.0f, track.computeWeight(0.0f), 1.0e-5f, "Completed track weight is 0.0");
+    }
+
+    @UnitTest
+    public void controllerPriorityPreemptionQueueAndCancel() {
+        CinematicRigController.reset();
+        CinematicRigController.setEnabled(true);
+        try {
+            CameraRigFrame rig = CameraRigFrame.custom(
+                    pt -> Vec3.ZERO, pt -> Vec3.ZERO, pt -> new Vec3(0.0, 0.0, 1.0), pt -> new Vec3(0.0, 0.0, 10.0));
+            CameraTrack incantation = CameraTrack.builder(rig, 10)
+                    .fadeEnvelope(1, 2)
+                    .addCutPhase(30, (r, pt, k) -> CameraTransform.fromAngles(Vec3.ZERO, 0.0f, 0.0f, 70.0f, 0.0f))
+                    .build();
+            CameraTrack singularity = CameraTrack.builder(rig, 20)
+                    .fadeEnvelope(1, 2)
+                    .addCutPhase(12, (r, pt, k) -> CameraTransform.fromAngles(Vec3.ZERO, 0.0f, 0.0f, 65.0f, 0.0f))
+                    .build();
+            CameraTrack lowFollowUp = CameraTrack.builder(rig, 5)
+                    .fadeEnvelope(1, 1)
+                    .addCutPhase(4, (r, pt, k) -> CameraTransform.fromAngles(Vec3.ZERO, 0.0f, 0.0f, 70.0f, 0.0f))
+                    .build();
+
+            assertEquals(-1, CinematicRigController.activePriority(), "Idle controller has priority -1");
+
+            CinematicRigController.submit(incantation);
+            assertTrue(CinematicRigController.isPlaying(), "Incantation track is active");
+            assertEquals(10, CinematicRigController.activePriority(), "Active priority is Act 0 (10)");
+
+            // Higher priority (20) immediately preempts Act 0 (10)
+            CinematicRigController.submit(singularity);
+            assertEquals(20, CinematicRigController.activePriority(), "Singularity (20) preempts incantation (10)");
+
+            // Lower priority (5) queues behind active priority (20)
+            CinematicRigController.submit(lowFollowUp);
+            assertEquals(20, CinematicRigController.activePriority(), "Lower priority must not preempt active");
+
+            // Canceling active track skips it out in 6 ticks and hands off to queued track
+            CinematicRigController.cancelActive();
+            for (int i = 0; i < 6; i++) {
+                CinematicRigController.advanceTrackState();
+            }
+            assertEquals(5, CinematicRigController.activePriority(), "Queued track (5) activates after active completes");
+
+            // Advancing through remaining ticks finishes cleanly
+            for (int i = 0; i < 4; i++) {
+                CinematicRigController.advanceTrackState();
+            }
+            assertFalse(CinematicRigController.isPlaying(), "Controller becomes idle after queued track finishes");
+            assertEquals(-1, CinematicRigController.activePriority(), "Idle priority returns to -1");
+        } finally {
+            CinematicRigController.reset();
+        }
+    }
+
+    @UnitTest
+    public void clientCleanupResetsAreIdempotentAndNullSafe() {
+        // M19 regression lock: level-unload cleanup hooks must safely reset state without live Minecraft instance
+        GargantuaScreenFx.triggerFlash(10, 0.8f);
+        GargantuaScreenFx.resetState();
+        GargantuaCasterPose.resetState();
+        assertNear(0.0f, GargantuaCasterPose.getPoseWeight(null), 1.0e-5f, "Null entity pose weight is 0.0");
+    }
+}

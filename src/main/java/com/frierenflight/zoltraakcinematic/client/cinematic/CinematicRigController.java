@@ -92,6 +92,11 @@ public final class CinematicRigController {
             reset();
             return;
         }
+        advanceTrackState();
+    }
+
+    /** Advances active/queued camera tracks by one tick without requiring a live Minecraft instance. */
+    public static void advanceTrackState() {
         if (activeTrack != null) {
             activeTrack.advanceTick();
             if (activeTrack.isComplete()) {

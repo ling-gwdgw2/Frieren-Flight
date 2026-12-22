@@ -797,17 +797,25 @@ class _Reporter:
 
 def _verify_bytecode_versions(rep, z, names, expected_major):
     bad_versions = []
+    leaked_tests = []
     for entry in names:
         if entry.endswith('.class') and not entry.startswith('META-INF'):
+            if entry.startswith((
+                'com/frierenflight/zoltraakcinematic/test/',
+                'it/unimi/dsi/fastutil/',
+                'org/apache/logging/',
+                'net/minecraft/',
+            )):
+                leaked_tests.append(entry)
             data = z.read(entry)
             major = int.from_bytes(data[6:8], 'big')
             if major > expected_major:
                 bad_versions.append((entry, major))
     java_target = 21 if expected_major == 65 else 17
     rep.check(
-        not bad_versions,
-        f"Bytecode compliance: All classes compiled for Java <= {java_target} (major <= {expected_major})",
-        f"{len(bad_versions)} classes exceed major {expected_major}: {bad_versions[:3]}",
+        not bad_versions and not leaked_tests,
+        f"Bytecode compliance: All classes compiled for Java <= {java_target} (major <= {expected_major}), 0 test classes bundled",
+        f"Bytecode compliance issue: bad_versions={bad_versions[:3]}, leaked_tests={leaked_tests[:3]}",
     )
 
 
@@ -1321,6 +1329,82 @@ def run_python_unit_tests():
     return result.wasSuccessful()
 
 
+def run_java_unit_tests():
+    """Compile and execute pure-Java unit tests under src/test/java/ without booting Minecraft."""
+    test_src = os.path.join(BASE_DIR, 'src', 'test', 'java')
+    if not os.path.isdir(test_src):
+        print(f"  [SKIP] No Java unit tests directory at {test_src}")
+        return True
+
+    print("\n==================================================")
+    print("  UNIT TESTS: Pure-Java Logic (src/test/java/)")
+    print("==================================================")
+
+    nf_classes = os.path.join(BASE_DIR, 'build', 'neoforge', 'classes')
+    nf_jar = os.path.join(BASE_DIR, TARGET_SPECS['neoforge']['jar_name'])
+    if os.path.isdir(nf_classes):
+        prod_cp = nf_classes
+    elif os.path.exists(nf_jar):
+        prod_cp = nf_jar
+    else:
+        print("  [INFO] NeoForge classes not found; building NeoForge target first for unit tests...")
+        if not build_neoforge():
+            return False
+        prod_cp = nf_classes
+
+    nf_client = os.path.join(BASE_DIR, 'libs', 'neoforge-21.1.248-client.jar')
+    nf_univ = os.path.join(BASE_DIR, 'libs', 'neoforge-21.1.248-universal.jar')
+    cp_entries = [prod_cp, nf_client, nf_univ, os.path.join(BASE_DIR, 'libs', '*')]
+    for extra_jar in ('night-config-core.jar', 'night-config-toml.jar'):
+        candidate = os.path.join(BASE_DIR, 'libs_forge', extra_jar)
+        if os.path.exists(candidate):
+            cp_entries.append(candidate)
+    compile_cp = os.pathsep.join(cp_entries)
+
+    test_files = []
+    test_classes = []
+    for root, _, files in os.walk(test_src):
+        for fname in sorted(files):
+            if not fname.endswith('.java'):
+                continue
+            fpath = os.path.join(root, fname)
+            test_files.append(fpath)
+            if fname.endswith('Test.java') and fname != 'UnitTest.java':
+                rel = os.path.relpath(fpath, test_src).replace(os.sep, '/')
+                test_classes.append(rel[:-5].replace('/', '.'))
+
+    if not test_classes:
+        print("  [SKIP] No *Test.java classes found under src/test/java/")
+        return True
+
+    test_bin = os.path.join(BASE_DIR, 'build', 'test', 'classes')
+    if os.path.exists(test_bin):
+        shutil.rmtree(test_bin)
+    os.makedirs(test_bin, exist_ok=True)
+
+    res_cmp = subprocess.run(
+        [javac_path, '-source', '21', '-target', '21', '-proc:none', '-cp', compile_cp, '-d', test_bin] + test_files,
+        capture_output=True,
+        text=True,
+    )
+    if res_cmp.returncode != 0:
+        print("  [FAIL] Java unit test compilation failed!")
+        print(res_cmp.stderr)
+        return False
+
+    run_cp = f"{test_bin}{os.pathsep}{compile_cp}"
+    cmd = [
+        java_path, '-cp', run_cp,
+        'com.frierenflight.zoltraakcinematic.test.ZoltraakUnitTestRunner',
+    ] + sorted(test_classes)
+    res_run = subprocess.run(cmd, capture_output=True, text=True)
+    if res_run.stdout:
+        print(res_run.stdout.rstrip())
+    if res_run.stderr:
+        print(res_run.stderr.rstrip())
+    return res_run.returncode == 0
+
+
 def _verify_loader_specifics(rep, z, names, target_key, spec):
     if target_key == 'forge':
         for cls_name in (
@@ -1467,6 +1551,9 @@ def run_tests(targets=None):
     if not run_python_unit_tests():
         rep.all_passed = False
 
+    if not run_java_unit_tests():
+        rep.all_passed = False
+
     print("\n==================================================")
     if rep.all_passed:
         print("  ALL COMPREHENSIVE TESTS PASSED (100% HEALTHY)!")
@@ -1520,10 +1607,21 @@ def main():
         default=False,
         help="Run only Python unit tests under tests/python/ without building or scanning JARs",
     )
+    parser.add_argument(
+        '--unit-test',
+        action='store_true',
+        default=False,
+        help="Run Python and Pure-Java unit tests (compiling NeoForge classes first if absent)",
+    )
     args = parser.parse_args()
 
     if args.python_tests:
         sys.exit(0 if run_python_unit_tests() else 1)
+
+    if args.unit_test:
+        ok_py = run_python_unit_tests()
+        ok_java = run_java_unit_tests()
+        sys.exit(0 if (ok_py and ok_java) else 1)
 
     if args.clean:
         clean_build()

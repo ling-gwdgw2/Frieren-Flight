@@ -39,33 +39,16 @@ public final class DefenseBarrierEntity extends Entity {
     private static final EntityDataAccessor<CompoundTag> STATE =
             SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.COMPOUND_TAG);
 
-    public static final double CELL_RADIUS = 0.30;
-    public static final double BARRIER_RADIUS = 2.8;
-    public static final double DOME_RADIUS = 3.2;
+    public static final double CELL_RADIUS = com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.CELL_RADIUS;
+    public static final double BARRIER_RADIUS = com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.BARRIER_RADIUS;
+    public static final double DOME_RADIUS = com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.DOME_RADIUS;
 
     public static final int MODE_DIRECTIONAL = 0;
     public static final int MODE_DOME = 1;
 
-    private static final List<Vec3> CACHED_CELLS = buildDirectionalCells();
-
-    private static List<Vec3> buildDirectionalCells() {
-        List<Vec3> cells = new ArrayList<>();
-        for (int q = -4; q <= 4; q++) {
-            for (int r = -4; r <= 4; r++) {
-                if (Math.abs(q + r) <= 4) {
-                    cells.add(new Vec3(Math.sqrt(3.0) * CELL_RADIUS * (q + r * 0.5), 1.5 * CELL_RADIUS * r, 0.0));
-                }
-            }
-        }
-        return List.copyOf(cells);
-    }
-
     /** Returns {@code true} if the given directional hex cell lies on the outer hexagonal perimeter ring. */
     public static boolean isPerimeterCell(Vec3 cell) {
-        long r = Math.round(cell.y / (1.5 * CELL_RADIUS));
-        long q = Math.round(cell.x / (Math.sqrt(3.0) * CELL_RADIUS) - r * 0.5);
-        long ring = Math.max(Math.abs(q), Math.max(Math.abs(r), Math.abs(q + r)));
-        return ring >= 4L;
+        return com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.isPerimeterCell(cell);
     }
 
     private UUID ownerUUID;
@@ -308,62 +291,32 @@ public final class DefenseBarrierEntity extends Entity {
      * 61 High-density hexagonal cells (q = -4..4, r = -4..4, |q+r| <= 4)
      */
     public static List<Vec3> cells() {
-        return CACHED_CELLS;
+        return com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.cells();
     }
 
     public static boolean inside(double x, double y) {
-        for (Vec3 c : cells()) {
-            double dx = Math.abs(x - c.x);
-            double dy = Math.abs(y - c.y);
-            if (dx <= Math.sqrt(3.0) * CELL_RADIUS * 0.5 && dy <= CELL_RADIUS && (dx / Math.sqrt(3.0) + dy) <= CELL_RADIUS) {
-                return true;
-            }
-        }
-        return false;
+        return com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.inside(x, y);
+    }
+
+    public static Optional<Vec3> intersectDomeSegment(Vec3 center, double radius, Vec3 from, Vec3 to) {
+        return com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.intersectDomeSegment(center, radius, from, to);
+    }
+
+    public static Optional<Vec3> intersectDirectionalSegment(Vec3 center, Vec3 normal, Vec3 right, Vec3 up, Vec3 from, Vec3 to) {
+        return com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.intersectDirectionalSegment(center, normal, right, up, from, to);
     }
 
     /**
-     * Ray intersection test with either flat 19-cell shield or 3D hemisphere dome
+     * Ray intersection test with either flat 61-cell shield or 3D geodesic dome.
      */
     public Optional<Vec3> intersection(Vec3 from, Vec3 to) {
         if (!this.active()) {
             return Optional.empty();
         }
-
         if (mode() == MODE_DOME) {
-            Vec3 center = this.position();
-            double r = DOME_RADIUS;
-            Vec3 d = to.subtract(from);
-            Vec3 f = from.subtract(center);
-
-            double a = d.dot(d);
-            double b = 2.0 * f.dot(d);
-            double c = f.dot(f) - r * r;
-            double discriminant = b * b - 4.0 * a * c;
-
-            if (discriminant >= 0) {
-                discriminant = Math.sqrt(discriminant);
-                double t1 = (-b - discriminant) / (2.0 * a);
-                if (t1 >= 0.0 && t1 <= 1.0) {
-                    return Optional.of(from.add(d.scale(t1)));
-                }
-                double t2 = (-b + discriminant) / (2.0 * a);
-                if (t2 >= 0.0 && t2 <= 1.0) {
-                    return Optional.of(from.add(d.scale(t2)));
-                }
-            }
-            return Optional.empty();
-        } else {
-            Vec3 n = this.normal();
-            double a = from.subtract(this.position()).dot(n);
-            double b = to.subtract(this.position()).dot(n);
-            if (a > 1.0E-4 && b <= 0.0 && (a - b) >= 1.0E-5) {
-                Vec3 p = from.lerp(to, a / (a - b));
-                Vec3 local = p.subtract(this.position());
-                return inside(local.dot(this.right()), local.dot(this.up())) ? Optional.of(p) : Optional.empty();
-            }
-            return Optional.empty();
+            return intersectDomeSegment(this.position(), DOME_RADIUS, from, to);
         }
+        return intersectDirectionalSegment(this.position(), this.normal(), this.right(), this.up(), from, to);
     }
 
     public boolean friendly(Entity source) {

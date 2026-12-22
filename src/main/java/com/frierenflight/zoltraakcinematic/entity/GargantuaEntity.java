@@ -278,17 +278,28 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         return this.tickCount;
     }
 
+    public static float resolveVisualAgeTicks(long levelGameTime, long startGameTick,
+                                              int tickCount, int maxLifetimeTicks, float partialTicks) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.resolveGargantuaVisualAge(
+                levelGameTime, startGameTick, tickCount, maxLifetimeTicks, partialTicks);
+    }
+
+    public static double computePullProximity(double distance, double pullRadius) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaPullProximity(distance, pullRadius);
+    }
+
+    public static float computeBlastFalloff(double distance, double blastRadius) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaBlastFalloff(distance, blastRadius);
+    }
+
     public float getVisualAgeTicks(float partialTicks) {
-        long start = this.entityData.get(DATA_START_GAME_TICK);
-        if (start <= 0) {
-            return (float) this.tickCount + partialTicks;
-        }
-        float age = (float) (this.level().getGameTime() - start) + partialTicks;
-        // Preserve synced start tick for late-tracking clients (only reject negative or impossibly stale ages)
-        if (age < 0.0f || age > (float) (getMaxLifetimeTicks() + 100)) {
-            return (float) this.tickCount + partialTicks;
-        }
-        return Math.max(0.0f, age);
+        return resolveVisualAgeTicks(
+                this.level().getGameTime(),
+                this.entityData.get(DATA_START_GAME_TICK),
+                this.tickCount,
+                getMaxLifetimeTicks(),
+                partialTicks
+        );
     }
 
     public Vec3 centre(float partialTicks) {
@@ -855,7 +866,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                     continue;
                 }
 
-                double proximity = Mth.clamp((pullDist - d) / pullDist, 0.0, 1.0);
+                double proximity = computePullProximity(d, pullDist);
                 double strength = baseAccel * (1.0 + proximity * 3.5);
                 Vec3 accel = delta.scale(strength / d);
 
@@ -961,7 +972,8 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             }
 
             double dist = bestBlastDists.get(entry.getKey());
-            float falloff = (float) Math.max(0.25, 1.0 - dist / blastRadius);
+            float falloff = computeBlastFalloff(dist, blastRadius);
+            if (falloff <= 0.0f) continue;
             float finalDamage = baseDamage * falloff;
             if (ZoltraakDamage.applyToHitEntity(rawEntity, target, finalDamage, damageSource, ModCinematicSchools.BLACK_HOLE.get(), false)) {
                 Vec3 push = target.position().subtract(center).normalize().scale(3.2 * falloff);
