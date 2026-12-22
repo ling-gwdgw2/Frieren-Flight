@@ -682,15 +682,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                             float minFloor = (barrierAbsorbedAmount > 0.0f) ? 0.0f : 12.0f * factor;
                             float blastDmg = Math.max(minFloor, effectiveBaseDamage * factor);
 
-                            if (applyBeamDamage(rawEntity, target, blastDmg, spellSource)) {
-                                Vec3 knockVec = target.position().subtract(impactPos);
-                                if (knockVec.lengthSqr() > 0.001) {
-                                    double knockFactor = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamKnockback();
-                                    knockVec = knockVec.normalize().scale(Math.max(0.4, factor * knockFactor));
-                                    target.push(knockVec.x, factor * 0.45, knockVec.z);
-                                    target.hurtMarked = true;
-                                }
-                            }
+                            applyBeamDamage(rawEntity, target, blastDmg, spellSource);
                         }
 
                         // Impact explosion particles at the real obstacle contact point
@@ -812,11 +804,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             }
             hitEntityIds.add(target.getId());
 
-            if (applyBeamDamage(rawEntity, target, targetDamage, spellSource)) {
-                Vec3 pushVec = look.normalize().scale(mode() == ZoltraakMode.LARGE ? 1.5 : 0.8);
-                target.push(pushVec.x, 0.25, pushVec.z);
-                target.hurtMarked = true;
-            }
+            applyBeamDamage(rawEntity, target, targetDamage, spellSource);
         }
     }
 

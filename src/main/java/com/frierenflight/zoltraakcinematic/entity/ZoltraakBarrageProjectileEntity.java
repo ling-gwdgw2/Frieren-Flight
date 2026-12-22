@@ -629,7 +629,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
             net.minecraft.world.damagesource.DamageSource source = buildDamageSource(isPurple, shooter);
             boolean damaged = ZoltraakDamage.applyToHitEntity(rawHit, livingTarget, finalDamage, source, ModCinematicSchools.ORDINARY_MAGIC.get(), true);
 
-            // Stagger effect and knockback: cancel item use & disable shield when attack is effective
+            // Stagger effect: cancel item use & disable shield when attack is effective
             if (damaged) {
                 if (livingTarget.isUsingItem()) {
                     livingTarget.stopUsingItem();
@@ -637,11 +637,6 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
                 if (livingTarget instanceof Player p && p.isBlocking()) {
                     p.disableShield();
                 }
-
-                // Knockback impulse in movement direction
-                Vec3 move = getDeltaMovement().normalize().scale(0.35);
-                livingTarget.push(move.x, 0.12, move.z);
-                livingTarget.hurtMarked = true;
 
                 // Extra human-killing debuff
                 if (isPurple) {

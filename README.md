@@ -55,10 +55,10 @@ In v2.0.0, all rendering, camera choreography, shaders, and audio run completely
 - **Curios Relics**: `Ring of the Mirror Lotus` (`mirror_lotus_ring`), `Mana Concealment Pendant` (`mana_concealment_pendant`), `Qual's Core of Corruption` (`corruption_core`), `Chronos Time Watch` (`chronos_dilatation_watch` — activates a Time Dilation Field)
 - **Progression & Utility**: `Horn of Corruption` (`horn_of_corruption`), `Scroll of Black Hole` (`gargantua_scroll`), `Qual's Sealing Stone` (`qual_sealing_stone`), `Qual Spawn Egg` (`qual_spawn_egg`)
 
-### 4. Visual Settings Studio & Configuration (`97` Options: `34` Client + `63` Common/Server)
+### 4. Visual Settings Studio & Configuration (`96` Options: `34` Client + `62` Common/Server)
 - **In-Game Client Settings (Real-Time — `zoltraak_cinematic-client.toml`)**: Press `\` (**Backslash**, chosen to avoid colliding with Iris's default `K` key) or open **Mods → Zoltraak → Config** (or **Video Settings → Zoltraak** on **Sodium** / **Embeddium**) to tune first-person barrier/circle visibility (`CENTER_FADE` / `MINIMAL` / `EDGE_ONLY` / `FULL`), per-spell glow brightness (`0%–200%`), Gargantua raymarch quality (`Low 32` to `Ultra 128`), Explosion particle/flare counts, screen flashes, camera shake, cutscenes, and mod sound volume live without restarting.
 - **Gameplay & Server Balance (`zoltraak_cinematic-common.toml`)**: Configure spell damage, block breaking / anti-griefing, Gargantua block reconstruction, Flight mana scaling & auto-fly, Barrier durability, Qual boss stats, relic bonuses, and Explosion crater depth in `config/zoltraak_cinematic-common.toml`.
-- **Need help with config options?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player & server-admin guide covering all `97` options, ready-to-use presets (Performance, Eye Comfort, Shaders, Safe SMP / Anti-Grief, Relaxed Flight), and an FAQ!
+- **Need help with config options?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player & server-admin guide covering all `96` options, ready-to-use presets (Performance, Eye Comfort, Shaders, Safe SMP / Anti-Grief, Relaxed Flight), and an FAQ!
 
 ---
 
@@ -163,7 +163,7 @@ python build_multiloader.py --target neoforge --deploy --deploy-dir "path/to/ins
 
 ## Documentation / เอกสารประกอบในโปรเจกต์
 
-- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player & server-admin configuration guide explaining all `97` options (`client.toml` + `common.toml`), recommended presets, and FAQ.
+- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player & server-admin configuration guide explaining all `96` options (`client.toml` + `common.toml`), recommended presets, and FAQ.
 - **[`CHANGELOG.md`](CHANGELOG.md)**: Release history and detailed patch notes (v2.0.3, v2.0.2, v2.0.1 & v2.0.0).
 - **[`ARCHITECTURE.md`](ARCHITECTURE.md)**: Technical architecture, rendering pipeline, dual-loader staging, verification/testing suite, and entity/shader diagrams.
 - **[`LICENSE`](LICENSE)**: Full proprietary license terms (`All Rights Reserved`) with explicit permissions and Thai summary.

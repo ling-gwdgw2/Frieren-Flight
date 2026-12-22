@@ -975,11 +975,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             float falloff = computeBlastFalloff(dist, blastRadius);
             if (falloff <= 0.0f) continue;
             float finalDamage = baseDamage * falloff;
-            if (ZoltraakDamage.applyToHitEntity(rawEntity, target, finalDamage, damageSource, ModCinematicSchools.BLACK_HOLE.get(), false)) {
-                Vec3 push = target.position().subtract(center).normalize().scale(3.2 * falloff);
-                target.setDeltaMovement(target.getDeltaMovement().add(push));
-                target.hurtMarked = true;
-            }
+            ZoltraakDamage.applyToHitEntity(rawEntity, target, finalDamage, damageSource, ModCinematicSchools.BLACK_HOLE.get(), false);
         }
     }
 

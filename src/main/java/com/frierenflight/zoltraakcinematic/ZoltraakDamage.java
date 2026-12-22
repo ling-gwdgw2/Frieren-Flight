@@ -84,6 +84,7 @@ public final class ZoltraakDamage {
             if (source.getEntity() instanceof LivingEntity attacker) {
                 attacker.setLastHurtMob(parent);
             }
+            DamageSources.ignoreNextKnockback(parent);
             return part.parentMob.hurt(part, source, amount);
         }
         return apply(resolvedTarget, amount, source, school, rapid);
@@ -114,6 +115,7 @@ public final class ZoltraakDamage {
             target.invulnerableTime = 0;
         }
 
+        DamageSources.ignoreNextKnockback(target);
         return DamageSources.applyDamage(target, amount, source);
     }
 

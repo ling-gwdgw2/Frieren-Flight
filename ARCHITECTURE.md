@@ -166,7 +166,7 @@ flowchart LR
 Zoltraak Cinematic - NeoForge 1.21.1/
 ├── build_multiloader.py                        # Dual-loader compiler, recipe/tag/SRG adapter, --clean, --deploy, --unit-test & --test/--verify suite
 ├── ARCHITECTURE.md                             # System architecture & technical specification (v2.0.3)
-├── CONFIG_GUIDE.md                             # Player & server-admin config handbook (97 options + presets + FAQ)
+├── CONFIG_GUIDE.md                             # Player & server-admin config handbook (96 options + presets + FAQ)
 ├── CHANGELOG.md                                # Version history & patch update notes
 ├── LICENSE                                     # Proprietary All Rights Reserved license with modpack & audio/image grants
 ├── NOTICE.txt                                  # Clean-room statement, asset inventory, third-party notices & disclaimers
@@ -218,7 +218,7 @@ Zoltraak Cinematic - NeoForge 1.21.1/
         │   ├── command/GargantuaCommands.java  # /singularity, /gargantua, /zoltraak gargantua night
         │   ├── compat/sodium/ZoltraakSodiumConfig.java # Official Sodium 0.6+/0.8+ ConfigEntryPoint
         │   ├── config/
-        │   │   ├── ZoltraakCinematicConfig.java    # COMMON config (8 sections, 63 keys)
+        │   │   ├── ZoltraakCinematicConfig.java    # COMMON config (8 sections, 62 keys)
         │   │   └── ZoltraakCinematicClientConfig.java # CLIENT config (5 sections, 34 keys + pure normalizers)
         │   ├── effect/FlightMobEffect.java
         │   ├── entity/ (14 classes)
@@ -479,9 +479,9 @@ All core spell, circle, barrier, impact, and preview shaders support `ColorModul
 
 ## 9. Configuration Architecture, Real-Time UI & Sodium / Embeddium Integration
 
-### 9.1 Dual-Tier TOML Model (`97` Total Options — Full Reference in [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md))
+### 9.1 Dual-Tier TOML Model (`96` Total Options — Full Reference in [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md))
 
-- **Server / Common (`zoltraak_cinematic-common.toml` — `ZoltraakCinematicConfig`)**: 8 sections, **63 keys** (`gargantua` 11, `flight` 10, `beams` 9, `barrage` 6, `barrier` 4, `qual_boss` 7, `items` 5, `explosion_magic` 11). See [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) and [`ZoltraakCinematicConfig.java`](src/main/java/com/frierenflight/zoltraakcinematic/config/ZoltraakCinematicConfig.java) for player-facing descriptions, presets, ranges, and defaults.
+- **Server / Common (`zoltraak_cinematic-common.toml` — `ZoltraakCinematicConfig`)**: 8 sections, **62 keys** (`gargantua` 11, `flight` 10, `beams` 8, `barrage` 6, `barrier` 4, `qual_boss` 7, `items` 5, `explosion_magic` 11). See [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) and [`ZoltraakCinematicConfig.java`](src/main/java/com/frierenflight/zoltraakcinematic/config/ZoltraakCinematicConfig.java) for player-facing descriptions, presets, ranges, and defaults.
 - **Client (`zoltraak_cinematic-client.toml` — `ZoltraakCinematicClientConfig`)**: 5 sections, **34 keys** cleanly separated for per-user visual comfort, shader performance, audio, spell glow, and Explosion charging/visual tuning (with pure static normalizers `normalizeViewMode`, `normalizeHoleQuality`, `holeStepsForQuality`, `normalizeWorldGlow`, and `isWorldGlowActive` covered by unit tests):
   - **`visuals`**: `screenFlash`, `flashStrength` (`0.0`–`1.0`), `cameraShake`, `shakeStrength` (`0.0`–`3.0`), `flightTilt`, `cutsceneCamera`, `barrierView` (`CENTER_FADE`, `MINIMAL`, `EDGE_ONLY`, `FULL`), `barrierOpacity` (`0.0`–`1.0`, default `0.35`), `circleView` (`CENTER_FADE`, `MINIMAL`, `EDGE_ONLY`, `FULL`), `circleOpacity` (`0.0`–`1.0`, default `0.45`).
   - **`shaders`**: `blackHoleQuality` (`LOW`=32, `MEDIUM`=72, `HIGH`=96, `ULTRA`=128 steps), `diskSize` (`8.0`–`40.0`, default `22.0`), `lensFlares`, `lightBending`, `colorFringe`, `worldGlow` (`SHADERS_ONLY`, `ALWAYS`, `OFF`).
@@ -534,5 +534,5 @@ All core spell, circle, barrier, impact, and preview shaders support `ColorModul
 | **Core GLSL 150 & Iris Bridge** | `ZoltraakCinematicShaders` (**28** shaders / **84** files), `ZoltraakRenderPass`, `ZoltraakRenderTypes`, `ZoltraakImpactFx`, `ExplosionChargeRenderer`, `ExplosionMagicRenderer`, `ExplosionPostProcessor`, `ShaderCompatibility`, `GargantuaPostProcessor`, `GargantuaPreviewRenderer` | Vanilla zero-overhead rendering, Iris Dual-Pass Emissive Bridge (`AFTER_WEATHER` + `AFTER_ENTITIES`), 4-pass `GL_RGBA16F` Gargantua pipeline, Explosion post-process & pyroclastic domes, crosshair preview, log-once depth diagnostics |
 | **Cinematic Camera, Hooks & Mixins** | `CinematicRigController`, `CameraTrack`, `CameraTransform`, `CameraRigFrame`, `CameraObstacleSolver`, `ZoltraakCutscenes`, `GargantuaCutscenes`, `GargantuaScreenFx`, `GargantuaShake`, `NeoForgeClientRenderHooks`, `ForgeClientRenderHooks`, `CameraMixin` (NF, zero `@Shadow`), `PlayerModelPoseMixin` (NF/FG) | Multi-phase keyframe camera choreography, event-driven render/camera/FOV/hand hooks with log-once reflection diagnostics, harmonic trauma shake, blinding blast flashes & levitation poses |
 | **Pure Domain Logic** | `logic/SpellMath`, `logic/BarrierGeometry` | Loader-neutral spell/boss/config math and 61-cell hex / 360° dome ray-intersection geometry decoupled from Entity/Screen `<clinit>` |
-| **Config, Studio UI & Sodium / Embeddium** | `ZoltraakCinematicConfig` (`63` keys), `ZoltraakCinematicClientConfig` (`34` keys), `ZoltraakConfigScreen` (6 tabs), `ZoltraakSodiumConfig`, `ZoltraakEmbeddiumConfig`, [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) | Dual-tier TOML configuration (`97` total options), live 6-tab Studio UI (`\` key), official Sodium 0.8+ (NeoForge) and Embeddium 0.3.x (Forge) Video Options integration, and player/admin config guide |
+| **Config, Studio UI & Sodium / Embeddium** | `ZoltraakCinematicConfig` (`62` keys), `ZoltraakCinematicClientConfig` (`34` keys), `ZoltraakConfigScreen` (6 tabs), `ZoltraakSodiumConfig`, `ZoltraakEmbeddiumConfig`, [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) | Dual-tier TOML configuration (`96` total options), live 6-tab Studio UI (`\` key), official Sodium 0.8+ (NeoForge) and Embeddium 0.3.x (Forge) Video Options integration, and player/admin config guide |
 | **Multi-Loader Build & Test Suite** | `build_multiloader.py`, `tools/verify/BytecodeLinkVerifier.java`, `tests/python/test_build_adapter.py`, `src/test/java/` (`ZoltraakUnitTestRunner` + 6 suites) | Standalone NeoForge/Forge compilation, `${mod_version}` manifest stamping, SRG/recipe/tag/shader adaptation, ASM 9.7.1 bytecode/Mixin/BufferSource/dist-safety checking, semantic data/config/shader verification, and 54 automated unit tests (`21` Python + `33` Pure-Java) |

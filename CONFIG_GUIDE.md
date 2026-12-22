@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Configuration Guide
 
-> **Version:** `2.0.3` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `97` (`34` Client + `63` Common/Server)
+> **Version:** `2.0.3` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `96` (`34` Client + `62` Common/Server)
 >
 > A complete, player-friendly guide to every configuration option in **Zoltraak: Cinematic Edition**, including ready-to-use presets for low-end PCs, Iris/Oculus shaderpacks, anti-griefing SMP servers, and eye comfort.
 
@@ -13,7 +13,7 @@ This mod splits its settings into **two separate TOML files** inside `.minecraft
 | Config File | What It Controls | How to Edit | Takes Effect |
 | :--- | :--- | :--- | :--- |
 | **`zoltraak_cinematic-client.toml`**<br>*(34 options — Per-Player Visuals & Audio)* | Spell glow, black hole shader quality, first-person barrier/circle views, cutscenes, camera shake, flashes, Explosion particles, mod volume | Press **`\` (Backslash)** in-game, open **Mods → Zoltraak → Config**, or open **Video Settings → Zoltraak** (**Sodium** / **Embeddium**) | **Instantly in real time** (no restart required; affects only your screen) |
-| **`zoltraak_cinematic-common.toml`**<br>*(63 options — Gameplay & Server Balance)* | Spell damage, blast radii, block breaking / reconstruction, Flight mana scaling, Barrier HP, Qual boss stats, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | After **restarting the server/world** (on multiplayer, the server's file controls everyone) |
+| **`zoltraak_cinematic-common.toml`**<br>*(62 options — Gameplay & Server Balance)* | Spell damage, blast radii, block breaking / reconstruction, Flight mana scaling, Barrier HP, Qual boss stats, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | After **restarting the server/world** (on multiplayer, the server's file controls everyone) |
 
 > **Tip:** If the default `\` key does not work on your keyboard layout, rebind **Open Zoltraak Settings** under **Options → Controls → Key Binds** (*Zoltraak: Cinematic Edition* category), or adjust all 34 client options directly inside **Options → Video Settings** when using **Sodium** (NeoForge) or **Embeddium** (Forge).
 
@@ -162,7 +162,7 @@ All options below can be edited live in-game via **`\`**, **Mods → Zoltraak �
 
 ---
 
-## 4. Gameplay / Server Config Reference (`zoltraak_cinematic-common.toml` — 63 Options)
+## 4. Gameplay / Server Config Reference (`zoltraak_cinematic-common.toml` — 62 Options)
 
 Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world after editing.
 
@@ -208,7 +208,7 @@ Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world aft
 
 ---
 
-### 4.3 `[beams]` — Zoltraak & Great Zoltraak Beams (9 Options)
+### 4.3 `[beams]` — Zoltraak & Great Zoltraak Beams (8 Options)
 
 | TOML Key | Default | Range | Description |
 | :--- | :---: | :---: | :--- |
@@ -216,7 +216,6 @@ Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world aft
 | `greatBeamRange` | `192.0` | `32.0` – `512.0` | Maximum beam range (in blocks) for crouch-charged Great Zoltraak. |
 | `beamDamageScale` | `1.0` | `0.1` – `10.0` | Global damage multiplier for all Zoltraak beams. |
 | `breakShieldOnHit` | `true` | `true` / `false` | Allows Zoltraak beams to disable blocking players' vanilla Shields on hit. |
-| `beamKnockback` | `1.5` | `0.0` – `5.0` | Knockback strength applied by direct beam hits and impact blasts. |
 | `blackWitherTicks` | `120` | `0` – `600` | Wither duration in ticks inflicted by Corrupted Zoltraak (`120` ticks = 6.0s). |
 | `protectAllies` | `true` | `true` / `false` | Prevents beams, barrages, Gargantua, and Explosion from damaging teammates, allies, or tamed pets. |
 | `beamBreakBlocks` | `true` | `true` / `false` | Allows beams to carve tunnels through blocks when `mobGriefing` is enabled *(never breaks Bedrock, Obsidian, or containers/BlockEntities)*. |

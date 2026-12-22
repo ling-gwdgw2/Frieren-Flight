@@ -39,7 +39,6 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.DoubleValue GREAT_BEAM_RANGE;
     public static final ModConfigSpec.DoubleValue BEAM_DAMAGE_SCALE;
     public static final ModConfigSpec.BooleanValue BREAK_SHIELD_ON_HIT;
-    public static final ModConfigSpec.DoubleValue BEAM_KNOCKBACK;
     public static final ModConfigSpec.IntValue BLACK_WITHER_TICKS;
     public static final ModConfigSpec.BooleanValue PROTECT_ALLIES;
     public static final ModConfigSpec.BooleanValue BEAM_BREAK_BLOCKS;
@@ -176,9 +175,6 @@ public class ZoltraakCinematicConfig {
         BREAK_SHIELD_ON_HIT = builder
                 .comment("Disable target shields when hit by a Zoltraak beam.")
                 .define("breakShieldOnHit", true);
-        BEAM_KNOCKBACK = builder
-                .comment("Knockback strength applied to hit targets.")
-                .defineInRange("beamKnockback", 1.5d, 0.0d, 5.0d);
         BLACK_WITHER_TICKS = builder
                 .comment("Wither duration in ticks applied by Corrupted Zoltraak (120 ticks = 6.0s).")
                 .defineInRange("blackWitherTicks", 120, 0, 600);
@@ -415,10 +411,6 @@ public class ZoltraakCinematicConfig {
 
     public static boolean isBreakShieldOnHit() {
         return !SPEC.isLoaded() || BREAK_SHIELD_ON_HIT.get();
-    }
-
-    public static double getBeamKnockback() {
-        return SPEC.isLoaded() ? BEAM_KNOCKBACK.get() : 1.5d;
     }
 
     public static int getBlackWitherTicks() {

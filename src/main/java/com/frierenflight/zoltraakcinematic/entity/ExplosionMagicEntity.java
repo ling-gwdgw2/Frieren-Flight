@@ -290,15 +290,9 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
                 target.setLastHurtByPlayer(player);
             }
 
-            double norm = Mth.clamp(dist / reach, 0.0, 1.0);
             float dmg = computeRadialDamage(baseDamage, dist, reach);
-            if (dmg > 0.0f && ZoltraakDamage.applyToHitEntity(rawEntity, target, dmg, dmgSource, school, true)) {
-                Vec3 delta = target.getBoundingBox().getCenter().subtract(center);
-                double deltaLen = delta.length();
-                Vec3 dir = deltaLen > 0.05 ? delta.scale(1.0 / deltaLen) : new Vec3(0.0, 1.0, 0.0);
-                double kb = 1.6 + (1.0 - norm) * 2.2;
-                target.push(dir.x * kb, 0.45 + (1.0 - norm) * 0.85, dir.z * kb);
-                target.hurtMarked = true;
+            if (dmg > 0.0f) {
+                ZoltraakDamage.applyToHitEntity(rawEntity, target, dmg, dmgSource, school, true);
             }
         }
     }
