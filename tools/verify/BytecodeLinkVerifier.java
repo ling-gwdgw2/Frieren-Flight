@@ -14,9 +14,11 @@ import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LineNumberNode;
+import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.MultiANewArrayInsnNode;
 import org.objectweb.asm.tree.TableSwitchInsnNode;
 import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.TypeInsnNode;
@@ -123,6 +125,7 @@ public final class BytecodeLinkVerifier {
     private int checkedFieldRefs = 0;
     private int checkedMixinTargets = 0;
     private int checkedBufferMethods = 0;
+    private int checkedServerSafeClasses = 0;
 
     public static void main(String[] args) throws Exception {
         String target = null;
@@ -132,6 +135,7 @@ public final class BytecodeLinkVerifier {
         String mixinConfig = null;
         String refmapFile = null;
         boolean bufferLifecycleOnly = false;
+        boolean distLeakOnly = false;
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -142,6 +146,7 @@ public final class BytecodeLinkVerifier {
                 case "--mixin-config" -> mixinConfig = args[++i];
                 case "--refmap" -> refmapFile = args[++i];
                 case "--buffer-lifecycle-only" -> bufferLifecycleOnly = true;
+                case "--dist-leak-only" -> distLeakOnly = true;
                 default -> throw new IllegalArgumentException("Unknown argument: " + args[i]);
             }
         }
@@ -156,6 +161,16 @@ public final class BytecodeLinkVerifier {
             System.exit(ok ? 0 : 1);
         }
 
+        if (distLeakOnly) {
+            if (modJar == null) {
+                System.err.println("Usage: BytecodeLinkVerifier --dist-leak-only --mod-jar <jar> [--mixin-config <json>]");
+                System.exit(2);
+            }
+            BytecodeLinkVerifier verifier = new BytecodeLinkVerifier();
+            boolean ok = verifier.runDistLeakOnly(Path.of(modJar), mixinConfig);
+            System.exit(ok ? 0 : 1);
+        }
+
         if (target == null || modJar == null || libsDir == null) {
             System.err.println("Usage: BytecodeLinkVerifier --target <neoforge|forge> --mod-jar <jar> --libs-dir <dir> [--srg-mappings <tiny>] [--mixin-config <json>] [--refmap <json>]");
             System.exit(2);
@@ -166,6 +181,26 @@ public final class BytecodeLinkVerifier {
                 srgFile != null && !srgFile.isEmpty() ? Path.of(srgFile) : null,
                 mixinConfig, refmapFile);
         System.exit(ok ? 0 : 1);
+    }
+
+    private boolean runDistLeakOnly(Path modJar, String mixinConfig) throws Exception {
+        List<ClassNode> modClassNodes = indexJar(modJar, false, true);
+        Set<String> clientOnlyMixins = loadClientOnlyMixinNames(modJar, mixinConfig);
+        for (ClassNode cn : modClassNodes) {
+            checkedClasses++;
+            verifyDedicatedServerDistSafety(cn, clientOnlyMixins);
+        }
+        if (errors.isEmpty()) {
+            System.out.printf("OK: Verified dedicated-server dist safety across %d common classes (%d total classes, 0 client leaks)%n",
+                    checkedServerSafeClasses, checkedClasses);
+            return true;
+        }
+        System.out.printf("FAIL: %d dedicated-server dist-leak error(s) found across %d common classes:%n",
+                errors.size(), checkedServerSafeClasses);
+        for (String err : errors) {
+            System.out.println("  - " + err);
+        }
+        return false;
     }
 
     private boolean runBufferLifecycleOnly(Path modJar) throws Exception {
@@ -206,10 +241,12 @@ public final class BytecodeLinkVerifier {
 
         // 3. Index mod JAR itself (mod classes are already in target runtime namespace)
         List<ClassNode> modClassNodes = indexJar(modJar, false, true);
+        Set<String> clientOnlyMixins = loadClientOnlyMixinNames(modJar, mixinConfig);
 
-        // 4. Verify every instruction, hierarchy edge, and BufferSource VertexConsumer lifecycle in every mod class
+        // 4. Verify every instruction, hierarchy edge, dist-safety boundary, and BufferSource lifecycle in every mod class
         for (ClassNode cn : modClassNodes) {
             verifyModClass(cn);
+            verifyDedicatedServerDistSafety(cn, clientOnlyMixins);
             for (MethodNode mn : cn.methods) {
                 verifyBufferSourceLifecycle(cn, mn);
             }
@@ -222,8 +259,8 @@ public final class BytecodeLinkVerifier {
 
         if (errors.isEmpty()) {
             System.out.printf(
-                    "OK: Verified %d classes, %d method refs, %d field refs, %d mixin targets, %d buffer methods (0 broken links; %d unindexed non-core owners)%n",
-                    checkedClasses, checkedMethodRefs, checkedFieldRefs, checkedMixinTargets, checkedBufferMethods, unindexedExternalOwners.size());
+                    "OK: Verified %d classes (%d server-safe), %d method refs, %d field refs, %d mixin targets, %d buffer methods (0 broken links; %d unindexed non-core owners)%n",
+                    checkedClasses, checkedServerSafeClasses, checkedMethodRefs, checkedFieldRefs, checkedMixinTargets, checkedBufferMethods, unindexedExternalOwners.size());
             return true;
         }
 
@@ -762,6 +799,205 @@ public final class BytecodeLinkVerifier {
             }
         }
         return false;
+    }
+
+    // =========================================================================
+    // Dedicated-Server Dist-Safety Bytecode Verification (Prevents Crash #2)
+    // =========================================================================
+    private static final String[] CLIENT_ONLY_OWNER_PREFIXES = {
+            "net/minecraft/client/",
+            "com/mojang/blaze3d/",
+            "net/neoforged/neoforge/client/",
+            "net/minecraftforge/client/",
+            "org/lwjgl/",
+            "net/caffeinemc/mods/sodium/",
+            "org/embeddedt/embeddium/",
+            "net/irisshaders/",
+            "net/coderbot/",
+            "io/redspace/ironsspellbooks/player/ClientMagicData",
+            "com/frierenflight/zoltraakcinematic/client/",
+            "com/frierenflight/zoltraakcinematic/forge/client/",
+            "com/frierenflight/zoltraakcinematic/compat/sodium/",
+            "com/frierenflight/zoltraakcinematic/forge/compat/ZoltraakEmbeddiumConfig"
+    };
+
+    private static final Pattern DESC_OR_SIG_CLASS_PATTERN = Pattern.compile("L([A-Za-z0-9_$/]+)[;<]");
+
+    private static Set<String> loadClientOnlyMixinNames(Path modJar, String mixinConfig) throws IOException {
+        Set<String> out = new HashSet<>();
+        if (mixinConfig == null || mixinConfig.isEmpty()) {
+            return out;
+        }
+        try (ZipFile zip = new ZipFile(modJar.toFile())) {
+            ZipEntry entry = zip.getEntry(mixinConfig);
+            if (entry == null) {
+                return out;
+            }
+            String cfgText = new String(zip.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8);
+            String pkg = extractJsonString(cfgText, "package").replace('.', '/');
+            for (String shortName : extractJsonStringArray(cfgText, "client")) {
+                out.add(pkg + "/" + shortName.replace('.', '/'));
+            }
+        }
+        return out;
+    }
+
+    private static boolean isLazyClientBridgeClass(String internalName) {
+        if (internalName == null) return false;
+        return internalName.endsWith("$ClientSetup")
+                || internalName.endsWith("$ClientHandler")
+                || internalName.endsWith("$ClientOnly")
+                || internalName.contains("$ClientSetup$")
+                || internalName.contains("$ClientHandler$")
+                || internalName.contains("$ClientOnly$");
+    }
+
+    private static boolean isClientOnlyClass(String internalName, Set<String> clientOnlyMixins) {
+        if (internalName == null) return false;
+        if (internalName.contains("/client/")
+                || internalName.contains("/compat/sodium/")
+                || internalName.contains("/compat/embeddium/")
+                || internalName.contains("ZoltraakSodiumConfig")
+                || internalName.contains("ZoltraakEmbeddiumConfig")
+                || isLazyClientBridgeClass(internalName)) {
+            return true;
+        }
+        for (String mixinCls : clientOnlyMixins) {
+            if (internalName.equals(mixinCls) || internalName.startsWith(mixinCls + "$")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isForbiddenClientSymbol(String internalName) {
+        if (internalName == null) return false;
+        String normalized = internalName;
+        if (normalized.startsWith("[")) {
+            Type t = Type.getType(normalized);
+            while (t.getSort() == Type.ARRAY) {
+                t = t.getElementType();
+            }
+            if (t.getSort() != Type.OBJECT) return false;
+            normalized = t.getInternalName();
+        }
+        for (String prefix : CLIENT_ONLY_OWNER_PREFIXES) {
+            if (normalized.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Verifies that a server-loadable (common) class contains zero references to client-only classes
+     * across its hierarchy, fields, method descriptors (including synthetic lambdas), bytecode instructions,
+     * try/catch blocks, and local variables. Prevents NeoForge/Forge RuntimeDistCleaner crashes on
+     * DEDICATED_SERVER (e.g. Crash #2: Screen leaked via lambda in @Mod constructor).
+     */
+    private void verifyDedicatedServerDistSafety(ClassNode cn, Set<String> clientOnlyMixins) {
+        if (isClientOnlyClass(cn.name, clientOnlyMixins)) {
+            return;
+        }
+        checkedServerSafeClasses++;
+        Set<String> reported = new LinkedHashSet<>();
+
+        checkClientOwnerLeak(cn.name + " (extends)", cn.superName, reported);
+        if (cn.interfaces != null) {
+            for (String itf : cn.interfaces) {
+                checkClientOwnerLeak(cn.name + " (implements)", itf, reported);
+            }
+        }
+        checkClientDescriptorLeak(cn.name + " (signature)", cn.signature, reported);
+
+        for (FieldNode fn : cn.fields) {
+            String fCtx = cn.name + "." + fn.name;
+            checkClientDescriptorLeak(fCtx, fn.desc, reported);
+            checkClientDescriptorLeak(fCtx, fn.signature, reported);
+        }
+
+        for (MethodNode mn : cn.methods) {
+            String mCtx = cn.name + "#" + mn.name;
+            boolean isClinit = "<clinit>".equals(mn.name);
+            checkClientDescriptorLeak(mCtx + " (desc)", mn.desc, reported);
+            checkClientDescriptorLeak(mCtx + " (sig)", mn.signature, reported);
+            if (mn.exceptions != null) {
+                for (String ex : mn.exceptions) {
+                    checkClientOwnerLeak(mCtx + " (throws)", ex, reported);
+                }
+            }
+            if (mn.tryCatchBlocks != null) {
+                for (TryCatchBlockNode tcb : mn.tryCatchBlocks) {
+                    checkClientOwnerLeak(mCtx + " (catch)", tcb.type, reported);
+                }
+            }
+            if (mn.localVariables != null) {
+                for (LocalVariableNode lv : mn.localVariables) {
+                    checkClientDescriptorLeak(mCtx + " (local " + lv.name + ")", lv.desc, reported);
+                    checkClientDescriptorLeak(mCtx + " (local " + lv.name + ")", lv.signature, reported);
+                }
+            }
+            if (mn.instructions != null) {
+                for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                    if (insn instanceof TypeInsnNode tin) {
+                        checkClientOwnerLeak(mCtx, tin.desc, reported);
+                    } else if (insn instanceof MultiANewArrayInsnNode man) {
+                        checkClientDescriptorLeak(mCtx, man.desc, reported);
+                    } else if (insn instanceof LdcInsnNode ldc && ldc.cst instanceof Type t) {
+                        checkClientDescriptorLeak(mCtx + " [ldc]", t.getDescriptor(), reported);
+                    } else if (insn instanceof MethodInsnNode min) {
+                        checkClientOwnerLeak(mCtx, min.owner, reported);
+                        checkClientDescriptorLeak(mCtx, min.desc, reported);
+                        if (isClinit && isLazyClientBridgeClass(min.owner)) {
+                            reported.add(mCtx + " -> dedicated-server dist leak: static initializer invokes client bridge " + min.owner);
+                        }
+                    } else if (insn instanceof FieldInsnNode fin) {
+                        checkClientOwnerLeak(mCtx, fin.owner, reported);
+                        checkClientDescriptorLeak(mCtx, fin.desc, reported);
+                        if (isClinit && isLazyClientBridgeClass(fin.owner)) {
+                            reported.add(mCtx + " -> dedicated-server dist leak: static initializer accesses client bridge " + fin.owner);
+                        }
+                    } else if (insn instanceof InvokeDynamicInsnNode indy) {
+                        checkClientDescriptorLeak(mCtx + " [indy]", indy.desc, reported);
+                        if (indy.bsm != null) {
+                            checkClientOwnerLeak(mCtx + " [bsm]", indy.bsm.getOwner(), reported);
+                            checkClientDescriptorLeak(mCtx + " [bsm]", indy.bsm.getDesc(), reported);
+                        }
+                        if (indy.bsmArgs != null) {
+                            for (Object arg : indy.bsmArgs) {
+                                if (arg instanceof Type t) {
+                                    checkClientDescriptorLeak(mCtx + " [indyArg]", t.getDescriptor(), reported);
+                                } else if (arg instanceof Handle h) {
+                                    checkClientOwnerLeak(mCtx + " [handle]", h.getOwner(), reported);
+                                    checkClientDescriptorLeak(mCtx + " [handle]", h.getDesc(), reported);
+                                    if (isClinit && isLazyClientBridgeClass(h.getOwner())) {
+                                        reported.add(mCtx + " -> dedicated-server dist leak: static initializer binds client bridge " + h.getOwner());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        errors.addAll(reported);
+    }
+
+    private static void checkClientOwnerLeak(String ctx, String internalName, Set<String> reported) {
+        if (isForbiddenClientSymbol(internalName)) {
+            reported.add(ctx + " -> dedicated-server dist leak referencing client-only class " + internalName);
+        }
+    }
+
+    private static void checkClientDescriptorLeak(String ctx, String descOrSig, Set<String> reported) {
+        if (descOrSig == null || descOrSig.isEmpty()) return;
+        Matcher m = DESC_OR_SIG_CLASS_PATTERN.matcher(descOrSig);
+        while (m.find()) {
+            String internalName = m.group(1);
+            if (isForbiddenClientSymbol(internalName)) {
+                reported.add(ctx + " -> dedicated-server dist leak referencing client-only class " + internalName);
+            }
+        }
     }
 
     // =========================================================================

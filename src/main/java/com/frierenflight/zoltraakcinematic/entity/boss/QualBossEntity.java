@@ -237,8 +237,8 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
         if (state != CAST_STATE_IDLE) {
             return state;
         }
-        if (this.level().isClientSide) {
-            return com.frierenflight.zoltraakcinematic.client.QualClientHelper.getSyncedSpellState(this);
+        if (this.level().isClientSide && com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.isClient()) {
+            return ClientHandler.getSyncedSpellState(this);
         }
         return CAST_STATE_IDLE;
     }
@@ -798,6 +798,12 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
                 Vec3 dm = this.qual.getDeltaMovement();
                 this.qual.setDeltaMovement(dm.x * 0.88, dm.y * 0.88, dm.z * 0.88);
             }
+        }
+    }
+
+    private static final class ClientHandler {
+        private static int getSyncedSpellState(QualBossEntity entity) {
+            return com.frierenflight.zoltraakcinematic.client.QualClientHelper.getSyncedSpellState(entity);
         }
     }
 }

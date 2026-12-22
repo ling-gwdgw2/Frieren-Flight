@@ -145,7 +145,7 @@ python build_multiloader.py --target forge --verify
 # Run the full verification suite standalone on existing JARs (ASM bytecode/Mixin links, shaders, config parity, Python + Java unit tests)
 python build_multiloader.py --test
 
-# Run fast Python (14) + Pure-Java (28) unit tests without rebuilding Forge
+# Run fast Python (21) + Pure-Java (33) unit tests without rebuilding Forge
 python build_multiloader.py --unit-test
 python build_multiloader.py --python-tests
 ```

@@ -402,5 +402,218 @@ class TestBufferSourceBytecodeVerifier(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"Expected zero false positives on safe renderers:\n{res.stdout}\n{res.stderr}")
 
 
+class TestDedicatedServerDistLeakVerifier(unittest.TestCase):
+    """Positive and negative mutation tests for BytecodeLinkVerifier's dedicated-server dist-leak check (Crash #2)."""
+
+    STUBS = {
+        "net/minecraft/client/gui/screens/Screen.java": (
+            "package net.minecraft.client.gui.screens;\n"
+            "public class Screen {}\n"
+        ),
+        "net/minecraft/client/Minecraft.java": (
+            "package net.minecraft.client;\n"
+            "public final class Minecraft { public static Minecraft getInstance() { return null; } }\n"
+        ),
+        "com/mojang/blaze3d/vertex/PoseStack.java": (
+            "package com.mojang.blaze3d.vertex;\n"
+            "public class PoseStack {}\n"
+        ),
+        "net/neoforged/neoforge/client/gui/IConfigScreenFactory.java": (
+            "package net.neoforged.neoforge.client.gui;\n"
+            "import net.minecraft.client.gui.screens.Screen;\n"
+            "@FunctionalInterface\n"
+            "public interface IConfigScreenFactory { Screen createScreen(Object container, Screen parent); }\n"
+        ),
+        "com/frierenflight/zoltraakcinematic/client/gui/FakeConfigScreen.java": (
+            "package com.frierenflight.zoltraakcinematic.client.gui;\n"
+            "import net.minecraft.client.gui.screens.Screen;\n"
+            "public class FakeConfigScreen extends Screen { public FakeConfigScreen(Screen parent) {} }\n"
+        ),
+        "com/test/FakeContainer.java": (
+            "package com.test;\n"
+            "import java.util.function.Supplier;\n"
+            "public class FakeContainer {\n"
+            "    public <T> void registerExtensionPoint(Class<T> cls, T ext) {}\n"
+            "    public <T> void registerLazy(Class<T> cls, Supplier<T> sup) {}\n"
+            "}\n"
+        ),
+    }
+
+    def _run_dist_verifier(self, extra_sources, jar_class_prefixes=("com/frierenflight/", "com/test/"), mixin_json=None):
+        out_dir, asm_cp, err = bm._ensure_bytecode_verifier_compiled()
+        self.assertIsNone(err, f"Failed to compile BytecodeLinkVerifier: {err}")
+
+        with tempfile.TemporaryDirectory() as td:
+            src_dir = os.path.join(td, "src")
+            cls_dir = os.path.join(td, "cls")
+            os.makedirs(cls_dir, exist_ok=True)
+            java_files = []
+            all_sources = dict(self.STUBS)
+            all_sources.update(extra_sources)
+            for rel, content in all_sources.items():
+                fp = os.path.join(src_dir, rel)
+                os.makedirs(os.path.dirname(fp), exist_ok=True)
+                with open(fp, "w", encoding="utf-8") as f:
+                    f.write(content)
+                java_files.append(fp)
+
+            cmp_res = subprocess.run(
+                [bm.javac_path, "-g", "-source", "17", "-target", "17", "-d", cls_dir] + java_files,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(cmp_res.returncode, 0, f"Synthetic javac failed:\n{cmp_res.stderr}")
+
+            jar_path = os.path.join(td, "dist_test.jar")
+            with zipfile.ZipFile(jar_path, "w") as zf:
+                for root, _, files in os.walk(cls_dir):
+                    for fname in files:
+                        if not fname.endswith(".class"):
+                            continue
+                        full = os.path.join(root, fname)
+                        rel = os.path.relpath(full, cls_dir).replace(os.sep, "/")
+                        if any(rel.startswith(p) for p in jar_class_prefixes):
+                            zf.write(full, rel)
+                if mixin_json is not None:
+                    zf.writestr("test.mixins.json", json.dumps(mixin_json))
+
+            cmd = [
+                bm.java_path, "-cp", f"{out_dir}{os.pathsep}{asm_cp}",
+                "BytecodeLinkVerifier", "--dist-leak-only", "--mod-jar", jar_path,
+            ]
+            if mixin_json is not None:
+                cmd.extend(["--mixin-config", "test.mixins.json"])
+            return subprocess.run(cmd, capture_output=True, text=True)
+
+    def test_detects_crash2_lambda_screen_leak_on_mod_class(self):
+        # Exact Crash #2 (v2.0.0) reproduction: lambda directly in @Mod constructor puts Screen into synthetic method desc
+        res = self._run_dist_verifier({
+            "com/test/LeakyModEntrypoint.java": (
+                "package com.test;\n"
+                "import com.frierenflight.zoltraakcinematic.client.gui.FakeConfigScreen;\n"
+                "import net.neoforged.neoforge.client.gui.IConfigScreenFactory;\n"
+                "public class LeakyModEntrypoint {\n"
+                "    public LeakyModEntrypoint(FakeContainer container, boolean isClient) {\n"
+                "        if (isClient) {\n"
+                "            container.registerExtensionPoint(IConfigScreenFactory.class,\n"
+                "                    (c, parentScreen) -> new FakeConfigScreen(parentScreen));\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+            ),
+        })
+        self.assertNotEqual(res.returncode, 0, f"Expected dist-leak failure on v2.0.0 lambda Screen leak:\n{res.stdout}")
+        self.assertIn("net/minecraft/client/gui/screens/Screen", res.stdout)
+        self.assertIn("LeakyModEntrypoint", res.stdout)
+
+    def test_detects_direct_client_api_and_clinit_bridge_leaks(self):
+        res_direct = self._run_dist_verifier({
+            "com/test/LeakyCommonEntity.java": (
+                "package com.test;\n"
+                "import com.mojang.blaze3d.vertex.PoseStack;\n"
+                "import net.minecraft.client.Minecraft;\n"
+                "public class LeakyCommonEntity {\n"
+                "    public void tick(boolean clientSide) {\n"
+                "        if (clientSide) {\n"
+                "            Minecraft mc = Minecraft.getInstance();\n"
+                "            PoseStack ps = new PoseStack();\n"
+                "            if (mc == null || ps == null) return;\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+            ),
+        })
+        self.assertNotEqual(res_direct.returncode, 0, f"Expected failure on direct Minecraft/PoseStack leak:\n{res_direct.stdout}")
+        self.assertIn("net/minecraft/client/Minecraft", res_direct.stdout)
+        self.assertIn("com/mojang/blaze3d/vertex/PoseStack", res_direct.stdout)
+
+        res_clinit = self._run_dist_verifier({
+            "com/test/LeakyStaticInit.java": (
+                "package com.test;\n"
+                "public class LeakyStaticInit {\n"
+                "    static { ClientHandler.touch(); }\n"
+                "    private static final class ClientHandler {\n"
+                "        private static void touch() { net.minecraft.client.Minecraft.getInstance(); }\n"
+                "    }\n"
+                "}\n"
+            ),
+        })
+        self.assertNotEqual(res_clinit.returncode, 0, f"Expected failure when <clinit> touches ClientHandler:\n{res_clinit.stdout}")
+        self.assertIn("static initializer invokes client bridge", res_clinit.stdout)
+
+    def test_allows_client_packages_and_lazy_client_bridges(self):
+        res = self._run_dist_verifier({
+            "com/test/SafeModEntrypoint.java": (
+                "package com.test;\n"
+                "public class SafeModEntrypoint {\n"
+                "    public SafeModEntrypoint(FakeContainer container, boolean isClient) {\n"
+                "        if (isClient) {\n"
+                "            ClientSetup.register(container);\n"
+                "        }\n"
+                "    }\n"
+                "    private static final class ClientSetup {\n"
+                "        private static void register(FakeContainer container) {\n"
+                "            container.registerExtensionPoint(\n"
+                "                    net.neoforged.neoforge.client.gui.IConfigScreenFactory.class,\n"
+                "                    (c, parentScreen) -> new com.frierenflight.zoltraakcinematic.client.gui.FakeConfigScreen(parentScreen));\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+            ),
+            "com/test/SafeCommonEntity.java": (
+                "package com.test;\n"
+                "public class SafeCommonEntity {\n"
+                "    public void tick(boolean isClient) {\n"
+                "        if (isClient) ClientHandler.onClientTick(this);\n"
+                "    }\n"
+                "    private static final class ClientHandler {\n"
+                "        private static void onClientTick(SafeCommonEntity e) {\n"
+                "            net.minecraft.client.Minecraft.getInstance();\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+            ),
+        })
+        self.assertEqual(res.returncode, 0, f"Expected zero false positives on guarded ClientSetup/ClientHandler:\n{res.stdout}\n{res.stderr}")
+
+    def test_mixin_client_vs_common_dist_boundary(self):
+        client_only_cfg = {
+            "package": "com.test.mixin",
+            "client": ["SafeClientMixin"],
+            "mixins": [],
+        }
+        res_ok = self._run_dist_verifier(
+            {
+                "com/test/mixin/SafeClientMixin.java": (
+                    "package com.test.mixin;\n"
+                    "public class SafeClientMixin {\n"
+                    "    void hook() { net.minecraft.client.Minecraft.getInstance(); }\n"
+                    "}\n"
+                ),
+            },
+            mixin_json=client_only_cfg,
+        )
+        self.assertEqual(res_ok.returncode, 0, f"Client-only mixin must be exempt:\n{res_ok.stdout}")
+
+        common_mixin_cfg = {
+            "package": "com.test.mixin",
+            "client": [],
+            "mixins": ["LeakyCommonMixin"],
+        }
+        res_bad = self._run_dist_verifier(
+            {
+                "com/test/mixin/LeakyCommonMixin.java": (
+                    "package com.test.mixin;\n"
+                    "public class LeakyCommonMixin {\n"
+                    "    void hook() { net.minecraft.client.Minecraft.getInstance(); }\n"
+                    "}\n"
+                ),
+            },
+            mixin_json=common_mixin_cfg,
+        )
+        self.assertNotEqual(res_bad.returncode, 0, f"Common mixin referencing Minecraft must fail:\n{res_bad.stdout}")
+        self.assertIn("LeakyCommonMixin", res_bad.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()
