@@ -76,6 +76,22 @@ public final class DefenseBarrierEntity extends Entity {
         return false;
     }
 
+    @Override
+    protected boolean updateInWaterStateAndDoFluidPushing() {
+        this.wasTouchingWater = false;
+        return false;
+    }
+
+    @Override
+    protected void doWaterSplashEffect() {
+        // Magic barrier must never spawn vanilla water splash/bubble particles or splash sounds
+    }
+
+    @Override
+    public boolean isPushedByFluid() {
+        return false;
+    }
+
     public static DefenseBarrierEntity create(ServerLevel level, LivingEntity caster, float capacity, int mode) {
         int defaultDuration = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrierDurationTicks();
         return create(level, caster, capacity, mode, defaultDuration);

@@ -180,6 +180,22 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         return false;
     }
 
+    @Override
+    protected boolean updateInWaterStateAndDoFluidPushing() {
+        this.wasTouchingWater = false;
+        return false;
+    }
+
+    @Override
+    protected void doWaterSplashEffect() {
+        // Pure-energy barrage bolt must never spawn vanilla water splash/bubble particles or splash sounds
+    }
+
+    @Override
+    public boolean isPushedByFluid() {
+        return false;
+    }
+
     public ZoltraakBarrageProjectileEntity(Level level, LivingEntity shooter, float damage, int colorTheme) {
         this(ModCinematicEntities.ZOLTRAAK_BARRAGE_PROJECTILE.get(), level);
         setOwner(shooter);

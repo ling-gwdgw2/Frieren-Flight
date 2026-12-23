@@ -121,6 +121,22 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         return false;
     }
 
+    @Override
+    protected boolean updateInWaterStateAndDoFluidPushing() {
+        this.wasTouchingWater = false;
+        return false;
+    }
+
+    @Override
+    protected void doWaterSplashEffect() {
+        // Singularity entity must never spawn vanilla water splash/bubble particles or splash sounds
+    }
+
+    @Override
+    public boolean isPushedByFluid() {
+        return false;
+    }
+
     public GargantuaEntity(Level level, LivingEntity caster, Vec3 center, Vec3 spinAxis) {
         this(level, caster, center, spinAxis, 500.0f);
     }

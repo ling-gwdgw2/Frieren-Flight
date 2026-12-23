@@ -128,6 +128,22 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         return false;
     }
 
+    @Override
+    protected boolean updateInWaterStateAndDoFluidPushing() {
+        this.wasTouchingWater = false;
+        return false;
+    }
+
+    @Override
+    protected void doWaterSplashEffect() {
+        // Pure-energy beam must never spawn vanilla water splash/bubble particles or splash sounds
+    }
+
+    @Override
+    public boolean isPushedByFluid() {
+        return false;
+    }
+
     public ZoltraakCinematicBeamEntity(Level level, LivingEntity owner, float damage, float maxRange) {
         this(level, owner, damage, maxRange, 0);
     }
@@ -527,12 +543,6 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
         float currentLength = getBeamLength();
         Vec3 end = start.add(look.scale(currentLength));
-        setBoundingBox(new AABB(start, end).inflate(5.25));
-
-        if (!level().isClientSide && tickCount == 1) {
-            float pitch = black() ? 0.78f : 1.0f;
-            level().playSound(null, getX(), getY(), getZ(), ModCinematicSounds.ZOLTRAAK_CHARGE.get(), SoundSource.PLAYERS, 1.5f, pitch);
-        }
 
         int fireTick = mode().charge;
         if (level().isClientSide) {
@@ -842,7 +852,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     }
 
     private static boolean isBeamUnbreakable(Level level, BlockPos pos, BlockState state) {
-        if (state.hasBlockEntity() || state.getBlock().getExplosionResistance() >= 900.0f) {
+        if (!state.getFluidState().isEmpty() || state.hasBlockEntity() || state.getBlock().getExplosionResistance() >= 900.0f) {
             return true;
         }
         float speed = state.getDestroySpeed(level, pos);

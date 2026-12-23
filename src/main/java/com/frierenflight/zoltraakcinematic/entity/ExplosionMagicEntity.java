@@ -86,6 +86,37 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         this.noCulling = true;
     }
 
+    @Override
+    public boolean fireImmune() {
+        return true;
+    }
+
+    @Override
+    public boolean displayFireAnimation() {
+        return false;
+    }
+
+    @Override
+    public boolean isOnFire() {
+        return false;
+    }
+
+    @Override
+    protected boolean updateInWaterStateAndDoFluidPushing() {
+        this.wasTouchingWater = false;
+        return false;
+    }
+
+    @Override
+    protected void doWaterSplashEffect() {
+        // Pure-energy blast entity must never spawn vanilla water splash/bubble particles or splash sounds
+    }
+
+    @Override
+    public boolean isPushedByFluid() {
+        return false;
+    }
+
     public ExplosionMagicEntity(Level level, LivingEntity caster, Vec3 startPos, Vec3 targetPos, float power) {
         this(ModCinematicEntities.EXPLOSION.get(), level);
         this.setOwner(caster);

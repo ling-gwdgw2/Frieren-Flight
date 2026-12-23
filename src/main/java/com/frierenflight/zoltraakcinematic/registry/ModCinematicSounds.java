@@ -13,10 +13,6 @@ public class ModCinematicSounds {
     public static final DeferredRegister<SoundEvent> SOUND_EVENTS =
             DeferredRegister.create(Registries.SOUND_EVENT, ZoltraakCinematicMod.MODID);
 
-    public static final DeferredHolder<SoundEvent, SoundEvent> ZOLTRAAK_CHARGE =
-            SOUND_EVENTS.register("zoltraak_charge", () ->
-                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "zoltraak_charge")));
-
     public static final DeferredHolder<SoundEvent, SoundEvent> ZOLTRAAK_FIRE =
             SOUND_EVENTS.register("zoltraak_fire", () ->
                     SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "zoltraak_fire")));

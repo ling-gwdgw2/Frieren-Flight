@@ -86,7 +86,7 @@ public class FernBarrageSpell extends AbstractSpell {
 
     @Override
     public Optional<net.minecraft.sounds.SoundEvent> getCastStartSound() {
-        return Optional.of(ModCinematicSounds.ZOLTRAAK_CHARGE.get());
+        return Optional.empty();
     }
 
     @Override
@@ -140,14 +140,6 @@ public class FernBarrageSpell extends AbstractSpell {
         int total = playerMagicData.getCastDuration();
         int remaining = playerMagicData.getCastDurationRemaining();
         int elapsed = total - remaining;
-
-        // Subtle custom harmonic swell as Outer Grand Wings bloom open (zero vanilla chimes)
-        if (!level.isClientSide && elapsed == 6) {
-            boolean isPurple = getColorTheme() == 1;
-            Vec3 p = entity.getEyePosition();
-            level.playSound(null, p.x, p.y, p.z,
-                    ModCinematicSounds.ZOLTRAAK_CHARGE.get(), SoundSource.PLAYERS, 0.70f, isPurple ? 0.90f : 1.24f);
-        }
 
         // Anime-style wide-fan cascading rapid-fire:
         // Once the inner halo opens (tick 5), circles fire sequentially 1-2 bolts per tick

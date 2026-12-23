@@ -1,13 +1,4 @@
 {
-  "zoltraak_charge": {
-    "subtitle": "subtitles.zoltraak_cinematic.zoltraak_charge",
-    "sounds": [
-      {
-        "name": "zoltraak_cinematic:zoltraak_charge",
-        "attenuation_distance": 48
-      }
-    ]
-  },
   "zoltraak_fire": {
     "subtitle": "subtitles.zoltraak_cinematic.zoltraak_fire",
     "sounds": [
