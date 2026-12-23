@@ -49,6 +49,7 @@ float ridged(vec2 p) {
 void main() {
     vec2 p = uv * 2.0 - 1.0;
     float r = length(p);
+    float rAA = max(fwidth(r), 0.002);
     if (r > 1.0) discard;
 
     float progress = clamp(vertexColor.r, 0.0, 1.0);
@@ -57,7 +58,10 @@ void main() {
     float fade = clamp(vertexColor.a, 0.0, 1.0);
 
     float texAlpha = texture(Sampler0, uv).a;
-    float timeAnim = progress * 4.0 + GameTime * 0.35;
+    float sec = mod(GameTime * 1200.0, 240.0);
+    float secPhase = sec * (6.28318530 / 240.0);
+    vec2 secDrift = vec2(cos(14.0 * secPhase), sin(14.0 * secPhase)) * 0.45;
+    float timeAnim = progress * 5.8;
     float viewDist = length(viewPosition);
 
     vec3 finalColor = vec3(0.0);
@@ -70,19 +74,26 @@ void main() {
             angle = atan(p.y, p.x);
         }
         vec2 polarWarp = vec2(cos(angle), sin(angle)) * (2.6 + r * 3.8);
-        float fNoise = fbm(polarWarp + vec2(timeAnim * 0.12));
+        float fNoise = fbm(polarWarp + vec2(timeAnim * 0.24, -progress * 0.36) + secDrift);
 
-        // Dual supersonic shockwave rings racing outward cleanly without harsh square edges
+        // Dual supersonic shockwave rings with screen-space fwidth(r) anti-aliasing
         float wavePos1 = 0.20 + progress * 0.72;
-        float waveRing1 = exp(-pow((r - wavePos1 + (fNoise - 0.5) * 0.07) * 14.0, 2.0));
+        float baseSigma1 = 1.0 / 14.0;
+        float effSigma1 = sqrt(baseSigma1 * baseSigma1 + rAA * rAA * 0.90);
+        float qRing1 = (r - wavePos1 + (fNoise - 0.5) * 0.07) / effSigma1;
+        float waveRing1 = exp(-qRing1 * qRing1) * clamp(baseSigma1 / effSigma1, 0.28, 1.0);
+
         float wavePos2 = 0.10 + progress * 0.54;
-        float waveRing2 = exp(-pow((r - wavePos2 + (fNoise - 0.5) * 0.05) * 19.0, 2.0)) * 0.75;
+        float baseSigma2 = 1.0 / 19.0;
+        float effSigma2 = sqrt(baseSigma2 * baseSigma2 + rAA * rAA * 0.90);
+        float qRing2 = (r - wavePos2 + (fNoise - 0.5) * 0.05) / effSigma2;
+        float waveRing2 = exp(-qRing2 * qRing2) * clamp(baseSigma2 / effSigma2, 0.28, 1.0) * 0.75;
 
         // Asymmetric branched Voronoi-like crack filaments radiating out from scorched crater hub
         vec2 crackCoord = p * (3.8 + r * 2.2) + vec2(cos(angle * 3.0), sin(angle * 5.0)) * 0.25;
-        float branch = pow(ridged(crackCoord + vec2(fNoise * 1.2)), 4.2);
-        float innerScorch = smoothstep(0.62, 0.12, r + (fNoise - 0.5) * 0.14);
-        float fissureMask = branch * smoothstep(0.88, 0.10, r) * smoothstep(0.04, 0.14, r);
+        float branch = pow(max(ridged(crackCoord + vec2(fNoise * 1.2)), 1.0e-5), 4.2);
+        float innerScorch = 1.0 - smoothstep(0.12, 0.62, r + (fNoise - 0.5) * 0.14);
+        float fissureMask = branch * (1.0 - smoothstep(0.10, 0.88, r)) * smoothstep(0.04, 0.14, r);
         float craterGlow = exp(-r * r * 12.0) * (1.2 - progress * 0.75);
 
         float edgeFade = 1.0 - smoothstep(0.76, 1.0, r);
@@ -108,22 +119,25 @@ void main() {
         }
     } else {
         // MODE 2: Turbulent plasma cloud burst (kept refined for Rapid / Barrage small bolts, zero square pixels)
+        vec2 radialDir = r > 1.0e-4 ? p / r : vec2(1.0, 0.0);
         float coreFlash = exp(-r * r * 5.2) * exp(-progress * 7.5) * 3.0;
-        vec2 warpCoord = p * 2.8 + vec2(fbm(p * 1.9 + timeAnim * 0.4)) * 0.9;
-        float billow = fbm(warpCoord - normalize(p + vec2(0.0001)) * progress * 1.6);
+        vec2 warpCoord = p * 2.8 + vec2(fbm(p * 1.9 + vec2(timeAnim * 0.4) + secDrift)) * 0.9;
+        float billow = fbm(warpCoord - radialDir * (progress * 1.6 * smoothstep(0.0, 0.22, r)));
 
-        float smokeRadius = 0.36 + 0.54 * pow(progress, 0.45);
-        float smokeShape = smoothstep(smokeRadius, smokeRadius - 0.36, r - (billow - 0.45) * 0.28);
+        float smokeGrow = progress > 1.0e-6 ? pow(progress, 0.45) : 0.0;
+        float smokeRadius = 0.36 + 0.54 * smokeGrow;
+        float smokeShape = 1.0 - smoothstep(smokeRadius - 0.36, smokeRadius, r - (billow - 0.45) * 0.28);
         float edgeMask = 1.0 - smoothstep(0.74, 0.98, r);
         float swirlRim = smoothstep(0.35, 0.92, 1.0 - billow) * smokeShape * (1.0 - progress * 0.70);
 
-        // Smooth circular sparkle micro-embers without 10x10 square cell artifacts
-        vec2 sparkUv = p * 7.5 - normalize(p + vec2(0.0001)) * (progress * 3.8);
+        // Smooth circular sparkle micro-embers using radial scaling (eliminates center pinwheel singularity)
+        vec2 sparkUv = p * (7.5 / (1.0 + progress * 1.35));
         vec2 sparkCell = floor(sparkUv);
         vec2 sparkFrac = fract(sparkUv) - 0.5;
         vec2 sparkJitter = vec2(hash12(sparkCell), hash12(sparkCell + vec2(17.1, 31.7))) - 0.5;
         float sparkDist = length(sparkFrac - sparkJitter * 0.55);
-        float embers = smoothstep(0.16, 0.02, sparkDist) * step(0.72, hash12(sparkCell + 4.2)) * smoothstep(0.88, 0.25, r) * (1.0 - progress);
+        float embers = (1.0 - smoothstep(0.02, 0.16, sparkDist)) * step(0.72, hash12(sparkCell + 4.2))
+                     * smoothstep(0.04, 0.22, r) * (1.0 - smoothstep(0.25, 0.88, r)) * (1.0 - progress);
 
         if (isBlack) {
             vec3 sootCol = vec3(0.015, 0.008, 0.028);

@@ -7,8 +7,6 @@ uniform float GameTime;
 
 in vec2 uv;
 in vec4 vertexColor;
-in vec3 worldPos;
-in vec3 viewPosition;
 
 out vec4 fragColor;
 
@@ -33,25 +31,28 @@ float fbm(vec2 p) {
 
 void main() {
     float x = abs(uv.x * 2.0 - 1.0);
-    float t = GameTime * 2.5;
+    float sec = mod(GameTime * 1200.0, 240.0);
+    float t = sec * 0.95;
 
-    // 1. Two-layer rising flame noise
-    vec2 p1 = vec2(uv.x * 3.2, uv.y * 1.8 - t * 4.8);
+    // 1. Two-layer rising flame noise (uv.y increases upward from base 0 -> apex)
+    vec2 p1 = vec2(uv.x * 3.2, uv.y * 1.8 - t * 2.6);
     float fire1 = fbm(p1);
 
-    float sway = sin(uv.y * 7.0 + t * 3.5) * 0.22;
-    vec2 p2 = vec2((uv.x + sway) * 5.0, uv.y * 3.2 - t * 7.2);
+    float sway = sin(uv.y * 7.0 - t * 2.8) * 0.22;
+    vec2 p2 = vec2((uv.x + sway) * 5.0, uv.y * 3.2 - t * 4.4);
     float fire2 = fbm(p2);
 
     float flameNoise = fire1 * 0.58 + fire2 * 0.42;
 
-    // 2. Fire texture mask
-    vec4 texSample = texture(Sampler0, vec2(uv.x, uv.y - t * 0.8));
+    // 2. Fire texture mask with clean upward vertical UV wraparound
+    vec2 scrollUv = vec2(clamp(uv.x, 0.0, 1.0), fract(uv.y - t * 1.15));
+    vec4 texSample = texture(Sampler0, scrollUv);
     float texLuma = texSample.r * texSample.a;
     float flameDensity = flameNoise * 0.65 + texLuma * 0.35;
 
     // 3. Bright white center core
-    float core = exp(-pow(x * 3.0, 2.0));
+    float coreArg = x * 3.0;
+    float core = exp(-(coreArg * coreArg));
 
     // 4. Jagged flame edges
     float edgeLick = (flameNoise - 0.5) * 0.22;
@@ -68,7 +69,7 @@ void main() {
     color = mix(color, whiteHot, core * 0.95);
 
     // Flickering pulse
-    float pulse = 0.90 + 0.10 * sin(uv.y * 12.0 - t * 8.0);
+    float pulse = 0.90 + 0.10 * sin(uv.y * 12.0 - t * 6.5);
     color *= pulse * (1.0 + core * 0.45);
 
     // 6. Final alpha

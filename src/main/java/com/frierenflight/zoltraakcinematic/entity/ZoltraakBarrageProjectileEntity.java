@@ -62,10 +62,19 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
             SynchedEntityData.defineId(ZoltraakBarrageProjectileEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> DATA_IMPACT_NORMAL_Z =
             SynchedEntityData.defineId(ZoltraakBarrageProjectileEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_ORIGIN_X =
+            SynchedEntityData.defineId(ZoltraakBarrageProjectileEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_ORIGIN_Y =
+            SynchedEntityData.defineId(ZoltraakBarrageProjectileEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_ORIGIN_Z =
+            SynchedEntityData.defineId(ZoltraakBarrageProjectileEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> DATA_HAS_ORIGIN =
+            SynchedEntityData.defineId(ZoltraakBarrageProjectileEntity.class, EntityDataSerializers.BOOLEAN);
 
     public static final int MAX_LIFETIME = 35; // ~1.75 seconds flight time
     private float damage = 8.5f;
     private Vec3 spawnOrigin;
+    private float clientImpactAge = -1.0f;
     private boolean clientEffectsTriggered = false;
 
     public float getDamage() {
@@ -90,6 +99,28 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
 
     public void setSpawnOrigin(Vec3 origin) {
         this.spawnOrigin = origin;
+        if (origin != null) {
+            this.entityData.set(DATA_ORIGIN_X, (float) origin.x);
+            this.entityData.set(DATA_ORIGIN_Y, (float) origin.y);
+            this.entityData.set(DATA_ORIGIN_Z, (float) origin.z);
+            this.entityData.set(DATA_HAS_ORIGIN, true);
+        }
+    }
+
+    /** Returns the frozen world-space launch origin so fired beam tails never rubber-band when the caster turns. */
+    public Vec3 getFrozenOrigin() {
+        if (this.spawnOrigin != null) {
+            return this.spawnOrigin;
+        }
+        if (this.entityData.get(DATA_HAS_ORIGIN)) {
+            this.spawnOrigin = new Vec3(
+                    this.entityData.get(DATA_ORIGIN_X),
+                    this.entityData.get(DATA_ORIGIN_Y),
+                    this.entityData.get(DATA_ORIGIN_Z)
+            );
+            return this.spawnOrigin;
+        }
+        return computeCircleOrigin(0.0f);
     }
 
     public void setTargetEntity(LivingEntity target) {
@@ -174,6 +205,10 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         builder.define(DATA_IMPACT_NORMAL_X, 0.0f);
         builder.define(DATA_IMPACT_NORMAL_Y, 1.0f);
         builder.define(DATA_IMPACT_NORMAL_Z, 0.0f);
+        builder.define(DATA_ORIGIN_X, 0.0f);
+        builder.define(DATA_ORIGIN_Y, 0.0f);
+        builder.define(DATA_ORIGIN_Z, 0.0f);
+        builder.define(DATA_HAS_ORIGIN, false);
     }
 
     public boolean isImpactStopped() {
@@ -234,7 +269,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
 
     @Override
     public AABB getBoundingBoxForCulling() {
-        return new AABB(computeCircleOrigin(1.0F), this.position()).inflate(32.0d);
+        return new AABB(getFrozenOrigin(), this.position()).inflate(32.0d);
     }
 
     @Override
@@ -262,17 +297,14 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         if (owner instanceof LivingEntity living && living.isAlive()) {
             Vec3 eyePos = living.getEyePosition(partial);
             float yRot = living.getViewYRot(partial);
-            Vec3 flatLook = Vec3.directionFromRotation(0, yRot);
-            Vec3 right = Vec3.directionFromRotation(0, yRot + 90);
-            Vec3 worldUp = new Vec3(0, 1, 0);
-
+            float xRot = living.getViewXRot(partial);
             int idx = getCircleIndex();
-            if (idx >= 0 && idx < com.frierenflight.zoltraakcinematic.spell.FernBarrageSpell.BARRAGE_CIRCLE_COUNT) {
-                Vec3 local = com.frierenflight.zoltraakcinematic.spell.FernBarrageSpell.BARRAGE_CIRCLE_OFFSETS[idx];
-                return eyePos
-                        .add(right.scale(local.x))
-                        .add(worldUp.scale(local.y))
-                        .add(flatLook.scale(local.z));
+            if (idx >= 0 && idx < com.frierenflight.zoltraakcinematic.logic.SpellMath.BARRAGE_CIRCLE_COUNT) {
+                float formScale = com.frierenflight.zoltraakcinematic.spell.FernBarrageSpell.getFormationScale(living);
+                Vec3 desired = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBarrageCircleWorldPos(
+                        eyePos, yRot, xRot, !living.onGround(), idx, 1.0f, formScale);
+                return com.frierenflight.zoltraakcinematic.spell.FernBarrageSpell.resolveClearCirclePos(
+                        living.level(), living, eyePos, desired);
             }
         }
         if (spawnOrigin != null) {
@@ -283,7 +315,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
 
     @Override
     public Vec3 visualOrigin(float partial) {
-        return computeCircleOrigin(partial);
+        return getFrozenOrigin();
     }
 
     @Override
@@ -319,6 +351,12 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
 
     @Override
     public float impactAge() {
+        if (level().isClientSide && isImpactStopped()) {
+            if (clientImpactAge < 0.0f) {
+                clientImpactAge = rawAge(0.0f);
+            }
+            return clientImpactAge;
+        }
         float done = getDoneAge();
         return done >= 0.0f ? done : 0.0f;
     }
@@ -367,8 +405,8 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
 
     @Override
     public float guidedFade(float partial) {
-        float doneAge = getDoneAge();
-        if (doneAge >= 0.0f) {
+        if (isImpactStopped()) {
+            float doneAge = impactAge();
             return 1.0f - Mth.clamp((rawAge(partial) - doneAge) / 12.0f, 0.0f, 1.0f);
         }
         int maxLife = Math.max(12, com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageLifeTicks());
@@ -381,19 +419,24 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
 
     @Override
     public List<Vec3> guidedPath(float partial) {
-        Vec3 circleOrigin = computeCircleOrigin(partial);
+        Vec3 frozenOrigin = getFrozenOrigin();
         if (isImpactStopped()) {
             List<Vec3> points = new ArrayList<>();
-            points.add(circleOrigin);
+            points.add(frozenOrigin);
             for (Vec3 p : pathHistory) {
                 if (points.get(points.size() - 1).distanceToSqr(p) > 0.01) {
                     points.add(p);
                 }
             }
-            return points.size() > 1 ? points : List.of(circleOrigin, position());
+            // Always append the synced impact position so the beam tip & impact VFX never stop 1-3 blocks short
+            Vec3 hitPos = position();
+            if (points.get(points.size() - 1).distanceToSqr(hitPos) > 0.0025) {
+                points.add(hitPos);
+            }
+            return points.size() > 1 ? points : List.of(frozenOrigin, hitPos);
         }
         List<Vec3> points = new ArrayList<>();
-        points.add(circleOrigin);
+        points.add(frozenOrigin);
         for (Vec3 p : pathHistory) {
             if (points.get(points.size() - 1).distanceToSqr(p) > 0.01) {
                 points.add(p);
@@ -414,13 +457,31 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         super.baseTick();
 
         if (spawnOrigin == null) {
-            spawnOrigin = computeCircleOrigin(0.0f);
+            if (this.entityData.get(DATA_HAS_ORIGIN)) {
+                spawnOrigin = new Vec3(
+                        this.entityData.get(DATA_ORIGIN_X),
+                        this.entityData.get(DATA_ORIGIN_Y),
+                        this.entityData.get(DATA_ORIGIN_Z)
+                );
+            } else {
+                spawnOrigin = computeCircleOrigin(0.0f);
+            }
         }
 
         if (isImpactStopped()) {
-            float doneAge = getDoneAge();
-            if (!level().isClientSide && doneAge >= 0.0f && rawAge(0.0f) - doneAge >= 12.0f) {
-                discard();
+            if (level().isClientSide) {
+                if (clientImpactAge < 0.0f) {
+                    clientImpactAge = rawAge(0.0f);
+                }
+                Vec3 hitPos = position();
+                if (pathHistory.isEmpty() || pathHistory.get(pathHistory.size() - 1).distanceToSqr(hitPos) > 0.01) {
+                    pathHistory.add(hitPos);
+                }
+            } else {
+                float doneAge = getDoneAge();
+                if (doneAge >= 0.0f && rawAge(0.0f) - doneAge >= 12.0f) {
+                    discard();
+                }
             }
             return;
         }
@@ -581,10 +642,10 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
                 }
             }
 
-            // Rapid barrage impact audio:
-            float pitch = isPurple ? 0.85f : (1.12f + random.nextFloat() * 0.06f);
+            // Rapid sequential barrage impact audio (softened slightly so 20Hz impacts stay crisp without clipping)
+            float pitch = isPurple ? (0.82f + random.nextFloat() * 0.08f) : (1.10f + random.nextFloat() * 0.08f);
             level().playSound(null, hitPos.x, hitPos.y, hitPos.z,
-                ModCinematicSounds.ZOLTRAAK_IMPACT.get(), SoundSource.PLAYERS, 0.75f, pitch);
+                ModCinematicSounds.ZOLTRAAK_IMPACT.get(), SoundSource.PLAYERS, 0.55f, pitch);
         }
     }
 
@@ -700,7 +761,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
             this.entityData.set(DATA_IMPACT_STOPPED, compound.getBoolean("ImpactStopped"));
         }
         if (compound.contains("OriginX")) {
-            this.spawnOrigin = new Vec3(compound.getDouble("OriginX"), compound.getDouble("OriginY"), compound.getDouble("OriginZ"));
+            setSpawnOrigin(new Vec3(compound.getDouble("OriginX"), compound.getDouble("OriginY"), compound.getDouble("OriginZ")));
         }
     }
 }

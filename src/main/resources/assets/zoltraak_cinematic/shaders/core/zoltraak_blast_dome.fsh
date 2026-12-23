@@ -68,7 +68,8 @@ void main() {
     float shellKind = vColor.b; // 0.0 = outer shockwave dome, 0.5 = inner plasma flash dome, 1.0 = base Mach surge ring
     float fade = clamp(vColor.a, 0.0, 1.0);
 
-    float animTime = GameTime * 3.5 + progress * 4.5;
+    float sec = mod(GameTime * 1200.0, 240.0);
+    float animTime = sec * 1.8 + progress * 4.5;
     float elev = clamp(vUv.y, 0.0, 1.0);
 
     // Seam-free 3D plasma turbulence across spherical direction L
@@ -76,8 +77,9 @@ void main() {
     vec3 flowPos = L * flowScale + vec3(0.0, -animTime * 0.65, 0.0);
     float warp = fbm3(flowPos * 1.15);
     float surfNoise = fbm3(flowPos + vec3(warp * 0.90));
-    float ridge = pow(ridgedPlasma(L * 5.6 + vec3(warp * 1.5, -animTime * 1.1, warp * 0.9)), 3.0);
-    float fineArc = pow(ridgedPlasma(L * 11.2 - vec3(animTime * 1.5, warp * 1.8, -animTime * 0.8)), 5.8);
+    float ridgeBase = max(ridgedPlasma(L * 5.6 + vec3(warp * 1.5, -animTime * 1.1, warp * 0.9)), 0.0);
+    float ridge = ridgeBase * ridgeBase * ridgeBase;
+    float fineArc = pow(max(ridgedPlasma(L * 11.2 - vec3(animTime * 1.5, warp * 1.8, -animTime * 0.8)), 1.0e-5), 5.8);
 
     // Heat-warped optical Fresnel normal modulation
     float rawDot = dot(E, V);
@@ -85,16 +87,23 @@ void main() {
     float frontOnly = smoothstep(-0.08, 0.14, rawDot);
     float backMix = mix(0.22, 1.0, frontOnly);
 
-    float fresnelBroad = pow(1.0 - perturbedDot, 3.2);
-    float fresnelSharp = pow(1.0 - perturbedDot, 5.6);
-    float grazingEdge = exp(-pow(perturbedDot * 10.5, 2.0));
+    float fresnelBase = max(1.0 - perturbedDot, 1.0e-5);
+    float fresnelBroad = pow(fresnelBase, 3.2);
+    float fresnelSharp = pow(fresnelBase, 5.6);
+    float grazeScaled = perturbedDot * 10.5;
+    float grazingEdge = exp(-(grazeScaled * grazeScaled));
     float silhouette = (fresnelBroad * 0.42 + fresnelSharp * 0.88 + grazingEdge * 0.90) * backMix;
 
     // Travelling shockwave compression ripples sweeping top-to-ground
     float pressurePhase = elev * 13.0 - progress * 24.0 + surfNoise * 2.6;
-    float waveBand = pow(max(0.0, cos(pressurePhase)), 7.0);
-    float shockFront = exp(-pow((elev - mix(0.92, 0.10, clamp(progress * 1.65, 0.0, 1.0))) * 7.2, 2.0));
-    float baseContactRim = exp(-pow((elev - 0.07) * 14.0, 2.0)) * (1.0 - 0.35 * progress);
+    float wb1 = max(0.0, cos(pressurePhase));
+    float wb2 = wb1 * wb1;
+    float wb4 = wb2 * wb2;
+    float waveBand = wb4 * wb2 * wb1;
+    float dShock = (elev - mix(0.92, 0.10, clamp(progress * 1.65, 0.0, 1.0))) * 7.2;
+    float shockFront = exp(-dShock * dShock);
+    float dBase = (elev - 0.07) * 14.0;
+    float baseContactRim = exp(-dBase * dBase) * (1.0 - 0.35 * progress);
 
     float intensity = 0.0;
     float alpha = 0.0;
@@ -103,7 +112,7 @@ void main() {
     if (shellKind > 0.8) {
         // Mode: Soft low ground Mach condensation / dust surge collar (no sharp upper cone seam!)
         float skirtProfile = sin(elev * 3.14159265);
-        float skirtFeather = pow(max(0.0, skirtProfile), 1.45);
+        float skirtFeather = pow(max(skirtProfile, 1.0e-5), 1.45);
         float vaporClouds = smoothstep(0.28, 0.88, surfNoise + ridge * 0.32);
         intensity = skirtFeather * (0.45 + 0.95 * vaporClouds + waveBand * 0.40) * backMix;
         alpha = clamp(intensity * (0.85 - 0.35 * progress) * fade * ColorModulator.a, 0.0, 1.0);

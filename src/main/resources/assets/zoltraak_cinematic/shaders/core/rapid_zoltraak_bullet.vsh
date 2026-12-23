@@ -7,19 +7,19 @@ in vec4 Color;
 
 uniform mat4 ModelViewMat;
 uniform mat4 ProjMat;
+uniform float GameTime;
 
 out vec2 uv;
 out float age;
 out float energy;
 out float dark;
-out float luminous;
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
     gl_Position.z = min(gl_Position.z, gl_Position.w * 0.9995);
     uv = UV0;
-    age = Color.r * 255.0;
+    // Continuous sub-tick animation time wrapped every 480 ticks (exact 1/50 of 24000-tick cycle) + per-bolt seed
+    age = mod(GameTime * 24000.0, 480.0) + Color.r * 16.0;
     dark = Color.g;
-    luminous = Color.b;
     energy = Color.a;
 }

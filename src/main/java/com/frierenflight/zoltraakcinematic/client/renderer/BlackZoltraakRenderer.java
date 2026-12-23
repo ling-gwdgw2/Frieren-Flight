@@ -93,20 +93,39 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
 
       float formation = Mth.clamp(t / 4.5F, 0.0F, 1.0F);
       Vec3 primaryCenter = dir.scale(first && e.mode() == ZoltraakMode.SINGLE ? fpCircle.offsetForward() : 0.03);
+      boolean viewedFromBehind = camera.subtract(primaryCenter).dot(dir) < 0.0;
+      float charge = ease(t / 14.0F);
+      float energy = e.fired() && shot >= 0.0F ? (1.0F - ease((shot - 7.0F) / 11.0F)) : 0.0F;
+      float muzzle = shot < 0.0F ? charge : Math.max((float)Math.exp(-Math.max(0.0F, shot) * 0.24), energy * 0.85F);
+      double head = (e.fired() && shot >= 0.0F) ? Math.min(fpCircle.maxBeamReach(e.length()), e.beamFront(partial)) : 0.0;
+      double halfWidth = (first ? 1.05 : 1.45) * e.scale();
+      double startAdvance = fpCircle.reduceVisuals() ? Math.min(0.24, head * 0.35) : (first ? 0.50 : 0.06);
+      boolean hasBeam = e.fired() && shot >= 0.0F && head > 0.0 && energy > 0.0F;
+      boolean canDrawBeamQuad = hasBeam && head > startAdvance + 0.05;
+
+      // When viewed from behind (including first-person), render translucent BLACK_BEAM BEFORE BLACK_CIRCLE/BLACK_GLOW
+      // so the farther voidCore never paints over the closer magic circle.
+      if (viewedFromBehind && canDrawBeamQuad) {
+         Vec3 beamStart = primaryCenter.add(dir.scale(startAdvance));
+         Vec3 beamEnd = primaryCenter.add(dir.scale(head + Math.min(halfWidth * 0.2, (head - startAdvance) * 0.15)));
+         VertexConsumer beam = buffers.getBuffer(ZoltraakRenderTypes.BLACK_BEAM);
+         beamQuad(beam, mat, beamStart, beamEnd, side.scale(halfWidth), t / 64.0F, energy, (float)halfWidth);
+         flush(buffers, ZoltraakRenderTypes.BLACK_BEAM);
+      }
+
       float drawnCircleAlpha = circleAlpha * (e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2CircleAlphaScale() : 1.0F);
       if (drawnCircleAlpha > 0.001F) {
-         double rot = -t * 0.045;
-         Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot))).scale(radius);
-         Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot))).scale(radius);
+         float stageT = ProceduralMagicCircleEmitter.singleStageT(t, shot);
          VertexConsumer b = buffers.getBuffer(ZoltraakRenderTypes.BLACK_CIRCLE);
-         quad(b, mat, primaryCenter, ru, rv, formation, fpCircle.shaderCenterKeep(), fpCircle.shaderInnerCut(), drawnCircleAlpha);
+         ProceduralMagicCircleEmitter.emit3DStack(
+            b, mat, primaryCenter, dir, u, v,
+            radius, t * 0.045, stageT, drawnCircleAlpha, true,
+            first && e.mode() == ZoltraakMode.SINGLE, false, fpCircle, viewedFromBehind
+         );
          flush(buffers, ZoltraakRenderTypes.BLACK_CIRCLE);
       }
 
       VertexConsumer glow = buffers.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
-      float charge = ease(t / 14.0F);
-      float energy = e.fired() && shot >= 0.0F ? (1.0F - ease((shot - 7.0F) / 11.0F)) : 0.0F;
-      float muzzle = shot < 0.0F ? charge : Math.max((float)Math.exp(-Math.max(0.0F, shot) * 0.24), energy * 0.85F);
       double muzzleSizeScale = e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2MuzzleSizeScale() : (first ? 0.72 : 1.0);
       muzzle *= e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2MuzzleAlphaScale() : (first ? 0.75F : 1.0F);
       if (muzzle > 0.003F && muzzleSizeScale > 0.01) {
@@ -125,7 +144,23 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       }
 
       flush(buffers, ZoltraakRenderTypes.BLACK_GLOW);
+
+      if (!viewedFromBehind && canDrawBeamQuad) {
+         Vec3 beamStart = primaryCenter.add(dir.scale(startAdvance));
+         Vec3 beamEnd = primaryCenter.add(dir.scale(head + Math.min(halfWidth * 0.2, (head - startAdvance) * 0.15)));
+         VertexConsumer beam = buffers.getBuffer(ZoltraakRenderTypes.BLACK_BEAM);
+         beamQuad(beam, mat, beamStart, beamEnd, side.scale(halfWidth), t / 64.0F, energy, (float)halfWidth);
+         flush(buffers, ZoltraakRenderTypes.BLACK_BEAM);
+      }
+
       VertexConsumer lines = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
+
+      if (drawnCircleAlpha > 0.001F) {
+         ProceduralMagicCircleEmitter.emitFloatingSparks(
+            lines, mat, primaryCenter, dir, u, v, side,
+            radius, t, ProceduralMagicCircleEmitter.singleStageT(t, shot), drawnCircleAlpha, true, fpCircle
+         );
+      }
 
       if (shot < 0.0F) {
          ZoltraakRenderer.emitChargeConvergenceSpirals(
@@ -135,30 +170,8 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       }
 
       if (e.fired() && shot >= 0.0F) {
-         double head = Math.min(fpCircle.maxBeamReach(e.length()), shot * 24.0);
-         double tail = 0.0;
-         if (head > tail && energy > 0.0F) {
+         if (hasBeam) {
             Vec3 a = primaryCenter;
-            Vec3 b = a.add(dir.scale(head));
-            flush(buffers, ZoltraakRenderTypes.LIGHT);
-            double halfWidth = (first ? 1.05 : 1.45) * e.scale();
-            double startAdvance = fpCircle.reduceVisuals() ? Math.min(0.24, head * 0.35) : (first ? 0.50 : 0.06);
-            if (head > startAdvance + 0.05) {
-               VertexConsumer beam = buffers.getBuffer(ZoltraakRenderTypes.BLACK_BEAM);
-               beamQuad(
-                  beam,
-                  mat,
-                  a.add(dir.scale(startAdvance)),
-                  b.add(dir.scale(halfWidth * 0.2)),
-                  side.scale(halfWidth),
-                  t / 64.0F,
-                  energy,
-                  (float)Math.max(0.1, head - startAdvance),
-                  (float)halfWidth
-               );
-               flush(buffers, ZoltraakRenderTypes.BLACK_BEAM);
-            }
-            lines = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
 
             for (int k = 0; k < 9; k++) {
                double z = (shot * 7.0F + k * 6.37) % Math.max(1.0, head);
@@ -233,15 +246,15 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       tex(b, m, c.subtract(u).add(v), 0.0F, 0.0F, r, g, blue, a);
    }
 
-   private static void beamQuad(VertexConsumer b, Matrix4f m, Vec3 a, Vec3 c, Vec3 w, float age, float alpha, float length, float halfWidth) {
-      float extent = halfWidth / Math.max(length, 0.001F);
+   private static void beamQuad(VertexConsumer b, Matrix4f m, Vec3 a, Vec3 c, Vec3 w, float age, float alpha, float halfWidth) {
+      float actualLen = (float) Math.max(0.05, a.distanceTo(c));
       float ageNorm = Mth.clamp(age, 0.0F, 1.0F);
-      float spanNorm = Mth.clamp(length / 256.0F, 0.0F, 1.0F);
+      float spanNorm = Mth.clamp((float) Math.sqrt(actualLen / 256.0F) + (0.5F / 255.0F), 1.0F / 255.0F, 1.0F);
       float widthNorm = Mth.clamp(halfWidth / 16.0F, 0.0F, 1.0F);
-      tex(b, m, a.subtract(w), -extent, 0.0F, ageNorm, spanNorm, widthNorm, alpha);
-      tex(b, m, c.subtract(w), 1.0F + extent, 0.0F, ageNorm, spanNorm, widthNorm, alpha);
-      tex(b, m, c.add(w), 1.0F + extent, 1.0F, ageNorm, spanNorm, widthNorm, alpha);
-      tex(b, m, a.add(w), -extent, 1.0F, ageNorm, spanNorm, widthNorm, alpha);
+      tex(b, m, a.subtract(w), 0.0F, 0.0F, ageNorm, spanNorm, widthNorm, alpha);
+      tex(b, m, c.subtract(w), 1.0F, 0.0F, ageNorm, spanNorm, widthNorm, alpha);
+      tex(b, m, c.add(w), 1.0F, 1.0F, ageNorm, spanNorm, widthNorm, alpha);
+      tex(b, m, a.add(w), 0.0F, 1.0F, ageNorm, spanNorm, widthNorm, alpha);
    }
 
    private static void tex(VertexConsumer b, Matrix4f m, Vec3 p, float u, float v, float r, float g, float blue, float a) {

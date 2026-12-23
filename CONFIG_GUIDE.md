@@ -230,7 +230,7 @@ Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world aft
 | `homingStrength` | `0.34` | `0.0` – `1.0` | Steering turn rate toward locked targets (`0.0` = straight bolts, `1.0` = instant homing). |
 | `projectileSpeed` | `3.12` | `0.5` – `6.0` | Flight speed of barrage bolts in blocks per tick. |
 | `lifeTicks` | `60` | `20` – `200` | Maximum flight lifetime of each bolt in ticks (`60` ticks = 3.0s). |
-| `fireIntervalTicks` | `14` | `4` – `30` | Delay in ticks between barrage volleys (`14` ticks = 0.7s). |
+| `fireIntervalTicks` | `14` | `4` – `30` | Ticks per full 24-circle sequential rapid-fire sweep (`14` ticks = 0.7s; lower = faster firing). |
 | `damageScale` | `1.0` | `0.1` – `5.0` | Global damage multiplier for barrage bolts. |
 | `splashRadius` | `1.2` | `0.0` – `4.0` | Splash damage radius (in blocks) around bolt impact (`0.0` = direct hit only). |
 

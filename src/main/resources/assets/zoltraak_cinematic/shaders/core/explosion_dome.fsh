@@ -90,7 +90,9 @@ void main() {
     float fade = clamp(vColor.a, 0.0, 1.0);
 
     float elev = clamp(vUv.y, 0.0, 1.0);
-    float t = GameTime * 2.4 + progress * 2.8;
+    // GameTime wraps 0..1 per 24000 ticks (1200s); convert to bounded real seconds
+    float sec = mod(GameTime * 1200.0, 240.0);
+    float t = sec * 0.65 + progress * 2.8;
 
     float rawDot = dot(E, V);
     float frontOnly = smoothstep(-0.04, 0.12, rawDot);
@@ -103,8 +105,7 @@ void main() {
     float boilCell = worley3(L * 4.4 + warp * 1.05 + vec3(0.0, -t * 0.52, 0.0));
     float boilFine = worley3(L * 8.2 + warp * 0.65 + vec3(0.0, -t * 0.88, 0.0));
     float cellular = clamp(boilCell * 0.68 + boilFine * 0.32, 0.0, 1.0);
-    float bumpDx = dFdx(cellular);
-    float bumpDy = dFdy(cellular);
+    float ndotvAA = clamp(fwidth(ndotv), 0.002, 0.075);
 
     if (frontOnly < 0.02) discard;
 
@@ -122,9 +123,9 @@ void main() {
         if (haloLife < 0.005) discard;
 
         float outsideLimb = clamp(ndotv / 0.73, 0.0, 1.0);
-        float outsideGlow = pow(outsideLimb, 2.0) * smoothstep(0.0, 0.32, ndotv);
-        float insideAtten = 1.0 - smoothstep(0.72, 0.95, ndotv) * 0.76;
-        float baseGlow = ndotv < 0.73 ? outsideGlow : (0.94 * insideAtten);
+        float outsideGlow = (outsideLimb * outsideLimb) * smoothstep(0.0, 0.32, ndotv);
+        float insideAtten = 1.0 - smoothstep(0.73, 0.95, ndotv) * 0.76;
+        float baseGlow = outsideGlow * insideAtten;
         float glowStrength = baseGlow * rootMerge * (0.80 + 0.32 * cellular);
 
         vec3 crimsonOuter = vec3(1.06, 0.18, 0.02);
@@ -141,11 +142,15 @@ void main() {
 
     // 2. Fast Translucent Spherical Pressure Shockwave Dome (supersonic Mach wave shell)
     if (shellLayer > 0.35) {
-        float rimWave = exp(-pow((ndotv - 0.15) * 8.5, 2.0)) * 0.86;
-        float doubleRipple = exp(-pow((ndotv - 0.30) * 11.0, 2.0)) * 0.32;
-        float shellFill = pow(1.0 - ndotv, 2.8) * 0.30;
+        float rimWidth = max(0.118, ndotvAA * 1.85);
+        float rimDelta = (ndotv - 0.15) / rimWidth;
+        float rimWave = exp(-rimDelta * rimDelta) * 0.86;
+        float rippleDelta = (ndotv - 0.30) / max(0.091, ndotvAA * 1.45);
+        float doubleRipple = exp(-rippleDelta * rippleDelta) * 0.32;
+        float shellFill = pow(max(1.0 - ndotv, 1.0e-5), 2.8) * 0.30;
         float shockFade = 1.0 - smoothstep(0.30, 0.96, progress);
-        float alpha = clamp((rimWave + doubleRipple + shellFill) * shockFade * rootMerge * innerLimbFade * frontOnly * fade * 0.72 * ColorModulator.a, 0.0, 1.0);
+        float machShimmer = 0.90 + 0.16 * boilFine;
+        float alpha = clamp((rimWave + doubleRipple + shellFill) * machShimmer * shockFade * rootMerge * innerLimbFade * frontOnly * fade * 0.72 * ColorModulator.a, 0.0, 1.0);
         if (alpha < 0.004) discard;
         vec3 col = mix(vec3(1.06, 0.68, 0.26), vec3(1.34, 1.28, 1.14), clamp(rimWave, 0.0, 1.0));
         fragColor = vec4(col * ColorModulator.rgb, alpha);
@@ -153,16 +158,20 @@ void main() {
     }
 
     // 3. Boiling Cel-Shaded Cellular Fireball Core (no beachball vertical stripes!)
-    float fresnelRim = pow(1.0 - ndotv, 2.6);
+    float fresnelRim = pow(max(1.0 - ndotv, 1.0e-5), 2.6);
     float poleCap = smoothstep(0.70, 0.94, elev);
 
-    // Screen-space relief gradient on cellular heightfield for crisp anime top-lit shading
-    float animeLight = clamp(0.52 + L.y * 0.34 - (bumpDx + bumpDy) * 9.0, 0.0, 1.0);
+    // Distance- & camera-invariant world-space finite-difference relief along fixed top-lit sun direction
+    vec3 sunDir = normalize(vec3(0.35, 0.88, 0.32));
+    vec3 tanSun = sunDir - L * dot(sunDir, L);
+    float boilCellLit = worley3((L + tanSun * 0.045) * 4.4 + warp * 1.05 + vec3(0.0, -t * 0.52, 0.0));
+    float bumpRelief = clamp((boilCell - boilCellLit) * 2.4, -0.45, 0.45);
+    float animeLight = clamp(0.52 + dot(L, sunDir) * 0.34 + bumpRelief, 0.0, 1.0);
 
     // 4-tier anime cel-stepped plasma ramp: Crimson Rim -> Tangerine -> Lemon Gold -> Incandescent White-Hot
     float celBand1 = smoothstep(0.32, 0.44, cellular * 0.72 + animeLight * 0.38);
     float celBand2 = smoothstep(0.62, 0.74, cellular * 0.65 + animeLight * 0.35 + heatFlash * 0.42 + poleCap * 0.22);
-    float creviceHot = pow(clamp(1.0 - boilCell, 0.0, 1.0), 2.4) * (1.0 - smoothstep(0.28, 0.62, progress));
+    float creviceHot = pow(max(1.0 - boilCell, 1.0e-5), 2.4) * (1.0 - smoothstep(0.28, 0.62, progress));
 
     vec3 crimsonRim = vec3(1.06, 0.16, 0.02);
     vec3 tangerineOrange = vec3(1.08, 0.44, 0.03);
@@ -173,6 +182,10 @@ void main() {
     fireCol = mix(fireCol, lemonYellow, celBand2);
     fireCol = mix(fireCol, whiteHot, clamp(heatFlash * 0.78 + creviceHot * 0.52 + poleCap * 0.28 * (1.0 - progress), 0.0, 1.0));
     fireCol = mix(fireCol, crimsonRim, clamp(fresnelRim * 0.82, 0.0, 1.0));
+    // Subtle screen-space stabilized golden plasma rim sheen along the inner silhouette edge
+    float rimSheen = (1.0 - smoothstep(0.14, 0.36 + ndotvAA, ndotv)) * smoothstep(0.03, 0.15 + ndotvAA, ndotv)
+                   * (0.55 + 0.45 * cellular) * (1.0 - smoothstep(0.18, 0.50, progress));
+    fireCol += vec3(0.34, 0.20, 0.05) * rimSheen;
 
     // Blend bottom crater skirt softly toward deep crimson-amber warmth
     float craterSkirtMix = 1.0 - smoothstep(-0.04, 0.28, L.y + (nWobble - 0.5) * 0.12);

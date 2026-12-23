@@ -38,15 +38,12 @@ vec4 cubic(float x) {
 vec3 bicubicBloom(sampler2D tex, vec2 coord) {
     vec2 res = vec2(textureSize(tex, 0));
     vec2 invRes = 1.0 / max(res, vec2(1.0));
-    coord = clamp(coord, 0.001, 0.999) * res;
+    coord = clamp(coord, 0.001, 0.999) * res - 0.5;
 
     float fx = fract(coord.x);
     float fy = fract(coord.y);
     coord.x -= fx;
     coord.y -= fy;
-
-    fx -= 0.5;
-    fy -= 0.5;
 
     vec4 xcubic = cubic(fx);
     vec4 ycubic = cubic(fy);
@@ -98,14 +95,15 @@ vec3 computeWorldTerrainGlow(
     // Point-Light Lambert: directional cosine shading so surfaces facing away stay naturally shadowed
     float rawDot = dot(surfN, lightDir);
     float nDotL = max(rawDot, 0.0);
-    float lambert = pow(nDotL, 1.05) * 0.94 + 0.06 * smoothstep(-0.15, 0.25, rawDot);
+    float lambert = pow(max(nDotL, 1.0e-6), 1.05) * step(1.0e-6, nDotL) * 0.94 + 0.06 * smoothstep(-0.15, 0.25, rawDot);
 
     vec3 halfRaw = lightDir - rayDir;
     float halfLen = length(halfRaw);
     float spec = 0.0;
     if (halfLen > 1.0e-5) {
         vec3 halfVec = halfRaw / halfLen;
-        spec = pow(max(dot(surfN, halfVec), 0.0), 28.0) * nDotL * 0.28;
+        float nDotH = max(dot(surfN, halfVec), 0.0);
+        spec = pow(max(nDotH, 1.0e-6), 28.0) * step(1.0e-6, nDotH) * nDotL * 0.28;
     }
 
     float eqAlign = 1.0 - abs(dot(lightDir, axis));
@@ -122,7 +120,8 @@ vec3 computeWorldTerrainGlow(
         float blastRange = 1.0 - smoothstep(85.0, 125.0, dist);
         float waveWorldR = max((0.42 + 12.2 * sedov) * uScale, rg * 1.0);
         float ringWidth = mix(2.2, 6.8, sedov);
-        float waveRing = exp(-pow((dist - waveWorldR) / max(ringWidth, 1.0), 2.0)) * blastRange;
+        float waveDiff = (dist - waveWorldR) / max(ringWidth, 1.0);
+        float waveRing = exp(-(waveDiff * waveDiff)) * blastRange;
         float shockDecay = 1.0 - smoothstep(0.36, 0.80, blastProg);
         vec3 shockTint = mix(vec3(1.42, 1.16, 0.80), vec3(1.28, 0.54, 0.22), smoothstep(0.10, 0.68, blastProg));
         tint = mix(tint, shockTint, clamp(waveRing * 0.85 + 0.35, 0.0, 1.0));
@@ -139,12 +138,12 @@ vec3 applySoftTerrainLight(vec3 baseSrgb, vec3 glow) {
     if (dot(glow, glow) <= 1.0e-7) {
         return baseSrgb;
     }
-    vec3 baseLin = pow(max(baseSrgb, vec3(0.0)), vec3(2.2));
+    vec3 baseLin = pow(max(baseSrgb, vec3(1.0e-6)), vec3(2.2)) * step(vec3(1.0e-6), baseSrgb);
     vec3 litAlbedo = baseLin * (vec3(1.0) + glow * 1.85) + glow * (0.045 + 0.12 * baseLin);
     vec3 delta = max(litAlbedo - baseLin, vec3(0.0));
     vec3 compressedDelta = delta / (vec3(1.0) + delta * 0.85);
     vec3 outLin = baseLin + compressedDelta * (vec3(1.0) - baseLin * 0.38);
-    return clamp(pow(max(outLin, vec3(0.0)), vec3(1.0 / 2.2)), vec3(0.0), vec3(1.0));
+    return clamp(pow(max(outLin, vec3(1.0e-6)), vec3(1.0 / 2.2)) * step(vec3(1.0e-6), outLin), vec3(0.0), vec3(1.0));
 }
 
 void main() {
@@ -176,20 +175,24 @@ void main() {
     float blastProg = isBlasting ? clamp((HoleState.y - 1.005) / 0.995, 0.0, 1.0) : 0.0;
     float crit = isBlasting ? 1.0 : clamp(HoleState.y, 0.0, 1.0);
     float sedov = isBlasting ? pow(max(blastProg, 1.0e-4), 0.54) : 0.0;
-    float timeSec = HoleState.z;
+    float vignetteCrit = clamp(HoleState.z, 0.0, 1.0);
     float swallowed = clamp(HoleState.w, 0.0, 10.0);
 
-    float sceneDistance = 1.0e9;
     float depth = texture(DepthSampler, vUv).r;
-    if (depth > 0.0001 && depth < SKY_DEPTH_THRESHOLD) {
-        vec4 sceneClip = vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    float sceneDistance = 1.0e9;
+    bool isActualSky = (depth >= SKY_DEPTH_THRESHOLD);
+    if (!isActualSky) {
+        vec4 sceneClip = vec4(vUv * 2.0 - 1.0, clamp(depth, 0.0, SKY_DEPTH_THRESHOLD) * 2.0 - 1.0, 1.0);
         vec4 sceneEye = InverseProjectionMat * sceneClip;
         if (abs(sceneEye.w) > 1.0e-6 && (sceneEye.z / sceneEye.w) < 0.0) {
             sceneDistance = length(sceneEye.xyz / sceneEye.w);
+            if (sceneDistance >= 350.0) {
+                isActualSky = true;
+            }
+        } else {
+            sceneDistance = 0.05;
         }
     }
-
-    bool isActualSky = (depth >= SKY_DEPTH_THRESHOLD) || (sceneDistance >= 350.0);
     float uScale = max(rg * 1.65, 0.05);
     float impactR = impact / uScale;
 
@@ -212,7 +215,12 @@ void main() {
     }
 
     float massScale = 1.0 + min(swallowed * 0.014, 0.22);
-    float baseScale = mix(0.35, 1.0, openFactor) * massScale;
+    bool isOpening = (!isBlasting && openFactor < 0.999);
+    float openGrowth = isBlasting ? openFactor : smoothstep(0.0, 0.88, openFactor);
+    float minScale = isBlasting ? 0.35 : 0.16;
+    float baseScale = mix(minScale, 1.0, openGrowth) * massScale;
+    float riftT = isOpening ? clamp(openFactor / 0.38, 0.0, 1.0) : 0.0;
+    float riftPinch = isOpening ? (sin(riftT * 3.14159265) * (1.0 - smoothstep(0.34, 0.52, openFactor))) : 0.0;
     float discScale = clamp(diskSizeCfg / 22.0, 0.45, 1.80) * baseScale;
     float horizonR = 0.48 * baseScale;
     float photonR = 0.72 * baseScale;
@@ -224,9 +232,9 @@ void main() {
     if (!isBlasting) {
         if (holeDistUnits > bloomBound && (along <= 0.0 || impactR >= bloomBound)) {
             vec3 outCol = (worldGlowFlag > 0.5) ? applySoftTerrainLight(rawScene, terrainGlow) : rawScene;
-            if (crit > 0.01) {
+            if (vignetteCrit > 0.01) {
                 float vigDist = smoothstep(0.45, 1.38, length(vUv * 2.0 - 1.0));
-                outCol *= (1.0 - 0.34 * crit * crit * vigDist);
+                outCol *= (1.0 - 0.34 * vignetteCrit * vignetteCrit * vigDist);
             }
             fragColor = vec4(outCol, 1.0);
             return;
@@ -235,9 +243,9 @@ void main() {
         bool foregroundOccluded = (!isActualSky && along > 0.0 && holeDistUnits > boundRadius && sceneDistance < (along - boundRadius * uScale));
         if (foregroundOccluded) {
             vec3 outCol = (worldGlowFlag > 0.5) ? applySoftTerrainLight(rawScene, terrainGlow) : rawScene;
-            if (crit > 0.01) {
+            if (vignetteCrit > 0.01) {
                 float vigDist = smoothstep(0.45, 1.38, length(vUv * 2.0 - 1.0));
-                outCol *= (1.0 - 0.34 * crit * crit * vigDist);
+                outCol *= (1.0 - 0.34 * vignetteCrit * vignetteCrit * vigDist);
             }
             fragColor = vec4(outCol, 1.0);
             return;
@@ -249,6 +257,10 @@ void main() {
             bool occludedInFront = (!isActualSky && along > 0.0 && sceneDistance < (along - blastCullBound * uScale));
             if (outOfBlast || occludedInFront) {
                 vec3 outCol = (worldGlowFlag > 0.5) ? applySoftTerrainLight(rawScene, terrainGlow) : rawScene;
+                if (vignetteCrit > 0.01) {
+                    float vigDist = smoothstep(0.45, 1.38, length(vUv * 2.0 - 1.0));
+                    outCol *= (1.0 - 0.34 * vignetteCrit * vignetteCrit * vigDist);
+                }
                 fragColor = vec4(outCol, 1.0);
                 return;
             }
@@ -261,7 +273,7 @@ void main() {
 
     // Analytic Schwarzschild gravitational lensing + Relativistic gravity-snap shockwave distortion
     float lensFrontFade = smoothstep(-0.25 * boundRadius, 0.35 * boundRadius, along / uScale);
-    float edgeFade = smoothstep(boundRadius * 0.96, boundRadius * 0.24, impactR) * lensFrontFade;
+    float edgeFade = (1.0 - smoothstep(boundRadius * 0.24, boundRadius * 0.96, impactR)) * lensFrontFade;
     float rSafe = max(impactR, photonR * 0.92);
     float gravWeight = isBlasting ? (1.0 - smoothstep(0.0, 0.14, blastProg)) * 1.45 : (1.0 + 0.55 * crit * crit);
     float bendAngle = (1.35 * horizonR / (rSafe * rSafe + 0.08)
@@ -288,6 +300,15 @@ void main() {
         float warpStrength = hitTerrainInVolume ? 0.014 : 0.026;
         vec2 lensOffset = (lensedD.xy - rayDir.xy) * lensScale * (warpStrength * openFactor * lensMult);
 
+        if (riftPinch > 0.001 && along > 0.0) {
+            // Act 1 Opening Rift Pinch: pull surrounding world/starlight radially inward into the tearing singularity
+            float riftR = mix(0.35, 2.1, riftT) * massScale;
+            float riftWidth = max(mix(0.45, 1.25, riftT) * massScale, 0.25);
+            float riftDelta = (impactR - riftR) / riftWidth;
+            float pinchPull = exp(-(riftDelta * riftDelta) * 1.35) * riftPinch * lensMult;
+            lensOffset += radialUnit.xy * lensScale * (pinchPull * 0.036);
+        }
+
         if (isBlasting && along > 0.0) {
             float waveWidth = mix(0.32, 1.65, sedov);
             float waveDelta = (impactR - shockR) / max(waveWidth, 0.16);
@@ -311,7 +332,8 @@ void main() {
         vec3 bg;
         bool hasLensWarp = dot(lensOffset, lensOffset) > 1.0e-12;
         bool useBlastDispersion = isBlasting && dot(lensOffset, lensOffset) > 1.0e-7;
-        if ((aberrationMode > 1.5 || useBlastDispersion) && hasLensWarp) {
+        bool useRiftDispersion = (riftPinch > 0.04) && dot(lensOffset, lensOffset) > 1.0e-7;
+        if ((aberrationMode > 1.5 || useBlastDispersion || useRiftDispersion) && hasLensWarp) {
             bg.r = texture(SceneSampler, clamp(vUv + lensOffset * 0.88, 0.001, 0.999)).r;
             bg.g = texture(SceneSampler, warpedUv).g;
             bg.b = texture(SceneSampler, clamp(vUv + lensOffset * 1.12, 0.001, 0.999)).b;
@@ -335,47 +357,76 @@ void main() {
     // Protect bare event horizon shadow interior while alive, then lift mask seamlessly at core annihilation
     float shadowMaskAlive = isBlasting ? (1.0 - smoothstep(0.0, 0.055, blastProg)) : 1.0;
     float hdrPeak = max(hdrColor.r, max(hdrColor.g, hdrColor.b));
-    float bareShadowMask = clamp(1.0 - transmittance, 0.0, 1.0) * smoothstep(0.06, 0.002, hdrPeak) * shadowMaskAlive;
+    float bareShadowMask = clamp(1.0 - transmittance, 0.0, 1.0) * (1.0 - smoothstep(0.002, 0.06, hdrPeak)) * shadowMaskAlive;
     float shadowRim = smoothstep(0.20 * baseScale, 0.92 * baseScale, impactR);
     bloom *= mix(1.0, shadowRim * shadowRim * 0.22, bareShadowMask);
 
+    // Screen-projected equatorial major axis perpendicular to spin axis (camera-azimuth invariant, zero normalize(0) risk)
+    vec2 eq2D = vec2(axis.y, -axis.x);
+    float eqLen = length(eq2D);
+    vec2 diskDir2D = vec2(1.0, 0.0);
+    if (eqLen > 1.0e-4) {
+        diskDir2D = eq2D / eqLen;
+    }
+
+    // Depth occlusion gate for analytic singularity-plane overlays (prevents flares/rift/glint burning through foreground walls)
+    bool singularityVisible = isActualSky || (sceneDistance >= (along - 0.25 * baseScale * uScale));
+
     // Optional anamorphic equatorial flare streak outside the shadow (intensifies cleanly during core collapse snap)
-    if (lensFlareFlag > 0.5 && along > 0.0) {
-        vec2 diskDir2D = normalize(vec2(dot(DiskU.xyz, vec3(1.0, 0.0, 0.0)), dot(DiskU.xyz, vec3(0.0, 1.0, 0.0))) + vec2(1.0e-5, 0.0));
+    if (lensFlareFlag > 0.5 && along > 0.0 && singularityVisible) {
         vec2 relVec = (impactVec.xy / max(uScale, 0.05));
         float alongDisk = abs(dot(relVec, diskDir2D));
         float perpDisk = abs(dot(relVec, vec2(-diskDir2D.y, diskDir2D.x)));
         float blastOuterBlend = isBlasting ? smoothstep(0.0, 0.04, blastProg) : 0.0;
         float outerOnly = mix(smoothstep(0.85 * baseScale, 1.35 * baseScale, impactR), 1.0, blastOuterBlend);
-        float flareScale = isBlasting
-                ? (1.65 * exp(-pow(blastProg / 0.14, 2.0)) * (1.0 - smoothstep(0.18, 0.45, blastProg)))
-                : (1.0 + 0.35 * crit);
+        float flareScale = 1.0 + 0.35 * crit;
+        if (isBlasting) {
+            float fProg = blastProg / 0.14;
+            flareScale = 1.65 * exp(-(fProg * fProg)) * (1.0 - smoothstep(0.18, 0.45, blastProg));
+        }
         float flareExtend = isBlasting ? max(discScale, shockR * 0.38) : discScale;
         float streakProfile = exp(-perpDisk * 6.5 / max(baseScale, 0.5)) * exp(-alongDisk * 0.55 / max(flareExtend, 0.5)) * outerOnly;
         bloom += vec3(1.25, 0.96, 0.68) * (streakProfile * 0.35 * flareScale * openFactor * diskBrightness * (1.0 + 0.35 * cinematicWeight));
+    }
+
+    // Act 1 Opening Spacetime Rift Pinch: pinpoint ignition slit & erupting Einstein ring before disk settles
+    if (riftPinch > 0.001 && along > 0.0 && singularityVisible) {
+        float riftRingR = mix(0.18, 1.55, pow(max(riftT, 1.0e-5), 0.72)) * massScale;
+        float riftRingW = max(mix(0.14, 0.38, riftT) * massScale, 0.08);
+        float riftRingDiff = (impactR - riftRingR) / riftRingW;
+        float riftRing = exp(-(riftRingDiff * riftRingDiff) * 2.2);
+        float pinpointSpan = max(mix(0.08, 0.55, riftT) * massScale * massScale, 0.05);
+        float pinpoint = exp(-(impactR * impactR) / pinpointSpan) * (1.0 - smoothstep(0.35, 0.85, riftT));
+        vec2 slitDir = diskDir2D;
+        vec2 rel2D = impactVec.xy / max(uScale, 0.05);
+        float slitAlong = abs(dot(rel2D, slitDir));
+        float slitPerp = abs(dot(rel2D, vec2(-slitDir.y, slitDir.x)));
+        float slitStreak = exp(-slitPerp * 11.0 / max(massScale, 0.5)) * exp(-slitAlong * 1.15 / max(mix(0.45, 2.2, riftT), 0.25));
+        vec3 riftTint = mix(vec3(0.80, 1.06, 1.65), vec3(1.55, 1.16, 0.72), smoothstep(0.18, 0.85, riftT));
+        bloom += riftTint * ((riftRing * 1.45 + pinpoint * 2.10 + slitStreak * 1.05) * riftPinch * max(diskBrightness, 0.35) * 3.10);
     }
 
     // Filmic tone mapping & warm channel color grading pipeline
     vec3 color = (hdrColor + bloom * 0.075) * 2.0;
 
     // Power-Reinhard (p = 1.5)
-    color = pow(max(color, vec3(0.0)), vec3(1.5));
+    color = pow(max(color, vec3(1.0e-6)), vec3(1.5)) * step(vec3(1.0e-6), color);
     color = color / (vec3(1.0) + color);
-    color = pow(max(color, vec3(0.0)), vec3(1.0 / 1.5));
+    color = pow(max(color, vec3(1.0e-6)), vec3(1.0 / 1.5)) * step(vec3(1.0e-6), color);
 
     // Hermite S-curve contrast
     color = mix(color, color * color * (3.0 - 2.0 * color), vec3(1.0));
 
     // Warm channel power grading (preserves fiery amber-orange outer dust & white-gold core without turning dim haze purple)
-    color = pow(max(color, vec3(0.0)), vec3(1.02, 1.12, 1.28));
+    color = pow(max(color, vec3(1.0e-6)), vec3(1.02, 1.12, 1.28)) * step(vec3(1.0e-6), color);
     vec3 preLift = saturateVec3(color * 1.02);
 
     // Smooth filmic gamma lift that keeps faint outer haze transparent against the Minecraft sky
     // without hard-clipping the 6-level bloom halo or slicing rays when camera is inside boundRadius.
     vec3 lifted = pow(max(preLift, vec3(1.0e-6)), vec3(0.55));
     float peakPre = max(preLift.r, max(preLift.g, preLift.b));
-    float boundaryFeather = smoothstep(boundRadius * 2.25, boundRadius * 0.95, impactR);
-    float insideVolumeLift = smoothstep(boundRadius * 1.15, boundRadius * 0.85, holeDistUnits);
+    float boundaryFeather = 1.0 - smoothstep(boundRadius * 0.95, boundRadius * 2.25, impactR);
+    float insideVolumeLift = 1.0 - smoothstep(boundRadius * 0.85, boundRadius * 1.15, holeDistUnits);
     boundaryFeather = max(boundaryFeather, insideVolumeLift);
     if (isBlasting) {
         boundaryFeather = mix(boundaryFeather, 1.0, smoothstep(0.0, 0.03, blastProg));
@@ -387,26 +438,37 @@ void main() {
     float holePresence = clamp(max(gradedHole.r, max(gradedHole.g, gradedHole.b)), 0.0, 1.0);
     vec3 composite = behindEffect * (1.0 - holePresence * 0.85) + gradedHole;
 
-    // Act 3 optical periphery compression (radial, never boxy GUI stripes)
-    if (!isBlasting && crit > 0.01) {
-        float vigDist = smoothstep(0.45, 1.38, length(vUv * 2.0 - 1.0));
-        composite *= (1.0 - 0.34 * crit * crit * vigDist);
-    }
-
     // Act 4 brief 4-frame Impact Frame snap (high-contrast optical glint at detonation core, fades before obscuring wave)
-    if (isBlasting && blastProg < 0.038) {
+    if (isBlasting && blastProg < 0.038 && singularityVisible) {
         float impT = clamp(blastProg / 0.038, 0.0, 1.0);
-        float impEnv = sin(impT * 3.14159265) * pow(1.0 - impT, 0.65);
-        float radialGlint = (along > 0.0) ? exp(-pow(impactR / 1.4, 2.0)) : 0.04;
+        float impEnv = sin(impT * 3.14159265) * pow(max(1.0 - impT, 1.0e-5), 0.65);
+        float impR = impactR / 1.4;
+        float radialGlint = 0.04;
+        if (along > 0.0) {
+            radialGlint = exp(-(impR * impR));
+        }
         composite = composite * (1.0 + impEnv * 0.22) + vec3(0.42, 0.46, 0.56) * (impEnv * radialGlint * 0.35);
     }
 
     composite = clamp(composite, vec3(0.0), vec3(1.0));
 
-    if (openFactor >= 0.9999) {
-        fragColor = vec4(composite, 1.0);
-    } else {
+    vec3 finalOut = composite;
+    if (openFactor < 0.9999) {
         vec3 finalScene = (worldGlowFlag > 0.5) ? applySoftTerrainLight(rawScene, terrainGlow) : rawScene;
-        fragColor = vec4(mix(finalScene, composite, openFactor), 1.0);
+        float revealWeight = openFactor;
+        if (!isBlasting) {
+            float coreEmergence = 1.0 - smoothstep(0.35 * massScale, boundRadius * 1.15, impactR);
+            float rapidReveal = smoothstep(0.0, 0.32, openFactor);
+            revealWeight = mix(smoothstep(0.0, 0.72, openFactor), rapidReveal, coreEmergence);
+        }
+        finalOut = mix(finalScene, composite, clamp(revealWeight, 0.0, 1.0));
     }
+
+    // Act 3 optical periphery compression (radial, applied once on final entity pass, never compounded)
+    if (vignetteCrit > 0.01) {
+        float vigDist = smoothstep(0.45, 1.38, length(vUv * 2.0 - 1.0));
+        finalOut *= (1.0 - 0.34 * vignetteCrit * vignetteCrit * vigDist);
+    }
+
+    fragColor = vec4(clamp(finalOut, vec3(0.0), vec3(1.0)), 1.0);
 }

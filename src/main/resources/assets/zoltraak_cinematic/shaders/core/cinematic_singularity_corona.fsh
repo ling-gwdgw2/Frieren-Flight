@@ -32,6 +32,7 @@ float noise2D(vec2 p) {
 void main() {
     vec2 p = uv * 2.0 - 1.0;
     float r = length(p);
+    float rAA = clamp(fwidth(r), 0.004, 0.032);
     if (r > 1.0) discard;
 
     float theta = 0.0;
@@ -39,24 +40,36 @@ void main() {
         theta = atan(p.y, p.x);
     }
 
-    // 1. Inward swirling spiral (driven by continuous GameTime and cyclic vertex age phase)
+    // 1. Inward swirling spiral (bounded real-time GameTime prevents long-uptime float precision drift)
     float agePhase = sin(age * 0.02463994) * 0.25;
-    float time = (GameTime > 0.00001) ? (GameTime * 1440.0 + agePhase) : (age * 0.06);
+    float sec = mod(GameTime * 1200.0, 240.0);
+    float time = age * 0.06;
+    if (GameTime > 0.00001) {
+        time = sec * 1.2 + agePhase;
+    }
     float spiral = theta * 6.0 + log(max(r, 0.001)) * 4.5 - time * 2.5;
     float vortexWave = sin(spiral) * 0.5 + 0.5;
 
     // 2. Dark inner center mask
-    float coreMask = smoothstep(0.18, 0.32, r);
+    float coreMask = smoothstep(0.18 - rAA * 0.5, 0.32 + rAA * 0.5, r);
 
-    // 3. Glowing inner ring
-    float ring = exp(-pow((r - 0.40) * 10.0, 2.0));
-    float innerRim = exp(-pow((r - 0.34) * 22.0, 2.0));
+    // 3. Glowing inner ring (explicit squaring avoids GLSL 1.50 signed-base pow UB + fwidth AA)
+    float ringW = max(0.10, rAA * 1.35);
+    float ringDelta = (r - 0.40) / ringW;
+    float ring = exp(-(ringDelta * ringDelta));
+    float rimW = max(1.0 / 22.0, rAA * 1.15);
+    float rimDelta = (r - 0.34) / rimW;
+    float innerRim = exp(-(rimDelta * rimDelta)) * clamp((1.0 / 22.0) / rimW, 0.35, 1.0);
 
-    // 4. Outward energy rays
-    float streamers = pow(abs(cos(theta * 7.0 - time * 0.8 + sin(r * 12.0) * 0.6)), 8.0) * exp(-r * 2.8);
+    // 4. Outward energy rays (explicit integer power avoids pow(0, y) UB)
+    float rayBase = abs(cos(theta * 7.0 - time * 0.8 + sin(r * 12.0) * 0.6));
+    float ray2 = rayBase * rayBase;
+    float ray4 = ray2 * ray2;
+    float streamers = (ray4 * ray4) * exp(-r * 2.8);
 
-    // 5. Fine ring flicker
-    float microArcs = noise2D(vec2(theta * 10.0, r * 16.0 - time * 3.0)) * ring;
+    // 5. Seamless periodic fine ring flicker (zero +-PI branch-cut seam)
+    vec2 unitDir = vec2(cos(theta), sin(theta));
+    float microArcs = noise2D(unitDir * 3.4 + vec2(r * 12.0 - time * 2.6, -time * 1.4)) * ring;
 
     // 6. Violet color palette (Color.r carries encoded age; preserve full red channel in tint)
     vec3 deepViolet  = vec3(0.55, 0.10, 0.95);

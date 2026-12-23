@@ -66,6 +66,7 @@ public final class GargantuaPostProcessor {
     private static final int[] mipHeights = new int[BLOOM_LEVELS];
 
     private static int configuredNoiseTexId = -1;
+    private static boolean bloomUp0Cleared = false;
     private static boolean hasPendingIrisPostPass = false;
     private static boolean hasCapturedIrisProjection = false;
     private static boolean irisRenderedThisFrame = false;
@@ -252,6 +253,7 @@ public final class GargantuaPostProcessor {
         int depthCompareSavedMode = GL14.GL_NONE;
 
         try {
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             ensureTargets(main.width, main.height);
 
             if (prevScissor) {
@@ -274,18 +276,18 @@ public final class GargantuaPostProcessor {
                 GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, oldFbo);
             }
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            int noiseId = getNoiseTextureId(mc);
             int savedTex0Binding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             if (depthSamplerId > 0 && GL11.glIsTexture(depthSamplerId)) {
-                GlStateManager._bindTexture(depthSamplerId);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthSamplerId);
                 int cmpMode = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE);
                 if (cmpMode != GL14.GL_NONE) {
                     depthCompareSavedTex = depthSamplerId;
                     depthCompareSavedMode = cmpMode;
                     GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL14.GL_NONE);
                 }
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, savedTex0Binding);
             }
-            int noiseId = getNoiseTextureId(mc);
-            GlStateManager._bindTexture(savedTex0Binding);
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
 
             SCRATCH_INV_PROJ.set(projection).invert();
@@ -297,20 +299,72 @@ public final class GargantuaPostProcessor {
             float discScaleUnit = Math.max(0.45f, Math.min(1.80f, diskSizeCfg / 22.0f)) * 1.22f;
             float boundRadiusUnit = Math.max(7.5f, 6.2f * discScaleUnit + 1.5f);
 
+            // Filter active visible entities, sort back-to-front (descending distanceToSqr), and compute peak Act 3 vignette once
+            List<GargantuaEntity> renderList = new ArrayList<>(entities.size());
+            float maxActiveVignetteCrit = 0.0f;
+            for (int i = 0; i < entities.size(); i++) {
+                GargantuaEntity candidate = entities.get(i);
+                if (candidate == null || candidate.isRemoved()) continue;
+
+                float rg = candidate.gravitationalRadius(partialTicks);
+                float opened = candidate.opened(partialTicks);
+                float brightness = candidate.brightness(partialTicks);
+                if (rg < 0.01f || opened <= 0.0005f || brightness <= 0.0f) continue;
+
+                boolean isBlasting = candidate.isBlasting(partialTicks);
+                float blastProg = isBlasting ? candidate.blastProgress(partialTicks) : 0.0f;
+                float crit = candidate.criticality(partialTicks);
+
+                Vec3 center = candidate.centre(partialTicks);
+                SCRATCH_REL_POS.set(
+                        (float) (center.x - camPos.x),
+                        (float) (center.y - camPos.y),
+                        (float) (center.z - camPos.z)
+                );
+                SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_EYE_CENTER);
+
+                float uScale = Math.max(rg * 1.65f, 0.05f);
+                float sedov = isBlasting ? (float) Math.pow(Math.max(blastProg, 1.0e-4f), 0.54) : 0.0f;
+                float shockR = 0.42f + 12.2f * sedov;
+                float activeBoundUnit = isBlasting ? Math.max(boundRadiusUnit, shockR + 4.5f) : boundRadiusUnit;
+
+                boolean hasFullScreenEffect = worldGlowActive
+                        || (isBlasting ? (blastProg < 0.045f) : (crit > 0.01f));
+                float pass1VisualRadius = activeBoundUnit * uScale * 1.25f;
+                int pass1Status = computeProjectedBounds(
+                        SCRATCH_EYE_CENTER, pass1VisualRadius, projection, main.width, main.height, SCRATCH_BOUNDS
+                );
+                if (pass1Status < 0 && !hasFullScreenEffect) {
+                    float bloomVisualRadius = activeBoundUnit * uScale * 2.4f;
+                    if (computeProjectedBounds(SCRATCH_EYE_CENTER, bloomVisualRadius, projection, main.width, main.height, SCRATCH_BOUNDS) < 0) {
+                        continue;
+                    }
+                }
+
+                renderList.add(candidate);
+                if (!isBlasting && crit > maxActiveVignetteCrit) {
+                    maxActiveVignetteCrit = crit;
+                }
+            }
+
+            if (renderList.size() > 1) {
+                renderList.sort((a, b) -> Double.compare(
+                        b.centre(partialTicks).distanceToSqr(camPos),
+                        a.centre(partialTicks).distanceToSqr(camPos)
+                ));
+            }
+
             int renderedCount = 0;
             int blitX0 = 0;
             int blitY0 = 0;
             int blitX1 = main.width;
             int blitY1 = main.height;
 
-            for (int i = 0; i < entities.size(); i++) {
-                GargantuaEntity entity = entities.get(i);
-                if (entity == null || entity.isRemoved()) continue;
-
+            for (int i = 0; i < renderList.size(); i++) {
+                GargantuaEntity entity = renderList.get(i);
                 float rg = entity.gravitationalRadius(partialTicks);
                 float opened = entity.opened(partialTicks);
                 float brightness = entity.brightness(partialTicks);
-                if (rg < 0.01f || opened <= 0.0005f || brightness <= 0.0f) continue;
 
                 boolean isBlasting = entity.isBlasting(partialTicks);
                 float blastProg = isBlasting ? entity.blastProgress(partialTicks) : 0.0f;
@@ -324,7 +378,7 @@ public final class GargantuaPostProcessor {
                 );
                 SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_EYE_CENTER);
 
-                // Compute projected bounds for Pass 1 raymarching optimization and off-screen frustum culling.
+                // Compute projected bounds for Pass 1 raymarching optimization and off-screen bloom skip.
                 // Pass 4 composite & sceneCopy blit always run fullscreen so Act 3 vignette never pops in a box,
                 // gravitational lensing + CA never read stale/black sceneCopy edges, and 6-level bloom never clips.
                 float uScale = Math.max(rg * 1.65f, 0.05f);
@@ -332,8 +386,6 @@ public final class GargantuaPostProcessor {
                 float shockR = 0.42f + 12.2f * sedov;
                 float activeBoundUnit = isBlasting ? Math.max(boundRadiusUnit, shockR + 4.5f) : boundRadiusUnit;
 
-                boolean hasFullScreenEffect = worldGlowActive
-                        || (isBlasting ? (blastProg < 0.045f) : (crit > 0.01f));
                 boolean usePass1Scissor = false;
                 int px0 = 0;
                 int py0 = 0;
@@ -345,14 +397,7 @@ public final class GargantuaPostProcessor {
                         SCRATCH_EYE_CENTER, pass1VisualRadius, projection, main.width, main.height, SCRATCH_BOUNDS
                 );
                 if (pass1Status < 0) {
-                    if (!hasFullScreenEffect) {
-                        // Also check expanded bloom halo radius before skipping all passes
-                        float bloomVisualRadius = activeBoundUnit * uScale * 2.4f;
-                        if (computeProjectedBounds(SCRATCH_EYE_CENTER, bloomVisualRadius, projection, main.width, main.height, SCRATCH_BOUNDS) < 0) {
-                            continue;
-                        }
-                    }
-                    // Off-screen for Pass 1 raymarch, but fullscreen vignette/worldGlow/bloom still runs cleanly
+                    // Off-screen for Pass 1 raymarch, so skip Pass 1 + 11 bloom passes while fullscreen vignette/worldGlow still runs cleanly
                     usePass1Scissor = true;
                     px0 = 0;
                     py0 = 0;
@@ -452,7 +497,8 @@ public final class GargantuaPostProcessor {
                     GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
                 }
 
-                if (!usePass1Scissor || (px1 > px0 && py1 > py0)) {
+                boolean runPass1 = !usePass1Scissor || (px1 > px0 && py1 > py0);
+                if (runPass1) {
                     if (usePass1Scissor) {
                         GL11.glEnable(GL11.GL_SCISSOR_TEST);
                         GL11.glScissor(px0, py0, px1 - px0, py1 - py0);
@@ -469,42 +515,53 @@ public final class GargantuaPostProcessor {
 
                     RenderSystem.setShader(() -> rayShader);
                     drawScreenQuad(ndcX0, ndcY0, ndcX1, ndcY1, u0, v0, u1, v1);
-                }
 
-                // =========================================================================
-                // PASS 2: 6-Level HDR Bloom Mip Downsample & Gaussian Blur Pyramid
-                // =========================================================================
-                GL11.glDisable(GL11.GL_SCISSOR_TEST);
-                RenderSystem.setShader(() -> downShader);
-                for (int lvl = 0; lvl < BLOOM_LEVELS; lvl++) {
-                    int srcTex = (lvl == 0) ? hdrTex : downTexs[lvl - 1];
-                    int srcW = (lvl == 0) ? main.width : mipWidths[lvl - 1];
-                    int srcH = (lvl == 0) ? main.height : mipHeights[lvl - 1];
+                    // =========================================================================
+                    // PASS 2: 6-Level HDR Bloom Mip Downsample & Gaussian Blur Pyramid
+                    // =========================================================================
+                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                    RenderSystem.setShader(() -> downShader);
+                    for (int lvl = 0; lvl < BLOOM_LEVELS; lvl++) {
+                        int srcTex = (lvl == 0) ? hdrTex : downTexs[lvl - 1];
+                        int srcW = (lvl == 0) ? main.width : mipWidths[lvl - 1];
+                        int srcH = (lvl == 0) ? main.height : mipHeights[lvl - 1];
 
-                    GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, downFbos[lvl]);
-                    GlStateManager._viewport(0, 0, mipWidths[lvl], mipHeights[lvl]);
-                    downShader.setSampler("SourceSampler", srcTex);
-                    downShader.safeGetUniform("BloomTexel").set(1.0f / srcW, 1.0f / srcH, (float) lvl, 1.0f + lvl * 0.15f);
-                    drawScreenQuad(-1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f);
-                }
+                        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, downFbos[lvl]);
+                        GlStateManager._viewport(0, 0, mipWidths[lvl], mipHeights[lvl]);
+                        downShader.setSampler("SourceSampler", srcTex);
+                        downShader.safeGetUniform("BloomTexel").set(1.0f / srcW, 1.0f / srcH, (float) lvl, 1.0f + lvl * 0.15f);
+                        drawScreenQuad(-1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f);
+                    }
 
-                // =========================================================================
-                // PASS 3: 5-Level Bicubic B-Spline + Tent Filter Bloom Upsample Pyramid
-                // =========================================================================
-                RenderSystem.setShader(() -> upShader);
-                for (int lvl = BLOOM_LEVELS - 2; lvl >= 0; lvl--) {
-                    int lowTex = (lvl == BLOOM_LEVELS - 2) ? downTexs[lvl + 1] : upTexs[lvl + 1];
-                    float highW = BLOOM_OCTAVE_WEIGHTS[lvl];
-                    float lowW = (lvl == BLOOM_LEVELS - 2) ? BLOOM_OCTAVE_WEIGHTS[lvl + 1] : 1.0f;
-                    int lowWRes = mipWidths[lvl + 1];
-                    int lowHRes = mipHeights[lvl + 1];
+                    // =========================================================================
+                    // PASS 3: 5-Level Bicubic B-Spline + Tent Filter Bloom Upsample Pyramid
+                    // =========================================================================
+                    RenderSystem.setShader(() -> upShader);
+                    for (int lvl = BLOOM_LEVELS - 2; lvl >= 0; lvl--) {
+                        int lowTex = (lvl == BLOOM_LEVELS - 2) ? downTexs[lvl + 1] : upTexs[lvl + 1];
+                        float highW = BLOOM_OCTAVE_WEIGHTS[lvl];
+                        float lowW = (lvl == BLOOM_LEVELS - 2) ? BLOOM_OCTAVE_WEIGHTS[lvl + 1] : 1.0f;
+                        int lowWRes = mipWidths[lvl + 1];
+                        int lowHRes = mipHeights[lvl + 1];
 
-                    GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, upFbos[lvl]);
-                    GlStateManager._viewport(0, 0, mipWidths[lvl], mipHeights[lvl]);
-                    upShader.setSampler("HighMipSampler", downTexs[lvl]);
-                    upShader.setSampler("LowMipSampler", lowTex);
-                    upShader.safeGetUniform("UpsampleParams").set(1.0f / lowWRes, 1.0f / lowHRes, highW, lowW);
-                    drawScreenQuad(-1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f);
+                        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, upFbos[lvl]);
+                        GlStateManager._viewport(0, 0, mipWidths[lvl], mipHeights[lvl]);
+                        upShader.setSampler("HighMipSampler", downTexs[lvl]);
+                        upShader.setSampler("LowMipSampler", lowTex);
+                        upShader.safeGetUniform("UpsampleParams").set(1.0f / lowWRes, 1.0f / lowHRes, highW, lowW);
+                        drawScreenQuad(-1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f);
+                    }
+                    bloomUp0Cleared = false;
+                } else {
+                    // Pass 1 quad skipped (off-screen): skip all 11 bloom passes and ensure upTexs[0] is black once
+                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                    if (!bloomUp0Cleared) {
+                        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, upFbos[0]);
+                        GlStateManager._viewport(0, 0, mipWidths[0], mipHeights[0]);
+                        GL11.glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+                        bloomUp0Cleared = true;
+                    }
                 }
 
                 // =========================================================================
@@ -512,6 +569,8 @@ public final class GargantuaPostProcessor {
                 // =========================================================================
                 postTarget.bindWrite(true);
                 GL11.glDisable(GL11.GL_SCISSOR_TEST);
+
+                float vignetteCrit = (i == renderList.size() - 1) ? maxActiveVignetteCrit : 0.0f;
 
                 compShader.setSampler("SceneSampler", sceneCopy.getColorTextureId());
                 compShader.setSampler("DepthSampler", depthSamplerId);
@@ -521,7 +580,7 @@ public final class GargantuaPostProcessor {
                 compShader.safeGetUniform("HoleCentre").set(SCRATCH_EYE_CENTER.x, SCRATCH_EYE_CENTER.y, SCRATCH_EYE_CENTER.z, rg);
                 compShader.safeGetUniform("SpinAxis").set(SCRATCH_EYE_AXIS.x, SCRATCH_EYE_AXIS.y, SCRATCH_EYE_AXIS.z, lensMult);
                 compShader.safeGetUniform("DiskU").set(SCRATCH_EYE_DISK_U.x, SCRATCH_EYE_DISK_U.y, SCRATCH_EYE_DISK_U.z, cinematicWeight);
-                compShader.safeGetUniform("HoleState").set(opened, critAndBlast, timeSec, swallowed);
+                compShader.safeGetUniform("HoleState").set(opened, critAndBlast, vignetteCrit, swallowed);
                 compShader.safeGetUniform("DiskShape").set(worldGlowFlag, diskSizeCfg, lensFlareFlag, effectiveBrightness);
                 compShader.safeGetUniform("InverseProjectionMat").set(SCRATCH_INV_PROJ);
 
@@ -552,9 +611,9 @@ public final class GargantuaPostProcessor {
             if (depthCompareSavedTex > 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE0);
                 int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-                GlStateManager._bindTexture(depthCompareSavedTex);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthCompareSavedTex);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, depthCompareSavedMode);
-                GlStateManager._bindTexture(prevTex0);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
             }
             GL11.glClearColor(SCRATCH_CLEAR_COLOR[0], SCRATCH_CLEAR_COLOR[1], SCRATCH_CLEAR_COLOR[2], SCRATCH_CLEAR_COLOR[3]);
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
@@ -621,13 +680,13 @@ public final class GargantuaPostProcessor {
                 }
             }
 
-            GlStateManager._bindTexture(prevTex);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
         }
     }
 
     private static void initRgba16fTarget(int fbo, int tex, int w, int h) {
-        GlStateManager._bindTexture(tex);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA16F, w, h, 0, GL11.GL_RGBA, GL11.GL_FLOAT, (ByteBuffer) null);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
@@ -639,6 +698,7 @@ public final class GargantuaPostProcessor {
     }
 
     private static void destroyHdrBuffers() {
+        bloomUp0Cleared = false;
         if (hdrFbo > 0) {
             GL30.glDeleteFramebuffers(hdrFbo);
             hdrFbo = 0;

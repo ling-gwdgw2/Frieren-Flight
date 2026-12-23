@@ -11,11 +11,7 @@
     "UV0",
     "Color"
   ],
-  "samplers": [
-    {
-      "name": "Sampler0"
-    }
-  ],
+  "samplers": [],
   "uniforms": [
     {
       "name": "ModelViewMat",

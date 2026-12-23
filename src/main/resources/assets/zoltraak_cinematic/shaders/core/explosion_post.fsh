@@ -21,6 +21,11 @@ uniform vec4 BlastFlags;   // x = worldGlow (0/1), y = chromaticAberration (0/1)
 
 const float SKY_DEPTH_THRESHOLD = 0.9999;
 
+float ign(vec2 fragCoord, float frameShift) {
+    vec2 p = fragCoord + vec2(frameShift * 5.588238);
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
 vec3 applySoftTerrainLight(vec3 baseSrgb, vec3 glow) {
     if (dot(glow, glow) <= 1.0e-7) {
         return baseSrgb;
@@ -30,12 +35,29 @@ vec3 applySoftTerrainLight(vec3 baseSrgb, vec3 glow) {
     float emissiveProtect = 1.0 - smoothstep(0.72, 1.12, peakCh);
     vec3 safeGlow = glow * (0.22 + 0.78 * emissiveProtect);
 
-    vec3 baseLin = pow(max(baseSrgb, vec3(0.0)), vec3(2.2));
+    vec3 baseLin = pow(max(baseSrgb, vec3(1.0e-5)), vec3(2.2));
     vec3 litAlbedo = baseLin * (vec3(1.0) + safeGlow * 2.15) + safeGlow * (0.045 + 0.14 * baseLin);
     vec3 delta = max(litAlbedo - baseLin, vec3(0.0));
     vec3 compressedDelta = delta / (vec3(1.0) + delta * 0.82);
     vec3 outLin = baseLin + compressedDelta * (vec3(1.0) - baseLin * 0.35);
-    return clamp(pow(max(outLin, vec3(0.0)), vec3(1.0 / 2.2)), vec3(0.0), vec3(1.0));
+    return clamp(pow(max(outLin, vec3(1.0e-8)), vec3(1.0 / 2.2)), vec3(0.0), vec3(1.0));
+}
+
+// Reconstructs eye-space distance from DepthSampler; treats invalid/NaN/near-plane depth as foreground (never sky)
+float sampleSceneDist(vec2 sampleUv) {
+    float d = texture(DepthSampler, sampleUv).r;
+    if (isnan(d) || isinf(d) || d <= 0.0001) {
+        return 0.05;
+    }
+    if (d >= SKY_DEPTH_THRESHOLD) {
+        return 1.0e9;
+    }
+    vec4 sClip = vec4(sampleUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    vec4 sEye = InverseProjectionMat * sClip;
+    if (abs(sEye.w) > 1.0e-6 && (sEye.z / sEye.w) < 0.0) {
+        return length(sEye.xyz / sEye.w);
+    }
+    return 0.05;
 }
 
 vec3 computeExplosionTerrainGlow(
@@ -88,13 +110,17 @@ vec3 computeExplosionTerrainGlow(
             vec3 lDir = toFire / max(distFire, 0.01);
             float rawDot = dot(surfN, lDir);
             float nDotL = max(rawDot, 0.0);
-            float lambert = pow(nDotL, 1.05) * 0.92 + 0.08 * smoothstep(-0.18, 0.25, rawDot);
+            float lambert = pow(max(nDotL, 1.0e-5), 1.05) * 0.92 + 0.08 * smoothstep(-0.18, 0.25, rawDot);
             vec3 halfRaw = lDir - rayDir;
             float halfLen = length(halfRaw);
             float spec = 0.0;
             if (halfLen > 1.0e-5) {
                 vec3 halfVec = halfRaw / halfLen;
-                spec = pow(max(dot(surfN, halfVec), 0.0), 24.0) * nDotL * 0.30;
+                float sp1 = max(dot(surfN, halfVec), 0.0);
+                float sp2 = sp1 * sp1;
+                float sp4 = sp2 * sp2;
+                float sp8 = sp4 * sp4;
+                spec = (sp8 * sp8 * sp8) * nDotL * 0.30;
             }
 
             float rNorm = distFire / max(visualR * 1.35, 6.0);
@@ -109,10 +135,12 @@ vec3 computeExplosionTerrainGlow(
                 // Cataclysmic detonation firelight + sweeping terrain shockwave ring
                 float fireDecay = (1.0 - smoothstep(0.18, 0.88, blastProg));
                 float flashBoost = exp(-dt * 0.12) * 0.95;
-                float sedov = pow(clamp(dt / 36.0, 0.0, 1.0), 0.54);
+                float dtNorm = clamp(dt / 36.0, 0.0, 1.0);
+                float sedov = dtNorm > 1.0e-6 ? pow(dtNorm, 0.54) : 0.0;
                 float waveWorldR = visualR * (0.45 + 3.25 * sedov);
                 float ringWidth = max(2.6, visualR * mix(0.14, 0.36, sedov));
-                float waveRing = exp(-pow((distFire - waveWorldR) / ringWidth, 2.0)) * (1.0 - smoothstep(18.0, 44.0, dt)) * rangeMask;
+                float waveDiff = (distFire - waveWorldR) / ringWidth;
+                float waveRing = exp(-waveDiff * waveDiff) * (1.0 - smoothstep(18.0, 44.0, dt)) * rangeMask;
 
                 vec3 fireTint = mix(vec3(1.32, 0.96, 0.42), vec3(1.18, 0.38, 0.08), smoothstep(0.06, 0.56, blastProg));
                 vec3 waveTint = vec3(1.42, 1.18, 0.72);
@@ -149,18 +177,12 @@ void main() {
     vec4 clip = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     vec4 eye = InverseProjectionMat * clip;
     float safeEyeW = abs(eye.w) > 1.0e-6 ? eye.w : 1.0;
-    vec3 rayDir = normalize(eye.xyz / safeEyeW);
+    vec3 eyeDiv = eye.xyz / safeEyeW;
+    float eyeDivLen = length(eyeDiv);
+    vec3 rayDir = eyeDivLen > 1.0e-6 ? (eyeDiv / eyeDivLen) : vec3(0.0, 0.0, -1.0);
 
-    float depth = texture(DepthSampler, vUv).r;
-    float sceneDist = 1.0e9;
-    if (depth > 0.0001 && depth < SKY_DEPTH_THRESHOLD) {
-        vec4 sClip = vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-        vec4 sEye = InverseProjectionMat * sClip;
-        if (abs(sEye.w) > 1.0e-6 && (sEye.z / sEye.w) < 0.0) {
-            sceneDist = length(sEye.xyz / sEye.w);
-        }
-    }
-    bool isActualSky = (depth >= SKY_DEPTH_THRESHOLD) || (sceneDist >= 360.0);
+    float sceneDist = sampleSceneDist(vUv);
+    bool isActualSky = (sceneDist >= 360.0);
 
     // Evaluate screen-space surface derivatives in uniform control flow before any per-pixel branches
     vec3 scenePos = rayDir * min(sceneDist, 260.0);
@@ -186,17 +208,27 @@ void main() {
     // 1. Radial Air-Compression Shockwave Screen Refraction + Prismatic Chromatic Aberration
     vec2 uvOffset = vec2(0.0);
     float shockCaWeight = 0.0;
+    float shockGuardWeight = 0.0;
+    float shockDepthMin = max(along - visualR * 1.05, 1.8);
+    float refrGuardDepth = max(along - visualR * 1.05, 1.5);
 
     if (dt >= 0.0 && dt < 36.0 && along > 0.0) {
         float sp = clamp(dt / 36.0, 0.0, 1.0);
-        float sedov = pow(sp, 0.56);
+        float sedov = sp > 1.0e-6 ? pow(sp, 0.56) : 0.0;
         float shockWorldR = visualR * (0.48 + 2.85 * sedov);
         float waveWidth = max(1.8, visualR * mix(0.14, 0.34, sedov));
         float waveDelta = (impactDist - shockWorldR) / waveWidth;
         float waveEnv = smoothstep(0.0, 0.06, sp) * (1.0 - smoothstep(0.26, 0.96, sp)) * distFactor;
-        float waveForce = -waveDelta * exp(-waveDelta * waveDelta * 1.45) * waveEnv;
+        float waveBell = exp(-waveDelta * waveDelta * 1.45) * waveEnv;
+        float waveForce = -waveDelta * waveBell;
 
-        bool behindShock = isActualSky || (sceneDist > max(along - shockWorldR * 1.05, 1.8));
+        float shockOuterR = shockWorldR + waveWidth;
+        float shockFrontHalf = sqrt(max(0.0, shockOuterR * shockOuterR - impactDist * impactDist));
+        shockDepthMin = max(along - min(shockFrontHalf, shockWorldR * 1.05), 1.8);
+        shockGuardWeight = smoothstep(0.0, 0.08, waveBell);
+        refrGuardDepth = mix(refrGuardDepth, shockDepthMin, shockGuardWeight);
+
+        bool behindShock = isActualSky || (sceneDist > shockDepthMin);
         if (behindShock && abs(waveForce) > 1.0e-4) {
             vec3 radUnit = impactDist > 1.0e-4 ? (impactVec / impactDist) : vec3(1.0, 0.0, 0.0);
             uvOffset = radUnit.xy * aspectScale * (waveForce * 0.036);
@@ -204,30 +236,73 @@ void main() {
         }
     }
 
+    // Subtle depth-guarded vertical heat-shimmer rising above the blast crater during aftermath (dt = 8..95)
+    // Decoupled from caFlag so disabling RGB chromatic aberration preserves crater heat haze
+    if (dt >= 8.0 && dt < 95.0 && along > 0.0 && distFactor > 0.01) {
+        float heatTimeEnv = smoothstep(8.0, 20.0, dt) * (1.0 - smoothstep(48.0, 95.0, dt));
+        float plumeH = dot(impactVec, upAxis);
+        vec3 horizVec = impactVec - upAxis * plumeH;
+        float plumeRad = length(horizVec);
+        float hMin = -visualR * 0.25;
+        float hMax = visualR * 2.35;
+        float hMask = smoothstep(hMin, visualR * 0.15, plumeH) * (1.0 - smoothstep(visualR * 1.15, hMax, plumeH));
+        float hNorm = clamp((plumeH - hMin) / max(hMax - hMin, 1.0), 0.0, 1.0);
+        float plumeMaxR = visualR * mix(1.45, 1.05, hNorm);
+        float rMask = 1.0 - smoothstep(plumeMaxR * 0.35, plumeMaxR, plumeRad);
+        float plumeFrontHalf = sqrt(max(0.0, plumeMaxR * plumeMaxR - plumeRad * plumeRad));
+        float fgMargin = max(along - min(plumeFrontHalf, visualR * 1.05), 1.5);
+        float fgDepthFade = isActualSky ? 1.0 : smoothstep(fgMargin, fgMargin + max(visualR * 0.40, 3.0), sceneDist);
+        float heatMask = heatTimeEnv * hMask * rMask * fgDepthFade * distFactor;
+        if (heatMask > 0.004) {
+            float combinedGuard = mix(fgMargin, min(fgMargin, shockDepthMin), shockGuardWeight);
+            refrGuardDepth = mix(refrGuardDepth, combinedGuard, smoothstep(0.004, 0.08, heatMask));
+            float invVisR = 1.0 / max(visualR, 4.0);
+            float px = horizVec.x * invVisR;
+            float py = plumeH * invVisR;
+            float pz = horizVec.z * invVisR;
+            float riseT = dt * 0.34;
+            float wave1 = sin(py * 14.0 - riseT * 2.1 + sin(px * 7.5 + pz * 5.2 + riseT * 0.7) * 1.6);
+            float wave2 = sin(py * 25.0 - riseT * 3.4 - px * 11.0 + cos(pz * 9.0 - riseT * 1.1) * 1.3);
+            float shimmerX = wave1 * 0.62 + wave2 * 0.38;
+            float shimmerY = cos(py * 18.0 - riseT * 2.6 + px * 8.5) * 0.35;
+            uvOffset += vec2(shimmerX, shimmerY) * aspectScale * (heatMask * 0.0032);
+        }
+    }
+
     // Subtle screen-edge radial CA punch right on detonation
     vec2 centeredScreen = vUv - 0.5;
     float detBurstCa = (dt >= 0.0 && dt < 14.0) ? exp(-dt * 0.24) * distFactor * 0.0085 : 0.0;
 
+    // Continuous foreground rejection threshold (prevents warping/CA from bleeding foreground objects onto background/sky)
+    float minSampleDist = max(0.0, sceneDist - 1.5);
+    if (isActualSky) {
+        minSampleDist = refrGuardDepth;
+    } else if (sceneDist >= refrGuardDepth) {
+        minSampleDist = max(refrGuardDepth, sceneDist - 1.5);
+    }
+
     vec2 warpedUv = clamp(vUv + uvOffset, 0.001, 0.999);
-    // Depth-guard prevents refracting foreground blocks in front of the blast
     if (dot(uvOffset, uvOffset) > 1.0e-9) {
-        float wDepth = texture(DepthSampler, warpedUv).r;
-        if (wDepth < SKY_DEPTH_THRESHOLD) {
-            vec4 wClip = vec4(warpedUv * 2.0 - 1.0, wDepth * 2.0 - 1.0, 1.0);
-            vec4 wEye = InverseProjectionMat * wClip;
-            if (abs(wEye.w) > 1.0e-6 && length(wEye.xyz / wEye.w) < max(along - visualR * 2.2, 2.0)) {
-                warpedUv = vUv;
-                uvOffset = vec2(0.0);
-            }
+        if (sampleSceneDist(warpedUv) < minSampleDist) {
+            warpedUv = vUv;
+            uvOffset = vec2(0.0);
         }
     }
 
     vec3 color;
     if (caFlag > 0.5 && (shockCaWeight > 0.015 || detBurstCa > 0.0005)) {
         vec2 caVec = uvOffset * 0.32 + centeredScreen * detBurstCa;
-        color.r = texture(SceneSampler, clamp(warpedUv - caVec, 0.001, 0.999)).r;
+        vec2 uvR = clamp(warpedUv - caVec, 0.001, 0.999);
+        vec2 uvB = clamp(warpedUv + caVec, 0.001, 0.999);
+        if (sampleSceneDist(uvR) < minSampleDist) {
+            uvR = warpedUv;
+        }
+        if (sampleSceneDist(uvB) < minSampleDist) {
+            uvB = warpedUv;
+        }
+        color.r = texture(SceneSampler, uvR).r;
         color.g = texture(SceneSampler, warpedUv).g;
-        color.b = texture(SceneSampler, clamp(warpedUv + caVec, 0.001, 0.999)).b;
+        color.b = texture(SceneSampler, uvB).b;
     } else if (dot(uvOffset, uvOffset) > 1.0e-9) {
         color = texture(SceneSampler, warpedUv).rgb;
     } else {
@@ -261,15 +336,21 @@ void main() {
         // Warm Mie forward-scattering golden-crimson horizon glow after detonation
         if (dt >= 0.0 && blastProg < 0.88) {
             vec3 scatterTarget = blastCenter + upAxis * (visualR * 0.72);
-            float cosPhi = clamp(dot(rayDir, normalize(scatterTarget)), 0.0, 1.0);
-            float mie = pow(cosPhi, 5.0) * 0.58 + pow(cosPhi, 18.0) * 0.42;
+            float scatterLen = length(scatterTarget);
+            vec3 scatterDir = scatterLen > 1.0e-4 ? (scatterTarget / scatterLen) : vec3(0.0, 1.0, 0.0);
+            float cosPhi = clamp(dot(rayDir, scatterDir), 0.0, 1.0);
+            float c2 = cosPhi * cosPhi;
+            float c4 = c2 * c2;
+            float c5 = c4 * cosPhi;
+            float c9 = c5 * c4;
+            float mie = c5 * 0.58 + (c9 * c9) * 0.42;
             float mieLife = smoothstep(0.0, 6.0, dt) * (1.0 - smoothstep(0.28, 0.88, blastProg));
-            vec3 mieCol = mix(vec3(1.10, 0.44, 0.08), vec3(1.24, 0.86, 0.34), pow(cosPhi, 4.0));
+            vec3 mieCol = mix(vec3(1.10, 0.44, 0.08), vec3(1.24, 0.86, 0.34), c4);
             color += mieCol * (mie * mieLife * 0.34 * bloomScale * distFactor);
         }
     }
 
-    // 4. Screen-Space Radial God Rays (12 taps streaming outward from blast core, dt = 0..22)
+    // 4. Screen-Space Radial God Rays (12 IGN-dithered taps streaming outward from blast core, dt = 0..22)
     if (dt >= 0.0 && dt < 22.0 && inFront > 0.02 && bloomScale > 0.05) {
         float rayEnv = smoothstep(0.0, 1.5, dt) * (1.0 - smoothstep(4.5, 22.0, dt)) * inFront * distFactor;
         vec2 deltaRay = (blastUv - vUv);
@@ -277,16 +358,21 @@ void main() {
         float rayReach = clamp(1.0 - uvDist * 0.68, 0.0, 1.0);
         if (rayEnv * rayReach > 0.008) {
             vec2 stepUv = deltaRay * (0.28 / 12.0);
-            vec2 sampleUv = vUv;
+            float dither = ign(gl_FragCoord.xy, fract(dt * 0.85) * 64.0);
+            vec2 sampleUv = vUv + stepUv * dither;
             vec3 shaftAccum = vec3(0.0);
             float decay = 1.0;
             for (int i = 0; i < 12; i++) {
-                sampleUv += stepUv;
-                vec3 tap = texture(SceneSampler, clamp(sampleUv, 0.002, 0.998)).rgb;
-                float tapLuma = max(tap.r, max(tap.g, tap.b));
-                float brightPass = smoothstep(0.58, 1.0, tapLuma);
-                shaftAccum += tap * brightPass * decay;
+                float inBounds = smoothstep(0.0, 0.03, sampleUv.x) * (1.0 - smoothstep(0.97, 1.0, sampleUv.x))
+                               * smoothstep(0.0, 0.03, sampleUv.y) * (1.0 - smoothstep(0.97, 1.0, sampleUv.y));
+                if (inBounds > 0.001) {
+                    vec3 tap = texture(SceneSampler, clamp(sampleUv, 0.002, 0.998)).rgb;
+                    float tapLuma = max(tap.r, max(tap.g, tap.b));
+                    float brightPass = smoothstep(0.58, 1.0, tapLuma);
+                    shaftAccum += tap * brightPass * decay * inBounds;
+                }
                 decay *= 0.88;
+                sampleUv += stepUv;
             }
             shaftAccum /= 12.0;
             vec3 rayTint = mix(vec3(1.15, 0.56, 0.14), vec3(1.25, 1.10, 0.72), rayReach);
@@ -311,7 +397,9 @@ void main() {
             ang = atan(toCore.y, toCore.x);
         }
         // Crisp anime radial shock lines radiating from the detonation center
-        float rays = pow(0.5 + 0.5 * sin(ang * 26.0 + floor(dt * 2.0) * 1.9), 4.0) * smoothstep(0.10, 0.85, radCore);
+        float rayWave = max(0.0, 0.5 + 0.5 * sin(ang * 26.0 + floor(dt * 2.0) * 1.9));
+        float rayWave2 = rayWave * rayWave;
+        float rays = (rayWave2 * rayWave2) * smoothstep(0.10, 0.85, radCore);
 
         if (dt < 2.0) {
             // Beat 1 (0..2 ticks): High-contrast posterized crimson-black vs blinding white-gold snap

@@ -10,6 +10,7 @@ in vec4 Color;
 
 uniform mat4 ModelViewMat;
 uniform mat4 ProjMat;
+uniform vec4 PlumeParams;
 
 out vec2 uv;
 out float age;
@@ -21,7 +22,8 @@ void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
     gl_Position.z = min(gl_Position.z, gl_Position.w * 0.9995);
     uv = UV0;
-    age = Color.r * 255.0;
+    float offsetAge = Color.r * 255.0;
+    age = mix(offsetAge, PlumeParams.x + offsetAge, step(0.5, PlumeParams.y));
     dark = Color.g;
     luminous = Color.b;
     energy = Color.a;

@@ -33,6 +33,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
 
 public final class ZoltraakRenderPass {
@@ -120,7 +121,6 @@ public final class ZoltraakRenderPass {
       GargantuaPreviewRenderer.clearDeferred();
       DefenseBarrierRenderer.clearDeferred();
       QualBossRenderer.clearDeferred();
-      GargantuaRenderer.clearDeferredIris();
       ExplosionMagicRenderer.clearDeferred();
       ExplosionChargeRenderer.clearDeferred();
       GargantuaPostProcessor.clearDeferredIrisPass();
@@ -167,10 +167,9 @@ public final class ZoltraakRenderPass {
       boolean hasPreview = GargantuaPreviewRenderer.hasDeferredDraw();
       boolean hasBarrier = DefenseBarrierRenderer.hasDeferredDraw();
       boolean hasQual = QualBossRenderer.hasDeferredDraw();
-      boolean hasGargantua = GargantuaRenderer.hasDeferredIrisDraw();
       boolean hasExplosionCharge = ExplosionChargeRenderer.hasDeferredDraw();
       boolean hasExplosionMagic = ExplosionMagicRenderer.hasDeferredDraw();
-      if (DRAWS.isEmpty() && !hasBarrage && !hasSealing && !hasPreview && !hasBarrier && !hasQual && !hasGargantua && !hasExplosionCharge && !hasExplosionMagic) {
+      if (DRAWS.isEmpty() && !hasBarrage && !hasSealing && !hasPreview && !hasBarrier && !hasQual && !hasExplosionCharge && !hasExplosionMagic) {
          return;
       }
 
@@ -189,6 +188,12 @@ public final class ZoltraakRenderPass {
       int prevDrawFbo = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
       boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
       boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+      boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+      boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+      int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+      int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+      int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+      int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
 
       try {
          RenderSystem.enableDepthTest();
@@ -227,10 +232,6 @@ public final class ZoltraakRenderPass {
             QualBossRenderer.renderIrisPhase1(BUFFERS, modelView);
             BUFFERS.endBatch();
          }
-         if (hasGargantua) {
-            GargantuaRenderer.renderIrisPhase1(BUFFERS, modelView);
-            BUFFERS.endBatch();
-         }
          if (hasExplosionCharge) {
             ExplosionChargeRenderer.renderIrisPhase1(BUFFERS, modelView);
             BUFFERS.endBatch();
@@ -249,9 +250,9 @@ public final class ZoltraakRenderPass {
          RenderSystem.setShader(() -> previousShader);
          if (prevDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
          RenderSystem.depthMask(prevDepthMask);
-         RenderSystem.enableCull();
-         RenderSystem.disableBlend();
-         RenderSystem.defaultBlendFunc();
+         if (prevCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+         if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
+         RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
       }
    }
 
@@ -318,30 +319,32 @@ public final class ZoltraakRenderPass {
          && mc.options.getCameraType().isFirstPerson();
       FirstPersonCircleView fpCircle = FirstPersonCircleView.resolve(entity);
 
+      boolean black = entity.black();
       float circleAlpha = ease(t / 4.0F) * (1.0F - ease((shot - 8.0F) / 12.0F));
-      double radius = 1.65 * entity.scale() * (0.2 + 0.8 * ease(t / 11.0F));
+      double radius = (black ? 1.85 : 1.65) * entity.scale() * (0.2 + 0.8 * ease(t / 11.0F));
       if (first && entity.mode() == ZoltraakMode.SINGLE) {
          radius *= fpCircle.radiusScale();
       }
       Vec3 primaryCenter = dir.scale(first && entity.mode() == ZoltraakMode.SINGLE ? fpCircle.offsetForward() : 0.03);
 
-      boolean black = entity.black();
       float cr = black ? 0.78F : 0.54F;
       float cg = black ? 0.28F : 0.84F;
       float cb = 1.00F;
 
       if (circleAlpha > 0.015F) {
-         double rot = black ? -t * 0.045 : t * 0.045;
-         Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot))).scale(radius);
-         Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot))).scale(radius);
-         emitIrisMagicCircleWithAura(buffers, mat, primaryCenter, ru, rv, cr, cg, cb, circleAlpha, black, 2, false, fpCircle);
+         float stageT = ProceduralMagicCircleEmitter.singleStageT(t, shot);
+         ProceduralMagicCircleEmitter.emitIris3DProxy(
+            buffers, mat, primaryCenter, dir, u, v,
+            radius, t * 0.045, stageT, circleAlpha, black,
+            first && entity.mode() == ZoltraakMode.SINGLE, false, false, fpCircle
+         );
       }
 
       float charge = ease(t / 14.0F);
       float energy = entity.fired() && shot >= 0.0F ? (1.0F - ease((shot - 7.0F) / 11.0F)) : 0.0F;
       float muzzle = shot < 0.0F ? charge * 0.55F : Math.max((float) Math.exp(-Math.max(0.0F, shot) * 0.24), energy * 0.85F);
 
-      double head = (entity.fired() && shot >= 0.0F) ? Math.min(fpCircle.maxBeamReach(entity.length()), shot * 24.0) : 0.0;
+      double head = (entity.fired() && shot >= 0.0F) ? Math.min(fpCircle.maxBeamReach(entity.length()), entity.beamFront(partial)) : 0.0;
       double beamStartOffset = fpCircle.reduceVisuals()
          ? (black ? Math.min(0.24, head * 0.35) : 0.0)
          : ((black && first) ? 0.45 : (black ? 0.10 : 0.0));
@@ -473,10 +476,12 @@ public final class ZoltraakRenderPass {
       float sealAlpha = ease(t / 3.0F) * fade;
       if (sealAlpha > 0.015F) {
          double sealRadius = 9.3 * (0.65 + 0.35 * ease(t / 13.0F));
-         double rot = t * 0.03;
-         Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot))).scale(sealRadius);
-         Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot))).scale(sealRadius);
-         emitIrisMagicCircleWithAura(buffers, mat, dir.scale(0.05), ru, rv, cr, cg, cb, sealAlpha, black, 2, false);
+         float sealStageT = ProceduralMagicCircleEmitter.greatStageT(t, release);
+         ProceduralMagicCircleEmitter.emitIris3DProxy(
+            buffers, mat, dir.scale(-0.08), dir, u, v,
+            sealRadius, t * 0.03, sealStageT, sealAlpha, black,
+            false, true, false, FirstPersonCircleView.INACTIVE
+         );
       }
 
       double inflate = ease((t - 10.0F) / 10.0F);
@@ -559,15 +564,13 @@ public final class ZoltraakRenderPass {
       float cb = 1.00F;
 
       if (!(entity instanceof ZoltraakBarrageProjectileEntity)) {
-         float t = entity.age(partial);
-         float shot = t - 14.0F;
-         float circleAlpha = 0.88F * ease(t / 4.0F) * (1.0F - ease((shot - 2.0F) / 8.0F));
+         float circle = Mth.clamp(raw / 4.0F, 0.0F, 1.0F) * (1.0F - Mth.clamp((raw - 13.0F) / 10.0F, 0.0F, 1.0F));
+         float circleAlpha = circle * (black ? 0.95F : 0.85F);
          if (circleAlpha > 0.015F) {
             double sealRadius = 1.15 * (0.3 + 0.7 * Mth.clamp(raw / 9.0F, 0.0F, 1.0F));
-            double rot = raw * 0.06;
-            Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot))).scale(sealRadius);
-            Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot))).scale(sealRadius);
-            emitIrisMagicCircleWithAura(buffers, mat, dir.scale(0.03), ru, rv, cr, cg, cb, circleAlpha, black, 2, false);
+            float stageT = ProceduralMagicCircleEmitter.rapidStageT(raw);
+            double rot = black ? -raw * 0.06 : raw * 0.06;
+            emitRapidIrisUnifiedSeal(buffers, mat, dir.scale(-0.04), u, v, sealRadius, rot, stageT, circleAlpha, black);
          }
       }
 
@@ -591,8 +594,8 @@ public final class ZoltraakRenderPass {
       float targetNeedleLen = 28.0F * (entity.scale() / 0.6F);
       if (entity.impact()) {
          float dt = Math.max(0.0F, raw - entity.impactAge());
-         float collapse = Mth.clamp(1.0F - (dt / 6.0F), 0.0F, 1.0F);
-         targetNeedleLen = Math.max(0.10F, targetNeedleLen * collapse);
+         float collapse = Mth.clamp(1.0F - (dt / 11.0F) * 0.65F, 0.35F, 1.0F);
+         targetNeedleLen = Math.max(1.20F, targetNeedleLen * collapse);
       }
 
       float effectiveNeedleLen = Math.min(totalPathLen, targetNeedleLen);
@@ -625,14 +628,15 @@ public final class ZoltraakRenderPass {
       for (int i = 0; i < rawArr.length; i++) rawDists[i] = needleDistances.get(i);
       float actualNeedleLen = Math.max(0.001F, rawDists[rawArr.length - 1]);
 
-      int samples = 7;
+      int samples = 12;
       Vec3[] pts = new Vec3[samples];
       for (int s = 0; s < samples; s++) {
          pts[s] = samplePathAtDistance(rawArr, rawDists, (actualNeedleLen * s) / (float) (samples - 1));
       }
 
       Vec3 relCam = camPos.subtract(origin);
-      double baseWidth = (black ? 0.22 : 0.20) * Math.sqrt(fade) * (entity.scale() / 0.6F);
+      float decayPinch = fade < 0.72F ? Mth.lerp(Mth.clamp((0.72F - fade) / 0.72F, 0.0F, 1.0F), 1.0F, 0.38F) : 1.0F;
+      double baseWidth = (black ? 0.22 : 0.20) * Math.sqrt(fade) * decayPinch * (entity.scale() / 0.6F);
       float rg = irisFadeGuard(fade);
       float coreA = Mth.clamp(fade * 0.78F, 0.0F, 0.82F);
       float haloA = Mth.clamp(fade * 0.48F, 0.0F, 0.54F);
@@ -662,6 +666,77 @@ public final class ZoltraakRenderPass {
                cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.74F, 0.0F, 0.78F)
             );
          }
+      }
+   }
+
+   private static void emitRapidIrisUnifiedSeal(
+      MultiBufferSource.BufferSource buffers, Matrix4f mat, Vec3 center, Vec3 u, Vec3 v,
+      double radius, double rot, float stageT, float alpha, boolean black
+   ) {
+      if (alpha <= 0.015F || radius <= 0.01) {
+         return;
+      }
+      float safeStage = Mth.clamp(stageT, 0.0F, 1.0F);
+      float flashNorm = Mth.clamp(safeStage / 0.24F, 0.0F, 2.0F);
+      float spawnFlashBoost = 1.0F + 0.75F * (float) Math.exp(-(flashNorm * flashNorm));
+      float guard = irisFadeGuard(alpha);
+
+      float cr = (black ? 0.78F : 0.42F) * guard;
+      float cg = (black ? 0.28F : 0.88F) * guard;
+      float cb = 1.00F * guard;
+      float haloR = (black ? 0.60F : 0.20F) * guard;
+      float haloG = (black ? 0.16F : 0.56F) * guard;
+      float haloB = 1.00F * guard;
+
+      VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
+
+      // Single unified plane matching RapidZoltraakRenderer's emitUnified (zero Z-parallax, 1.0x spin)
+      float ringReveal = ease((safeStage - 0.08F) / 0.38F);
+      float outerA = Mth.clamp(alpha * 0.42F * ringReveal * spawnFlashBoost, 0.0F, 0.62F);
+      if (outerA > 0.006F) {
+         emitFeatheredRing(
+            quadVc, mat, center, u, v,
+            radius * 0.82, radius * 0.92, radius * 1.06, 28,
+            haloR, haloG, haloB, outerA
+         );
+      }
+
+      float hubA = Mth.clamp(alpha * 0.54F * ease(safeStage / 0.12F) * spawnFlashBoost, 0.0F, 0.72F);
+      if (hubA > 0.008F) {
+         emitFeatheredStarBurst(
+            quadVc, mat, center, u, v, radius * (0.24 + 0.16 * (spawnFlashBoost - 1.0)),
+            cr, cg, cb, hubA
+         );
+      }
+
+      float medReveal = ease((safeStage - 0.04F) / 0.20F);
+      float medA = Mth.clamp(alpha * 0.34F * medReveal, 0.0F, 0.44F);
+      if (medA > 0.008F) {
+         double cosR = Math.cos(rot);
+         double sinR = Math.sin(rot);
+         Vec3 ruUnit = u.scale(cosR).add(v.scale(sinR));
+         Vec3 rvUnit = v.scale(cosR).subtract(u.scale(sinR));
+         double orbitR = radius * 0.505;
+         double nodeSize = radius * 0.18;
+         for (int i = 0; i < 6; i++) {
+            double ang = i * (Math.PI / 3.0);
+            Vec3 nodePos = center.add(ruUnit.scale(Math.cos(ang) * orbitR)).add(rvUnit.scale(Math.sin(ang) * orbitR));
+            emitFeatheredStarBurst(
+               quadVc, mat, nodePos, ruUnit, rvUnit, nodeSize,
+               cr, cg, cb, medA
+            );
+         }
+      }
+
+      float frontReveal = ease((safeStage - 0.08F) / 0.20F);
+      float recoil = (float) Math.sin(Mth.clamp((safeStage - 0.75F) / 0.11F, 0.0F, 1.0F) * Math.PI);
+      float frontA = Mth.clamp(alpha * (0.28F * frontReveal + 0.38F * recoil), 0.0F, 0.56F);
+      if (frontA > 0.008F) {
+         emitFeatheredRing(
+            quadVc, mat, center, u, v,
+            radius * 0.62, radius * 0.72, radius * 0.84, 24,
+            cr, cg, cb, frontA
+         );
       }
    }
 
@@ -1228,7 +1303,6 @@ public final class ZoltraakRenderPass {
             GargantuaPreviewRenderer.clearDeferred();
             DefenseBarrierRenderer.clearDeferred();
             QualBossRenderer.clearDeferred();
-            GargantuaRenderer.clearDeferredIris();
             ExplosionMagicRenderer.clearDeferred();
             ExplosionChargeRenderer.clearDeferred();
          } else {
@@ -1242,6 +1316,12 @@ public final class ZoltraakRenderPass {
             int prevDrawFbo = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
             boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
             boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+            boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+            boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+            int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+            int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+            int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+            int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
 
             try {
                replaying = true;
@@ -1297,7 +1377,6 @@ public final class ZoltraakRenderPass {
                GargantuaPreviewRenderer.clearDeferred();
                DefenseBarrierRenderer.clearDeferred();
                QualBossRenderer.clearDeferred();
-               GargantuaRenderer.clearDeferredIris();
                ExplosionMagicRenderer.clearDeferred();
                ExplosionChargeRenderer.clearDeferred();
                GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
@@ -1309,9 +1388,9 @@ public final class ZoltraakRenderPass {
                RenderSystem.setShader(() -> previousShader);
                if (prevDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
                RenderSystem.depthMask(prevDepthMask);
-               RenderSystem.enableCull();
-               RenderSystem.disableBlend();
-               RenderSystem.defaultBlendFunc();
+               if (prevCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+               if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
+               RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
             }
          }
       }

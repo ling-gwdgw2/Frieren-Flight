@@ -105,8 +105,9 @@ public class QualCataclysmicGoal extends Goal {
         qual.setDeltaMovement(Vec3.ZERO); // Stationary floating during charge
 
         if (qual.level() instanceof ServerLevel serverLevel) {
-            if (chargeTimer % 15 == 0) {
-                serverLevel.playSound(null, qual.blockPosition(), ModCinematicSounds.SINGULARITY_ACTIVE.get(), SoundSource.HOSTILE, 1.8f, 1.15f);
+            // Sync 40-tick (2.0s) crossfade cadence with 2.65s singularity_active.ogg to avoid bass stacking
+            if (chargeTimer % 40 == 0) {
+                serverLevel.playSound(null, qual.blockPosition(), ModCinematicSounds.SINGULARITY_ACTIVE.get(), SoundSource.HOSTILE, 1.8f, 1.0f);
             }
         }
 
@@ -133,8 +134,6 @@ public class QualCataclysmicGoal extends Goal {
 
         GargantuaEntity blackHole = new GargantuaEntity(serverLevel, qual, spawnPos, spinAxis, spellPower, BLACK_HOLE_LIFETIME);
         serverLevel.addFreshEntity(blackHole);
-
-        // Resonant Spacetime Tear Sound
-        serverLevel.playSound(null, spawnPos.x, spawnPos.y, spawnPos.z, ModCinematicSounds.SINGULARITY_CHARGE.get(), SoundSource.HOSTILE, 4.5f, 0.90f);
+        // GargantuaEntity plays SINGULARITY_CHARGE on tick 1; avoid duplicate double-echo at spawn
     }
 }

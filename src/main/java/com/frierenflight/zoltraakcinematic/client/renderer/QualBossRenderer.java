@@ -23,8 +23,8 @@ import org.joml.Vector3f;
 import software.bernie.geckolib.renderer.GeoEntityRenderer;
 import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Custom renderer for the Qual boss, pairing procedural magic geometry with core shaders:
@@ -32,7 +32,7 @@ import java.util.List;
  */
 public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
 
-    private static final List<DeferredQualVfxDraw> DEFERRED_DRAWS = new ArrayList<>();
+    private static final Map<Integer, DeferredQualVfxDraw> DEFERRED_DRAWS = new LinkedHashMap<>();
 
     public record DeferredQualVfxDraw(
             QualBossRenderer renderer,
@@ -54,7 +54,7 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
     public static void renderIrisPhase1(MultiBufferSource.BufferSource bufferSource, Matrix4fStack modelViewStack) {
         if (DEFERRED_DRAWS.isEmpty()) return;
         float bloomScale = ZoltraakCinematicClientConfig.getQualGlow();
-        for (DeferredQualVfxDraw draw : DEFERRED_DRAWS) {
+        for (DeferredQualVfxDraw draw : DEFERRED_DRAWS.values()) {
             if (draw.entity.isRemoved() || draw.entity.isInvisible()) continue;
             modelViewStack.set(draw.modelView);
             RenderSystem.applyModelViewMatrix();
@@ -66,7 +66,7 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
 
     public static void renderDeferred(MultiBufferSource.BufferSource bufferSource, Matrix4fStack modelViewStack) {
         if (DEFERRED_DRAWS.isEmpty()) return;
-        for (DeferredQualVfxDraw draw : DEFERRED_DRAWS) {
+        for (DeferredQualVfxDraw draw : DEFERRED_DRAWS.values()) {
             if (draw.entity.isRemoved() || draw.entity.isInvisible()) continue;
             modelViewStack.set(draw.modelView);
             RenderSystem.applyModelViewMatrix();
@@ -102,7 +102,7 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
             PoseStack copy = new PoseStack();
             copy.last().pose().set(poseStack.last().pose());
             copy.last().normal().set(poseStack.last().normal());
-            DEFERRED_DRAWS.add(new DeferredQualVfxDraw(
+            DEFERRED_DRAWS.put(entity.getId(), new DeferredQualVfxDraw(
                     this,
                     entity,
                     partialTick,
@@ -149,9 +149,12 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
             );
         }
 
-        // 2. Charge vortex
+        // 2. Charge vortex (anchored in front of Qual along interpolated body facing)
         if (isCataclysmic) {
-            Vec3 vortexCenter = new Vec3(0.0, 1.85, 1.35);
+            float bodyYawRad = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot) * Mth.DEG_TO_RAD;
+            double vortexX = -Mth.sin(bodyYawRad) * 1.35;
+            double vortexZ = Mth.cos(bodyYawRad) * 1.35;
+            Vec3 vortexCenter = new Vec3(vortexX, 1.85, vortexZ);
             float corePulse = 2.05f + 0.40f * Mth.sin(gameTime * 0.8f);
             ZoltraakRenderPass.emitFeatheredStarBurst(
                     quadVc, baseMat, vortexCenter, camRight, camUp, corePulse,
@@ -172,8 +175,8 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
                     float r1 = 4.2f * (float) Math.pow(1.0f - u1, 1.6);
                     float th0 = u0 * (float) Math.PI * 6.0f + armOffset + gameTime * 0.45f;
                     float th1 = u1 * (float) Math.PI * 6.0f + armOffset + gameTime * 0.45f;
-                    Vec3 p0 = new Vec3(r0 * Mth.cos(th0), 1.85 + (u0 - 0.5f) * 0.8f, 1.35 + r0 * Mth.sin(th0));
-                    Vec3 p1 = new Vec3(r1 * Mth.cos(th1), 1.85 + (u1 - 0.5f) * 0.8f, 1.35 + r1 * Mth.sin(th1));
+                    Vec3 p0 = new Vec3(vortexX + r0 * Mth.cos(th0), 1.85 + (u0 - 0.5f) * 0.8f, vortexZ + r0 * Mth.sin(th0));
+                    Vec3 p1 = new Vec3(vortexX + r1 * Mth.cos(th1), 1.85 + (u1 - 0.5f) * 0.8f, vortexZ + r1 * Mth.sin(th1));
                     Vec3 seg = p1.subtract(p0);
                     if (seg.lengthSqr() < 1.0E-6) continue;
                     Vec3 segSide = seg.cross(camRight.cross(camUp));
@@ -227,7 +230,7 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
 
         // Charge vortex
         if (isCataclysmic) {
-            renderCataclysmicSingularity(entity, camera, gameTime, poseStack, bufferSource);
+            renderCataclysmicSingularity(entity, camera, partialTick, gameTime, poseStack, bufferSource);
         }
 
         // Teleport shockwave
@@ -275,10 +278,13 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
         flush(bufferSource, ZoltraakRenderTypes.BLACK_GLOW);
     }
 
-    /** Charge vortex around Qual before casting. */
-    private void renderCataclysmicSingularity(QualBossEntity entity, Camera camera, float gameTime, PoseStack poseStack, MultiBufferSource bufferSource) {
+    /** Charge vortex around Qual before casting (positioned along interpolated body facing). */
+    private void renderCataclysmicSingularity(QualBossEntity entity, Camera camera, float partialTick, float gameTime, PoseStack poseStack, MultiBufferSource bufferSource) {
+        float bodyYawRad = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot) * Mth.DEG_TO_RAD;
+        double vortexX = -Mth.sin(bodyYawRad) * 1.35;
+        double vortexZ = Mth.cos(bodyYawRad) * 1.35;
         poseStack.pushPose();
-        poseStack.translate(0.0, 1.85, 1.35);
+        poseStack.translate(vortexX, 1.85, vortexZ);
 
         float corePulse = 1.6f + 0.35f * Mth.sin(gameTime * 0.8f);
         Matrix4f coreMat = poseStack.last().pose();

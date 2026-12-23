@@ -45,6 +45,24 @@
       "type": "float",
       "count": 1,
       "values": [ 0.0 ]
+    },
+    {
+      "name": "BarrierState",
+      "type": "float",
+      "count": 4,
+      "values": [ 1.0, 100.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "BarrierOrigin",
+      "type": "float",
+      "count": 4,
+      "values": [ 0.0, 0.0, 0.0, 2.5 ]
+    },
+    {
+      "name": "ImpactPos",
+      "type": "float",
+      "count": 4,
+      "values": [ 0.0, 0.0, 0.0, 1.0 ]
     }
   ]
 }

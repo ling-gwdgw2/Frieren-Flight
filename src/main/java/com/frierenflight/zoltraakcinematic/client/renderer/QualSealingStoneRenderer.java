@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -21,8 +22,8 @@ import org.joml.Matrix4fStack;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Block entity renderer for the Qual sealing stone unsealing ritual:
@@ -41,7 +42,7 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
     public static final RenderType RENDER_TYPE_RUNE_RING = ZoltraakRenderTypes.unsealingCircle(TEX_RUNE_RING);
     public static final RenderType RENDER_TYPE_FIRE_BEAM = ZoltraakRenderTypes.unsealingFireBeam(TEX_FIRE_BEAM);
 
-    private static final List<DeferredSealingDraw> DEFERRED_DRAWS = new ArrayList<>();
+    private static final Map<BlockPos, DeferredSealingDraw> DEFERRED_DRAWS = new LinkedHashMap<>();
 
     public record DeferredSealingDraw(
             QualSealingStoneBlockEntity blockEntity,
@@ -64,7 +65,7 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
     public static void renderIrisPhase1(MultiBufferSource.BufferSource bufferSource, Matrix4fStack modelViewStack) {
         if (DEFERRED_DRAWS.isEmpty()) return;
         float bloomScale = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getQualGlow();
-        for (DeferredSealingDraw draw : DEFERRED_DRAWS) {
+        for (DeferredSealingDraw draw : DEFERRED_DRAWS.values()) {
             if (draw.blockEntity.isRemoved() || !draw.blockEntity.isUnsealing()) continue;
             modelViewStack.set(draw.modelView);
             RenderSystem.applyModelViewMatrix();
@@ -76,7 +77,7 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
 
     public static void renderDeferred(MultiBufferSource.BufferSource bufferSource, Matrix4fStack modelViewStack) {
         if (DEFERRED_DRAWS.isEmpty()) return;
-        for (DeferredSealingDraw draw : DEFERRED_DRAWS) {
+        for (DeferredSealingDraw draw : DEFERRED_DRAWS.values()) {
             if (draw.blockEntity.isRemoved() || !draw.blockEntity.isUnsealing()) continue;
             modelViewStack.set(draw.modelView);
             RenderSystem.applyModelViewMatrix();
@@ -114,7 +115,7 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
             copy.last().pose().set(poseStack.last().pose());
             copy.last().normal().set(poseStack.last().normal());
 
-            DEFERRED_DRAWS.add(new DeferredSealingDraw(
+            DEFERRED_DRAWS.put(blockEntity.getBlockPos().immutable(), new DeferredSealingDraw(
                     blockEntity,
                     partialTick,
                     copy,
@@ -223,7 +224,7 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
             emittedQuads = true;
         }
         if (progress >= 0.60f) {
-            float beamProgress = Mth.clamp((progress - 0.60f) / 0.40f, 0.0f, 1.0f);
+            float beamProgress = Mth.clamp((progress - 0.60f) / 0.35f, 0.0f, 1.0f);
             double height = 28.0 * beamProgress;
             double hw = 0.52 * beamProgress;
             float ba = Mth.clamp(0.76f * beamProgress, 0.0f, 0.78f);
@@ -405,10 +406,11 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
             float u1 = (float) i / segments;
             float u2 = (float) (i + 1) / segments;
 
-            ringBuilder.addVertex(pose, x1, ringY, z1).setUv(u1, 1.0f).setColor(r, g, b, alpha);
-            ringBuilder.addVertex(pose, x2, ringY, z2).setUv(u2, 1.0f).setColor(r, g, b, alpha);
-            ringBuilder.addVertex(pose, x2, ringY + ringH, z2).setUv(u2, 0.0f).setColor(r, g, b, alpha);
-            ringBuilder.addVertex(pose, x1, ringY + ringH, z1).setUv(u1, 0.0f).setColor(r, g, b, alpha);
+            // Offset V by +2.0 to signal seamless U-wrapped cylinder mode in unsealing_magic_circle.fsh
+            ringBuilder.addVertex(pose, x1, ringY, z1).setUv(u1, 3.0f).setColor(r, g, b, alpha);
+            ringBuilder.addVertex(pose, x2, ringY, z2).setUv(u2, 3.0f).setColor(r, g, b, alpha);
+            ringBuilder.addVertex(pose, x2, ringY + ringH, z2).setUv(u2, 2.0f).setColor(r, g, b, alpha);
+            ringBuilder.addVertex(pose, x1, ringY + ringH, z1).setUv(u1, 2.0f).setColor(r, g, b, alpha);
         }
         poseStack.popPose();
         flush(bufferSource, RENDER_TYPE_RUNE_RING);
@@ -466,7 +468,7 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
         float height = beamProgress * 28.0f;
         if (height < 0.05f) return;
         float halfW = (0.52f + 0.12f * Mth.sin(ticks * 0.7f)) * beamProgress;
-        float vScroll = -ticks * 0.18f;
+        float vTop = Math.max(0.1f, height / 14.0f);
 
         Matrix4f mat = poseStack.last().pose();
 
@@ -485,10 +487,10 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
             poseStack.mulPose(Axis.YP.rotationDegrees(angle));
             Matrix4f p = poseStack.last().pose();
 
-            beamBuilder.addVertex(p, -halfW, 0.0f, 0.0f).setUv(0.0f, vScroll + 2.0f).setColor(r, g, b, alpha);
-            beamBuilder.addVertex(p,  halfW, 0.0f, 0.0f).setUv(1.0f, vScroll + 2.0f).setColor(r, g, b, alpha);
-            beamBuilder.addVertex(p,  halfW, height, 0.0f).setUv(1.0f, vScroll).setColor(r, g, b, alpha * 0.6f);
-            beamBuilder.addVertex(p, -halfW, height, 0.0f).setUv(0.0f, vScroll).setColor(r, g, b, alpha * 0.6f);
+            beamBuilder.addVertex(p, -halfW, 0.0f, 0.0f).setUv(0.0f, 0.0f).setColor(r, g, b, alpha);
+            beamBuilder.addVertex(p,  halfW, 0.0f, 0.0f).setUv(1.0f, 0.0f).setColor(r, g, b, alpha);
+            beamBuilder.addVertex(p,  halfW, height, 0.0f).setUv(1.0f, vTop).setColor(r, g, b, alpha * 0.6f);
+            beamBuilder.addVertex(p, -halfW, height, 0.0f).setUv(0.0f, vTop).setColor(r, g, b, alpha * 0.6f);
 
             poseStack.popPose();
         }
@@ -519,13 +521,14 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
             }
         }
 
-        // B2. 4 Rushing Skyward Shockwave Rings shooting up the beam into the clouds
+        // B2. 4 Rushing Skyward Shockwave Rings shooting up the beam into the clouds (normalized phase avoids % safeHeight teleporting)
         double safeHeight = Math.max(1.0, height);
         for (int k = 0; k < 4; k++) {
-            double ringY = ((ticks * 0.85 + k * 7.0) % safeHeight);
-            double heightFrac = Mth.clamp(ringY / safeHeight, 0.0, 1.0);
-            double ringRadius = (0.60 + 0.10 * heightFrac) * beamProgress;
-            float ringFade = (float) (1.0 - heightFrac);
+            double rawPhase = (ticks * (0.85 / 28.0)) + (k * 0.25);
+            double phase = rawPhase - Math.floor(rawPhase);
+            double ringY = phase * safeHeight;
+            double ringRadius = (0.60 + 0.10 * phase) * beamProgress;
+            float ringFade = (float) (1.0 - phase);
             arc(lines, mat, new Vec3(0, ringY, 0), u, v, ringRadius, 0.028f, beamProgress * ringFade * 0.75f, 0.90f, 0.35f, 1.0f, Math.PI * 2);
         }
 

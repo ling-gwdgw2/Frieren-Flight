@@ -196,29 +196,42 @@ public final class ZoltraakRenderer<T extends Entity & IZoltraakVisualEntity> ex
 
             float muzzle = shot < 0.0F ? charge * 0.55F : Math.max((float)Math.exp(-Math.max(0.0F, shot) * 0.24), energy * 0.85F);
 
-            double beamHead = (e.fired() && shot >= 0.0F) ? Math.min(fpCircle.maxBeamReach(e.length()), shot * 24.0) : 0.0;
+            double beamHead = (e.fired() && shot >= 0.0F) ? Math.min(fpCircle.maxBeamReach(e.length()), e.beamFront(partial)) : 0.0;
 
             boolean hasBeam = e.fired() && shot >= 0.0F && beamHead > 0.0 && energy > 0.0F;
 
             if (hasBeam) {
 
-               Vec3 a = primaryCenter;
+               double startAdvance = fpCircle.reduceVisuals() ? Math.min(0.35, beamHead * 0.30) : 0.0;
 
-               Vec3 b = a.add(dir.scale(beamHead));
+               Vec3 a = primaryCenter.add(dir.scale(startAdvance));
+
+               Vec3 b = primaryCenter.add(dir.scale(beamHead));
+
+               float actualLen = (float) Math.max(0.05, beamHead - startAdvance);
+
+               float fpBeamTaper = fpCircle.reduceVisuals()
+                  ? ("EDGE_ONLY".equals(fpCircle.mode()) ? 1.0F : Mth.clamp(1.0F - fpCircle.opacity() * 0.55F, 0.35F, 0.90F))
+                  : 0.0F;
+
+               if (ZoltraakCinematicShaders.zoltraak != null) {
+                  ZoltraakCinematicShaders.zoltraak.safeGetUniform("BeamOptions").set(fpBeamTaper, actualLen, t, 1.0F);
+               }
 
                // Camera-Facing Volumetric Radiance Quad (rendered before ZOL_CIRCLE so additive circle never dims)
 
                VertexConsumer beam = buffers.getBuffer(ZoltraakRenderTypes.ZOL_BEAM);
 
-               double beamHalfWidth = (first ? 1.15 : 1.60) * e.scale();
+               double beamHalfWidth = (fpCircle.reduceVisuals() ? 0.85 : (first ? 1.15 : 1.60)) * e.scale();
 
-               beamQuad(beam, mat, a, b, side.scale(beamHalfWidth), t / 64.0F, energy, (float)beamHead, (float)beamHalfWidth);
+               beamQuad(beam, mat, a, b, side.scale(beamHalfWidth), t / 64.0F, energy, actualLen, (float)beamHalfWidth);
 
                flush(buffers, ZoltraakRenderTypes.ZOL_BEAM);
 
             }
 
             float drawnCircleAlpha = circleAlpha * (e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2CircleAlphaScale() : 1.0F);
+            boolean viewedFromBehind = camera.subtract(primaryCenter).dot(dir) < 0.0;
 
             if (drawnCircleAlpha > 0.001F) {
 
@@ -226,14 +239,12 @@ public final class ZoltraakRenderer<T extends Entity & IZoltraakVisualEntity> ex
 
                VertexConsumer b = buffers.getBuffer(circleType);
 
-               // Synced CPU rotation matching Iris Dual-Pass Phase 1
-               double rot = t * 0.045;
-
-               Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot))).scale(radius);
-
-               Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot))).scale(radius);
-
-               quad(b, mat, primaryCenter, ru, rv, formation, fpCircle.shaderCenterKeep(), fpCircle.shaderInnerCut(), drawnCircleAlpha);
+               float stageT = ProceduralMagicCircleEmitter.singleStageT(t, shot);
+               ProceduralMagicCircleEmitter.emit3DStack(
+                  b, mat, primaryCenter, dir, u, v,
+                  radius, t * 0.045, stageT, drawnCircleAlpha, e.black(),
+                  first && e.mode() == ZoltraakMode.SINGLE, false, fpCircle, viewedFromBehind
+               );
 
                flush(buffers, circleType);
 
@@ -293,6 +304,13 @@ public final class ZoltraakRenderer<T extends Entity & IZoltraakVisualEntity> ex
             flush(buffers, glowType);
 
             VertexConsumer lines = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
+
+            if (drawnCircleAlpha > 0.001F) {
+               ProceduralMagicCircleEmitter.emitFloatingSparks(
+                  lines, mat, primaryCenter, dir, u, v, side,
+                  radius, t, ProceduralMagicCircleEmitter.singleStageT(t, shot), drawnCircleAlpha, e.black(), fpCircle
+               );
+            }
 
             if (shot < 0.0F) {
 
@@ -484,7 +502,7 @@ public final class ZoltraakRenderer<T extends Entity & IZoltraakVisualEntity> ex
 
    private static void beamQuad(VertexConsumer b, Matrix4f m, Vec3 a, Vec3 c, Vec3 w, float age, float alpha, float span, float halfWidth) {
       float ageNorm = Mth.clamp(age, 0.0F, 1.0F);
-      float spanNorm = Mth.clamp(span / 256.0F, 0.0F, 1.0F);
+      float spanNorm = Mth.clamp((float) Math.sqrt(Math.max(span, 0.0F) / 256.0F) + (0.5F / 255.0F), 1.0F / 255.0F, 1.0F);
       float widthNorm = Mth.clamp(halfWidth / 16.0F, 0.0F, 1.0F);
 
       tex(b, m, a.subtract(w), 0.0F, 0.0F, ageNorm, spanNorm, widthNorm, alpha);

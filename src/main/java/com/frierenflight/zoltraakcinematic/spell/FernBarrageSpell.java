@@ -3,6 +3,8 @@ package com.frierenflight.zoltraakcinematic.spell;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity;
+import com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
+import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import io.redspace.ironsspellbooks.api.config.DefaultConfig;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
@@ -42,59 +44,13 @@ public class FernBarrageSpell extends AbstractSpell {
             .setCooldownSeconds(7.0)
             .build();
 
-    public static final int BARRAGE_CIRCLE_COUNT = 24;
-    public static final int BARRAGE_FIRE_INTERVAL = 14; // Rhythmic firing interval: every 14 ticks (0.7s)
-    public static final int BARRAGE_INITIAL_DELAY = 8;   // 8 ticks (~0.4s) for opening celestial circle blossom
+    public static final int BARRAGE_CIRCLE_COUNT = SpellMath.BARRAGE_CIRCLE_COUNT;
+    public static final int BARRAGE_FIRE_INTERVAL = 14; // Full 24-circle sequential sweep cycle (14 ticks = 0.7s)
+    public static final int BARRAGE_INITIAL_DELAY = SpellMath.BARRAGE_INITIAL_DELAY; // 5 ticks (~0.25s) until inner halo opens and starts firing
 
-    // 24-Circle Grand Celestial Array (Parabolic Wings & Staggered Diamond Matrix)
-    public static final Vec3[] BARRAGE_CIRCLE_OFFSETS = new Vec3[] {
-        // Row 1: Topmost Crown (5 Circles, Y = +2.05m to +2.40m)
-        new Vec3(-3.75,  2.05,  0.15), // 0: Far Outer Left
-        new Vec3(-1.85,  2.25,  0.25), // 1: Mid Left
-        new Vec3( 0.00,  2.40,  0.30), // 2: Center Apex Crown
-        new Vec3( 1.85,  2.25,  0.25), // 3: Mid Right
-        new Vec3( 3.75,  2.05,  0.15), // 4: Far Outer Right
-
-        // Row 2: Upper-Mid (4 Circles, Y = +1.45m)
-        new Vec3(-2.85,  1.45,  0.25), // 5: Upper Outer Left
-        new Vec3(-1.10,  1.45,  0.35), // 6: Upper Inner Left
-        new Vec3( 1.10,  1.45,  0.35), // 7: Upper Inner Right
-        new Vec3( 2.85,  1.45,  0.25), // 8: Upper Outer Right
-
-        // Row 3: Mid Wings / Primary Battery (6 Circles, Y = +0.50m to +0.55m)
-        new Vec3(-4.25,  0.50,  0.20), // 9: Wingtip Far Left
-        new Vec3(-2.65,  0.55,  0.35), // 10: Mid Left
-        new Vec3(-1.25,  0.55,  0.40), // 11: Inner Left (flanking shoulder)
-        new Vec3( 1.25,  0.55,  0.40), // 12: Inner Right (flanking staff)
-        new Vec3( 2.65,  0.55,  0.35), // 13: Mid Right
-        new Vec3( 4.25,  0.50,  0.20), // 14: Wingtip Far Right
-
-        // Row 4: Lower-Mid (4 Circles, Y = -0.15m)
-        new Vec3(-3.10, -0.15,  0.25), // 15: Lower Outer Left
-        new Vec3(-1.45, -0.15,  0.35), // 16: Lower Inner Left
-        new Vec3( 1.45, -0.15,  0.35), // 17: Lower Inner Right
-        new Vec3( 3.10, -0.15,  0.25), // 18: Lower Outer Right
-
-        // Row 5: Bottom Base (5 Circles, safely elevated above ground Y = -0.75m to -0.80m)
-        new Vec3(-3.60, -0.75,  0.15), // 19: Bottom Outer Left
-        new Vec3(-1.80, -0.80,  0.25), // 20: Bottom Inner Left
-        new Vec3( 0.00, -0.80,  0.30), // 21: Bottom Center (above hotbar)
-        new Vec3( 1.80, -0.80,  0.25), // 22: Bottom Inner Right
-        new Vec3( 3.60, -0.75,  0.15)  // 23: Bottom Outer Right
-    };
-
-    public static final float[] BARRAGE_CIRCLE_SCALES = new float[] {
-        // Row 1 (5 Circles: 0.48 - 0.58)
-        0.48f, 0.52f, 0.58f, 0.52f, 0.48f,
-        // Row 2 (4 Circles: 0.48 - 0.52)
-        0.48f, 0.52f, 0.52f, 0.48f,
-        // Row 3 (6 Circles: 0.46 - 0.54)
-        0.46f, 0.52f, 0.54f, 0.54f, 0.52f, 0.46f,
-        // Row 4 (4 Circles: 0.48 - 0.50)
-        0.48f, 0.50f, 0.50f, 0.48f,
-        // Row 5 (5 Circles: 0.46 - 0.52)
-        0.46f, 0.50f, 0.52f, 0.50f, 0.46f
-    };
+    // 24-Circle Wide Celestial Wing Array (14.1m wide, 3 concentric sweeping arcs, zero overlap)
+    public static final Vec3[] BARRAGE_CIRCLE_OFFSETS = SpellMath.BARRAGE_CIRCLE_OFFSETS;
+    public static final float[] BARRAGE_CIRCLE_SCALES = SpellMath.BARRAGE_CIRCLE_SCALES;
 
     public FernBarrageSpell() {
         // 22 mana per 10-tick ISS deduct interval (~308 mana over full 7s channel); 44 mana needed on Tick 0.
@@ -134,12 +90,40 @@ public class FernBarrageSpell extends AbstractSpell {
     }
 
     @Override
+    public Optional<net.minecraft.sounds.SoundEvent> getCastFinishSound() {
+        // Suppress default school vanilla beacon sound; Barrage uses pure custom Zoltraak audio
+        return Optional.empty();
+    }
+
+    @Override
     public AnimationHolder getCastStartAnimation() {
         return SpellAnimations.ONE_HANDED_RAY_SHOOT;
     }
 
     protected int getColorTheme() {
         return 0; // 0 = Demon Slaying / Holy White-Cyan
+    }
+
+    /** Pulls a wide-array circle position inward in front of solid blocks so cave/dungeon shots never spawn inside walls. */
+    public static Vec3 resolveClearCirclePos(Level level, LivingEntity caster, Vec3 eyePos, Vec3 desiredPos) {
+        if (level == null || caster == null) {
+            return desiredPos;
+        }
+        HitResult hit = level.clip(new ClipContext(
+                eyePos, desiredPos,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                caster
+        ));
+        if (hit != null && hit.getType() == HitResult.Type.BLOCK) {
+            return eyePos.lerp(hit.getLocation(), 0.85);
+        }
+        return desiredPos;
+    }
+
+    /** Returns the caster-specific formation scale (1.15x for colossal Qual Boss, 1.0x for players). */
+    public static float getFormationScale(LivingEntity caster) {
+        return (caster instanceof QualBossEntity) ? 1.15f : 1.0f;
     }
 
     @Override
@@ -157,12 +141,25 @@ public class FernBarrageSpell extends AbstractSpell {
         int remaining = playerMagicData.getCastDurationRemaining();
         int elapsed = total - remaining;
 
-        // Continuous unrestricted rhythmic barrage while right-click is held down:
-        // After initial circle blossom (8 ticks), fires a simultaneous 24-bullet volley
-        // every barrageFireInterval ticks continuously for as long as mana and channeling last!
-        int fireInterval = Math.max(2, com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageFireInterval());
-        if (elapsed >= BARRAGE_INITIAL_DELAY && (elapsed - BARRAGE_INITIAL_DELAY) % fireInterval == 0) {
-            spawnSimultaneousVolley(level, spellLevel, entity, playerMagicData, getColorTheme());
+        // Subtle custom harmonic swell as Outer Grand Wings bloom open (zero vanilla chimes)
+        if (!level.isClientSide && elapsed == 6) {
+            boolean isPurple = getColorTheme() == 1;
+            Vec3 p = entity.getEyePosition();
+            level.playSound(null, p.x, p.y, p.z,
+                    ModCinematicSounds.ZOLTRAAK_CHARGE.get(), SoundSource.PLAYERS, 0.70f, isPurple ? 0.90f : 1.24f);
+        }
+
+        // Anime-style wide-fan cascading rapid-fire:
+        // Once the inner halo opens (tick 5), circles fire sequentially 1-2 bolts per tick
+        // chasing the outward bloom across all 24 wide circles and looping continuously while channeled.
+        if (elapsed >= BARRAGE_INITIAL_DELAY) {
+            int step = elapsed - BARRAGE_INITIAL_DELAY;
+            int cycleTicks = Math.max(2, com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageFireInterval());
+            int prevTotal = SpellMath.barrageScheduledShotsBefore(step, cycleTicks);
+            int currTotal = SpellMath.barrageScheduledShotsBefore(step + 1, cycleTicks);
+            if (currTotal > prevTotal) {
+                spawnSequentialShots(level, spellLevel, entity, getColorTheme(), prevTotal, currTotal, step);
+            }
         }
     }
 
@@ -221,13 +218,14 @@ public class FernBarrageSpell extends AbstractSpell {
         return bestTarget;
     }
 
-    protected void spawnSimultaneousVolley(Level level, int spellLevel, LivingEntity entity, MagicData playerMagicData, int colorTheme) {
+    protected void spawnSequentialShots(Level level, int spellLevel, LivingEntity entity, int colorTheme,
+                                        int firstShotNumber, int endShotNumberExclusive, int fireStep) {
         if (!(level instanceof ServerLevel serverLevel)) return;
 
         Vec3 eyePos = entity.getEyePosition();
-        Vec3 look = entity.getLookAngle();
+        Vec3 look = entity.getLookAngle().normalize();
         LivingEntity lockedTarget = null;
-        // Honor a Mob/Boss's explicit combat target instead of letting stray passive mobs steal its volley
+        // Honor a Mob/Boss's explicit combat target instead of letting stray passive mobs steal its barrage
         if (entity instanceof net.minecraft.world.entity.Mob mob) {
             LivingEntity mobTarget = mob.getTarget();
             if (mobTarget != null && mobTarget.isAlive() && !mobTarget.isSpectator()
@@ -244,7 +242,6 @@ public class FernBarrageSpell extends AbstractSpell {
             targetPos = lockedTarget.getBoundingBox().getCenter();
         } else {
             targetPos = eyePos.add(look.scale(56.0));
-            // Crash-proof block collision check along aim vector
             HitResult blockHit = level.clip(new ClipContext(
                     eyePos, targetPos,
                     ClipContext.Block.COLLIDER,
@@ -256,19 +253,24 @@ public class FernBarrageSpell extends AbstractSpell {
             }
         }
 
-        Vec3 flatLook = Vec3.directionFromRotation(0, entity.getYRot());
-        Vec3 right = Vec3.directionFromRotation(0, entity.getYRot() + 90);
+        float yRot = entity.getYRot();
+        float xRot = entity.getXRot();
+        boolean airborne = !entity.onGround();
+        float formationScale = getFormationScale(entity);
+        Vec3 right = Vec3.directionFromRotation(0, yRot + 90.0f);
         Vec3 worldUp = new Vec3(0, 1, 0);
 
         float bulletDamage = getBulletDamage(spellLevel, entity);
+        double configSpeed = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageSpeed();
+        double homingStrength = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageHoming();
 
-        // Spawn all 24 projectiles simultaneously from their individual 3D circles
-        for (int i = 0; i < BARRAGE_CIRCLE_COUNT; i++) {
-            Vec3 localOffset = BARRAGE_CIRCLE_OFFSETS[i];
-            Vec3 spawnPos = eyePos
-                    .add(right.scale(localOffset.x))
-                    .add(worldUp.scale(localOffset.y))
-                    .add(flatLook.scale(localOffset.z));
+        Vec3 lastSoundPos = null;
+        for (int shotNum = firstShotNumber; shotNum < endShotNumberExclusive; shotNum++) {
+            int circleIdx = SpellMath.barrageCircleIndexForShot(shotNum);
+            Vec3 localOffset = BARRAGE_CIRCLE_OFFSETS[circleIdx];
+            Vec3 desiredSpawn = SpellMath.computeBarrageCircleWorldPos(eyePos, yRot, xRot, airborne, circleIdx, 1.0f, formationScale);
+            Vec3 spawnPos = resolveClearCirclePos(level, entity, eyePos, desiredSpawn);
+            lastSoundPos = spawnPos;
 
             // Micro polar spread around the convergence focal point
             float spreadRadius = 0.012f;
@@ -279,27 +281,39 @@ public class FernBarrageSpell extends AbstractSpell {
                     .add(right.scale(r * 48.0 * Math.cos(theta)))
                     .add(worldUp.scale(r * 48.0 * Math.sin(theta)));
 
-            Vec3 finalDir = deviatedTarget.subtract(spawnPos).normalize();
+            Vec3 directDir = deviatedTarget.subtract(spawnPos);
+            double distToTarget = directDir.length();
+            Vec3 finalDir = distToTarget > 1.0E-4 ? directDir.scale(1.0 / distToTarget) : look;
+
+            // Anime curved lance bloom: when homing onto a distant target, launch slightly forward/outward
+            // from the wide wing circle so guidance curves the light ribbon gracefully into the target.
+            if (lockedTarget != null && homingStrength >= 0.15 && distToTarget > 6.5) {
+                Vec3 wingFlare = right.scale(localOffset.x).add(worldUp.scale(Math.max(0.0, localOffset.y - 0.5)));
+                if (wingFlare.lengthSqr() > 1.0E-4) {
+                    Vec3 launchArc = look.add(wingFlare.normalize().scale(0.24)).normalize();
+                    finalDir = finalDir.lerp(launchArc, 0.34).normalize();
+                }
+            }
 
             ZoltraakBarrageProjectileEntity bullet = new ZoltraakBarrageProjectileEntity(serverLevel, entity, bulletDamage, colorTheme);
             bullet.setPos(spawnPos.x, spawnPos.y, spawnPos.z);
             bullet.setSpawnOrigin(spawnPos);
-            bullet.setCircleIndex(i);
-            bullet.setTargetEntity(lockedTarget); // Guided homing lock-on!
-            double configSpeed = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageSpeed();
-            double speed = configSpeed + (entity.getRandom().nextDouble() * 0.16); // Organic hypersonic swarm velocity
+            bullet.setCircleIndex(circleIdx);
+            bullet.setTargetEntity(lockedTarget);
+            double speed = configSpeed + (entity.getRandom().nextDouble() * 0.16);
             bullet.setDeltaMovement(finalDir.scale(speed));
 
             serverLevel.addFreshEntity(bullet);
         }
 
-        // Layered acoustic thunderclap for simultaneous 24-bullet discharge
-        boolean isPurple = colorTheme == 1;
-        float basePitch = isPurple ? 0.76f : 1.0f;
-        level.playSound(null, eyePos.x, eyePos.y, eyePos.z,
-                ModCinematicSounds.ZOLTRAAK_FIRE.get(), SoundSource.PLAYERS, 1.4f, basePitch * 0.94f);
-        level.playSound(null, eyePos.x, eyePos.y, eyePos.z,
-                ModCinematicSounds.ZOLTRAAK_FIRE.get(), SoundSource.PLAYERS, 1.0f, basePitch * 1.28f);
+        // Rhythmic stereo rapid-fire discharge sound emitted from the firing wing position (every 2 ticks)
+        if (lastSoundPos != null && (fireStep % 2 == 0)) {
+            boolean isPurple = colorTheme == 1;
+            float basePitch = isPurple ? 0.78f : 1.04f;
+            float pitchStep = 0.94f + (float) (firstShotNumber % 5) * 0.045f;
+            level.playSound(null, lastSoundPos.x, lastSoundPos.y, lastSoundPos.z,
+                    ModCinematicSounds.ZOLTRAAK_FIRE.get(), SoundSource.PLAYERS, 0.80f, basePitch * pitchStep);
+        }
     }
 
     public float getBulletDamage(int spellLevel, LivingEntity entity) {
@@ -312,7 +326,7 @@ public class FernBarrageSpell extends AbstractSpell {
         float salvoDmg = bulletDmg * 24.0f;
         return List.of(
                 Component.translatable("ui.irons_spellbooks.damage", Utils.stringTruncation(salvoDmg, 1) + " (" + Utils.stringTruncation(bulletDmg, 1) + "x24)"),
-                Component.translatable("spell.zoltraak_cinematic.barrage_rate", "24x Guided Light Lances"),
+                Component.translatable("spell.zoltraak_cinematic.barrage_rate", "24x Sequential Light Lances"),
                 Component.translatable("spell.zoltraak_cinematic.fern_barrage.perk")
         );
     }

@@ -171,6 +171,43 @@ class TestResourceAndShaderAdaptations(unittest.TestCase):
         other = b"#version 150\nuniform mat4 ModelViewMat;\n"
         self.assertEqual(bm.adapt_core_shader_for_forge("magic_circle.vsh", other), other)
 
+    def test_adapt_core_shader_for_forge_defense_barrier(self):
+        self.assertIn("defense_barrier", bm.FORGE_IVIEWROT_SHADERS)
+        self.assertEqual(len(bm.FORGE_IVIEWROT_SHADERS), 5)
+
+        json_in = json.dumps({
+            "uniforms": [
+                {"name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [1]},
+                {"name": "BarrierOrigin", "type": "float", "count": 4, "values": [0, 0, 0, 2.5]},
+            ]
+        }).encode('utf-8')
+        json_once = bm.adapt_core_shader_for_forge("defense_barrier.json", json_in)
+        json_twice = bm.adapt_core_shader_for_forge("defense_barrier.json", json_once)
+        parsed = json.loads(json_twice.decode('utf-8'))
+        iview_entries = [u for u in parsed["uniforms"] if u["name"] == "IViewRotMat"]
+        self.assertEqual(len(iview_entries), 1)
+        self.assertEqual(iview_entries[0]["type"], "matrix3x3")
+        self.assertEqual(iview_entries[0]["count"], 9)
+
+        # defense_barrier.vsh must remain untouched (IViewRotMat is injected into .fsh only)
+        vsh_in = b"#version 150\nuniform mat4 ModelViewMat;\nvoid main() {}\n"
+        self.assertEqual(bm.adapt_core_shader_for_forge("defense_barrier.vsh", vsh_in), vsh_in)
+
+        fsh_in = (
+            "#version 150\n"
+            "uniform vec4 BarrierState;\n"
+            "uniform vec4 BarrierOrigin;\n"
+            "void main() {\n"
+            "    vec3 localPos = worldPos - BarrierOrigin.xyz;\n"
+            "}\n"
+        ).encode('utf-8')
+        fsh_once = bm.adapt_core_shader_for_forge("defense_barrier.fsh", fsh_in)
+        fsh_twice = bm.adapt_core_shader_for_forge("defense_barrier.fsh", fsh_once)
+        fsh_txt = fsh_twice.decode('utf-8')
+        self.assertEqual(fsh_txt.count("uniform mat3 IViewRotMat;"), 1)
+        self.assertIn("vec3 localPos = IViewRotMat * (worldPos - BarrierOrigin.xyz);", fsh_txt)
+        self.assertNotIn("vec3 localPos = worldPos - BarrierOrigin.xyz;", fsh_txt)
+
     def test_adapt_recipe_and_manifest_stamping(self):
         r121 = json.dumps({"type": "minecraft:crafting_shaped", "result": {"id": "zoltraak_cinematic:frieren_staff", "count": 1}}).encode('utf-8')
         r120 = json.loads(bm.adapt_recipe_for_forge(r121).decode('utf-8'))
@@ -233,6 +270,51 @@ class TestStaticValidators(unittest.TestCase):
             "}\n"
         )
         self.assertEqual(bm.find_unguarded_atan2_calls(good), [])
+
+    def test_inverted_smoothstep_detection(self):
+        bad = (
+            "#version 150\n"
+            "void main() {\n"
+            "    float barrierRadius = max(BarrierOrigin.w, max(ImpactPos.w, 1.0));\n"
+            "    float blastRadius = mix(0.32, 0.68, pow(clamp(progress, 0.0, 1.0), 0.35));\n"
+            "    float lobe = smoothstep(0.12, 0.82, f);\n"
+            "    float edgeRadius = blastRadius * (0.38 + 0.76 * lobe);\n"
+            "    float hitAge = max(BarrierState.y, 0.0);\n"
+            "    float waveFrontR = hitAge * 0.24;\n"
+            "    float swallowed = clamp(HoleState.w, 0.0, 10.0);\n"
+            "    float massScale = 1.0 + min(swallowed * 0.014, 0.22);\n"
+            "    float boundRadius = max(7.5, 6.2 * discScale + 1.5);\n"
+            "    float a = smoothstep(1.0, 0.85, x);\n"
+            "    float b = smoothstep(0.12, -0.10, sdf);\n"
+            "    float c = smoothstep(0.5, 0.5, x);\n"
+            "    float d = smoothstep(2.6 * baseScale, 0.95 * baseScale, r);\n"
+            "    float e = smoothstep(smokeRadius, smokeRadius - 0.36, r);\n"
+            "    float g = smoothstep(waveFrontR + 0.12, max(waveFrontR - 0.85, 0.0), impactDist);\n"
+            "    float h = smoothstep(barrierRadius * 1.15, 0.15, impactDist);\n"
+            "    float k = smoothstep(edgeRadius + 0.06, 0.02, shapedR);\n"
+            "    float m = smoothstep(boundRadius * 1.15, 0.35 * massScale, impactR);\n"
+            "    float two = smoothstep(0.16, 0.02, s) * smoothstep(0.88, 0.25, r);\n"
+            "}\n"
+        )
+        issues = bm.find_inverted_smoothstep_calls(bad)
+        self.assertEqual([ln for ln, _ in issues], [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 21])
+
+        good = (
+            "#version 150\n"
+            "void main() {\n"
+            "    // smoothstep(1.0, 0.0, x) in comment must be ignored\n"
+            "    float a = 1.0 - smoothstep(0.85, 1.0, x);\n"
+            "    float b = 1.0 - smoothstep(-0.10, 0.12, sdf);\n"
+            "    float c = smoothstep(-pxW, pxW, d);\n"
+            "    float d = smoothstep(max(0.0, w - aa * 0.45), w + aa, abs(dist));\n"
+            "    float e = smoothstep(0.88 - stressMask * 0.92, 0.96 - stressMask * 0.82, v);\n"
+            "    float f = smoothstep(erodeCut * 0.62, erodeCut + 0.30, n);\n"
+            "    float g = smoothstep(0.86 - min(fwR * 0.5, 0.08), 0.98, r);\n"
+            "    float h = smoothstep(decayPinch * 0.44, 1.0, facing);\n"
+            "    float k = smoothstep(-0.25 * boundRadius, 0.35 * boundRadius, along);\n"
+            "}\n"
+        )
+        self.assertEqual(bm.find_inverted_smoothstep_calls(good), [])
 
     def test_lang_placeholders_and_vanilla_damage_ids(self):
         self.assertEqual(bm.extract_lang_placeholders("Power: %s%% (%1$s / %.0f)"), ['%s', '%1$s', '%.0f'])

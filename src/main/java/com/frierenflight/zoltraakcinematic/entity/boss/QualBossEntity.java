@@ -620,7 +620,8 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
         if (getPhase() >= 3 && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
             if ((source.is(net.minecraft.tags.DamageTypeTags.IS_PROJECTILE) || source.is(net.minecraft.tags.DamageTypeTags.WITCH_RESISTANT_TO)) && this.getRandom().nextFloat() < 0.35f) {
                 if (this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-                    serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.ZOLTRAAK_IMPACT.get(), SoundSource.HOSTILE, 1.4f, 1.8f);
+                    // Use crisp warp/barrier deflection cue instead of sped-up ZOLTRAAK_IMPACT explosion
+                    serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.QUAL_TELEPORT.get(), SoundSource.HOSTILE, 1.3f, 1.45f);
                 }
                 triggerTeleportFlash();
                 amount *= 0.5f; // Absorb 50% of the damage

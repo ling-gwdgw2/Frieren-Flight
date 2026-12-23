@@ -16,14 +16,17 @@ public final class ZoltraakCutscenes {
     /** Builds and submits the 4-phase Great Zoltraak camera sequence to {@link CinematicRigController}. */
     public static void playGreatZoltraak(LivingEntity caster, ZoltraakCinematicBeamEntity beam) {
         CameraRigFrame rig = CameraRigFrame.custom(
-                pt -> caster != null ? caster.getEyePosition(pt) : beam.position().add(0.0, 1.62, 0.0),
-                pt -> caster != null ? caster.getPosition(pt) : beam.position(),
+                pt -> caster != null ? caster.getEyePosition(pt) : beam.visualOrigin(pt).add(0.0, 1.62, 0.0),
+                pt -> caster != null ? caster.getPosition(pt) : beam.visualOrigin(pt),
                 pt -> {
-                    Vec3 dir = beam.visualDirection(1.0f);
+                    Vec3 dir = beam.visualDirection(pt);
                     Vec3 flat = new Vec3(dir.x, 0.0, dir.z);
                     return flat.lengthSqr() < 1.0E-4 ? new Vec3(0.0, 0.0, 1.0) : flat.normalize();
                 },
-                pt -> beam.end()
+                pt -> {
+                    double reach = beam.impact() ? (double) beam.getImpactDist() : beam.length();
+                    return beam.visualOrigin(pt).add(beam.visualDirection(pt).scale(reach));
+                }
         );
         CinematicRigController.submit(greatZoltraakTrack(rig));
     }

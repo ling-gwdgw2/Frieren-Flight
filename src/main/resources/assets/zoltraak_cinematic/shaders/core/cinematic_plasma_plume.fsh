@@ -35,15 +35,20 @@ void main() {
     // 1. Flowing side ripples
     float wave = noise2D(vec2(x * 38.0 - age * 0.65, y * 8.5));
     float dist = y + 0.045 * (wave - 0.5) + 0.015 * sin(x * 160.0 - age * 1.5);
+    float distAA = clamp(fwidth(dist), 0.004, 0.045);
 
     // 2. Edge glow fade
     float attached = 1.0 - step(0.1, abs(luminous - 0.5));
     float edgeLight = mix(luminous, smoothstep(0.15, 0.45, x), attached);
 
-    // 3. Plume core and glowing edge
-    float core = 1.0 - smoothstep(0.65, 0.82, dist);
-    float crestGlow = exp(-pow((dist - 0.78) * 14.0, 2.0));
-    float hotRidge = exp(-pow((dist - 0.76) * 36.0, 2.0));
+    // 3. Plume core and glowing edge (explicit squaring avoids GLSL 1.50 signed-base pow UB)
+    float core = 1.0 - smoothstep(0.65 - distAA, 0.82 + distAA, dist);
+    float crestW = max(1.0 / 14.0, distAA * 1.15);
+    float crestDelta = (dist - 0.78) / crestW;
+    float crestGlow = exp(-(crestDelta * crestDelta));
+    float ridgeW = max(1.0 / 36.0, distAA * 0.90);
+    float ridgeDelta = (dist - 0.76) / ridgeW;
+    float hotRidge = exp(-(ridgeDelta * ridgeDelta)) * clamp((1.0 / 36.0) / ridgeW, 0.35, 1.0);
 
     // 4. Tiny edge sparks
     vec2 cell = max(fwidth(uv) * 1.25, vec2(0.001));

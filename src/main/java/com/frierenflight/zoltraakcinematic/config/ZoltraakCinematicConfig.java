@@ -201,7 +201,7 @@ public class ZoltraakCinematicConfig {
                 .comment("Max bolt lifetime in ticks before disappearing (60 ticks = 3.0s).")
                 .defineInRange("lifeTicks", 60, 20, 200);
         BARRAGE_FIRE_INTERVAL = builder
-                .comment("Ticks between barrage volleys (14 ticks = 0.7s).")
+                .comment("Ticks per full 24-circle sequential rapid-fire sweep (14 ticks = 0.7s; lower = faster).")
                 .defineInRange("fireIntervalTicks", 14, 4, 30);
         BARRAGE_DAMAGE_SCALE = builder
                 .comment("Damage multiplier for barrage bolts.")

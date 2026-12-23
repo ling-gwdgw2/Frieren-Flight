@@ -11,6 +11,7 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -21,8 +22,8 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Vector3f;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierEntity> {
     private static final ResourceLocation TEX_GROUND_CIRCLE =
@@ -47,7 +48,9 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
         }
     }
 
-    private static final List<DeferredBarrierDraw> DEFERRED_DRAWS = new ArrayList<>();
+    private static final Map<Integer, DeferredBarrierDraw> DEFERRED_DRAWS = new LinkedHashMap<>();
+    private static final Vector3f SCRATCH_ORIGIN = new Vector3f();
+    private static final Vector3f SCRATCH_IMPACT = new Vector3f();
 
     public record DeferredBarrierDraw(
             DefenseBarrierRenderer renderer,
@@ -71,7 +74,7 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
     public static void renderIrisPhase1(MultiBufferSource.BufferSource bufferSource, Matrix4fStack modelViewStack) {
         if (DEFERRED_DRAWS.isEmpty()) return;
         float bloomScale = ZoltraakCinematicClientConfig.getBarrierGlow();
-        for (DeferredBarrierDraw draw : DEFERRED_DRAWS) {
+        for (DeferredBarrierDraw draw : DEFERRED_DRAWS.values()) {
             if (draw.entity.isRemoved()) continue;
             float fade = draw.entity.fade(draw.partial);
             if (fade <= 0.0F) continue;
@@ -85,7 +88,7 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
 
     public static void renderDeferred(MultiBufferSource.BufferSource bufferSource, Matrix4fStack modelViewStack) {
         if (DEFERRED_DRAWS.isEmpty()) return;
-        for (DeferredBarrierDraw draw : DEFERRED_DRAWS) {
+        for (DeferredBarrierDraw draw : DEFERRED_DRAWS.values()) {
             if (draw.entity.isRemoved()) continue;
             modelViewStack.set(draw.modelView);
             RenderSystem.applyModelViewMatrix();
@@ -124,7 +127,7 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
             PoseStack copy = new PoseStack();
             copy.last().pose().set(stack.last().pose());
             copy.last().normal().set(stack.last().normal());
-            DEFERRED_DRAWS.add(new DeferredBarrierDraw(
+            DEFERRED_DRAWS.put(entity.getId(), new DeferredBarrierDraw(
                     this,
                     entity,
                     yaw,
@@ -504,11 +507,14 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
                             float age, float fade, float life, float partial,
                             DefenseBarrierEntity.VisualPose pose, Vec3 hit,
                             Vec3 camRight, Vec3 camUp, FirstPersonView fpView) {
+        float deploy = Mth.clamp(age / 8.0F, 0.0F, 1.0F);
+        float grow = 0.2F + 0.8F * (float) Math.sin(deploy * Math.PI * 0.5);
         double R = DefenseBarrierEntity.DOME_RADIUS;
+        double scaledR = R * grow;
 
         // Layer A: Translucent dome body
         if (life > 0.0F) {
-            renderEnergyDomeShell(m, buffers, R * 0.985, age, fade, life, partial, hit, entity.hitAge(partial), fpView);
+            renderEnergyDomeShell(m, buffers, scaledR * 0.985, age, fade * grow, life, partial, hit, entity.hitAge(partial), fpView);
         }
 
         // Layer B: Hex tiles and glowing seams
@@ -516,12 +522,12 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
 
         // Layer C: Sweeping electric arc ribbon
         if (life > 0.0F) {
-            renderElectricArc(m, buffers, R, age, fade, fpView);
+            renderElectricArc(m, buffers, scaledR, age, fade * grow, fpView);
         }
 
         // Layer D: Impact hit flash and sparks
         float impact = entity.hitAge(partial);
-        if (impact < 14.0F) {
+        if (impact >= 0.0F && impact < 14.0F) {
             float impactProgress = Mth.clamp(impact / 14.0F, 0.0F, 1.0F);
             float impactFade = (float) Math.exp(-impact * 0.25) * fade * 0.95F;
             double sparkSize = 0.95 + impact * 0.16;
@@ -609,6 +615,7 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
             }
         }
 
+        applyBarrierUniforms(m, life, hitAge, life <= 0.0F ? (1.0F - fade) : 0.0F, true, hit, (float) r, false);
         flush(buffers, ZoltraakRenderTypes.DEFENSE_SURFACE);
     }
 
@@ -619,7 +626,8 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
         float deploy = Mth.clamp(age / 8.0F, 0.0F, 1.0F);
         float grow = 0.2F + 0.8F * (float) Math.sin(deploy * Math.PI * 0.5);
         double scaledRadius = radius * grow;
-        double hitAgeExpSurface = Math.exp(-hitAge * 0.32);
+        float safeHitAge = Math.max(0.0F, hitAge);
+        double hitAgeExpSurface = Math.exp(-safeHitAge * 0.32);
 
         double[] curX = new double[8];
         double[] curY = new double[8];
@@ -698,13 +706,14 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
 
             index++;
         }
+        applyBarrierUniforms(m, life, hitAge, life <= 0.0F ? (1.0F - fade) : 0.0F, true, hit, (float) scaledRadius, true);
         flush(buffers, ZoltraakRenderTypes.DEFENSE_SURFACE);
 
         // --- Pass 2: Glowing Neon Cyan Seams & Stress Cracks (LIGHT) ---
         VertexConsumer lines = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
         if (life > 0.0F) {
             double edgeR = scaledRadius * 1.0008;
-            double hitAgeExpEdge = Math.exp(-hitAge * 0.28);
+            double hitAgeExpEdge = Math.exp(-safeHitAge * 0.28);
             double lineWidthScale = fpView.phase2WidthScale();
             for (GeodesicDomeData.Edge edge : GeodesicDomeData.EDGES) {
                 Vec3 ep1 = edge.p1();
@@ -868,8 +877,9 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
         double size = DefenseBarrierEntity.CELL_RADIUS * grow;
         double insetSize = size * 0.88;
         float hitAgeVal = entity.hitAge(partial);
-        double hitExpSurface = Math.exp(-hitAgeVal * 0.35);
-        double hitExpEdge = Math.exp(-hitAgeVal * 0.28);
+        float safeHitAgeVal = Math.max(0.0F, hitAgeVal);
+        double hitExpSurface = Math.exp(-safeHitAgeVal * 0.35);
+        double hitExpEdge = Math.exp(-safeHitAgeVal * 0.28);
 
         // --- Pass 1: Inset Hexagonal Plate Faces & Bevel Facets (DEFENSE_SURFACE) ---
         VertexConsumer surface = buffers.getBuffer(ZoltraakRenderTypes.DEFENSE_SURFACE);
@@ -928,6 +938,7 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
 
             index++;
         }
+        applyBarrierUniforms(m, life, hitAgeVal, life <= 0.0F ? (1.0F - fade) : 0.0F, false, hit, (float) DefenseBarrierEntity.BARRIER_RADIUS, true);
         flush(buffers, ZoltraakRenderTypes.DEFENSE_SURFACE);
 
         // --- Pass 2: Neon Borders & Stress Cracks (LIGHT) ---
@@ -984,7 +995,7 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
 
         // Pass 3: Impact flash and sparks
         float impact = entity.hitAge(partial);
-        if (impact < 14.0F) {
+        if (impact >= 0.0F && impact < 14.0F) {
             float impactProgress = Mth.clamp(impact / 14.0F, 0.0F, 1.0F);
             float impactFade = (float) Math.exp(-impact * 0.28) * fade * 0.95F;
             double sparkSize = 0.85 + impact * 0.15;
@@ -1085,6 +1096,30 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
                 .setUv(1.0F, 0.0F).setColor(r, g, bl, alpha);
         b.addVertex(m, (float)(c.x - u.x + v.x), (float)(c.y - u.y + v.y), (float)(c.z - u.z + v.z))
                 .setUv(0.0F, 0.0F).setColor(r, g, bl, alpha);
+    }
+
+    private static void applyBarrierUniforms(Matrix4f m, float life, float hitAge, float shatter, boolean isDome, Vec3 hit, float radius, boolean isPlate) {
+        ShaderInstance shader = ZoltraakCinematicShaders.defenseBarrier;
+        if (shader == null) {
+            return;
+        }
+        float safeRadius = Math.max(0.5F, radius);
+        shader.safeGetUniform("BarrierState").set(
+                Mth.clamp(life, 0.0F, 1.0F),
+                Math.max(0.0F, hitAge),
+                Mth.clamp(shatter, 0.0F, 1.0F),
+                isDome ? 1.0F : 0.0F
+        );
+        SCRATCH_ORIGIN.set(0.0F, 0.0F, 0.0F);
+        m.transformPosition(SCRATCH_ORIGIN);
+        shader.safeGetUniform("BarrierOrigin").set(SCRATCH_ORIGIN.x, SCRATCH_ORIGIN.y, SCRATCH_ORIGIN.z, safeRadius);
+        if (hit != null) {
+            SCRATCH_IMPACT.set((float) hit.x, (float) hit.y, (float) hit.z);
+        } else {
+            SCRATCH_IMPACT.set(0.0F, 0.0F, 0.0F);
+        }
+        m.transformPosition(SCRATCH_IMPACT);
+        shader.safeGetUniform("ImpactPos").set(SCRATCH_IMPACT.x, SCRATCH_IMPACT.y, SCRATCH_IMPACT.z, isPlate ? 1.0F : 0.0F);
     }
 
     private static void flush(MultiBufferSource b, RenderType t) {

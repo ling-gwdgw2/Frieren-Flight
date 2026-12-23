@@ -94,24 +94,36 @@ void evaluateDiscOctaves(vec3 radialCoords, float timeSec, float speed, out floa
 }
 
 // Monotonically decaying photon-sphere corona anchored to the relativistic shadow (zero detached outer torus ring at any diskSize)
-void Haze(inout vec3 color, vec3 pos, float baseScale, float horizonThreshold, float alpha, float stepScale, float crit, float shadowAlive) {
+void Haze(inout vec3 color, vec3 pos, vec3 camDirLocal, float baseScale, float horizonThreshold, float alpha, float stepScale, float crit, float shadowAlive) {
     if (shadowAlive <= 0.001) return;
     float r = length(pos);
     float photonShellR = 0.72 * baseScale;
     float dShell = max(r - photonShellR, 0.0) / max(baseScale, 0.25);
     float innerMask = smoothstep(horizonThreshold * 1.05, photonShellR * 1.15, r);
-    float outerFade = exp(-dShell * dShell * 3.6) * smoothstep(2.6 * baseScale, 0.95 * baseScale, r);
+    float outerFade = exp(-dShell * dShell * 3.6) * (1.0 - smoothstep(0.95 * baseScale, 2.6 * baseScale, r));
     float corona = innerMask * outerFade / (dShell * dShell + 0.06);
-    vec3 col = mix(vec3(1.18, 0.86, 0.58), vec3(0.95, 1.15, 1.55), crit * crit * 0.45) * (1.0 + 0.95 * crit * crit);
 
-    color += col * corona * ((0.28 / 200.0) * stepScale * (1.0 - alpha) * shadowAlive);
+    // Subtle azimuthal relativistic beaming along the photon ring matching the approaching accretion disk side
+    float rXZ = length(pos.xz);
+    float hazeDoppler = 1.0;
+    vec3 hazeTintShift = vec3(1.0);
+    if (rXZ > 1.0e-4) {
+        vec3 orbDir = vec3(-pos.z, 0.0, pos.x) / rXZ;
+        float losHaze = clamp(dot(orbDir, camDirLocal), -1.0, 1.0);
+        hazeDoppler = 1.0 + losHaze * 0.16;
+        hazeTintShift = mix(vec3(1.08, 0.88, 0.74), vec3(0.92, 0.98, 1.12), losHaze * 0.5 + 0.5);
+    }
+
+    vec3 col = mix(vec3(1.18, 0.86, 0.58), vec3(0.95, 1.15, 1.55), crit * crit * 0.45) * hazeTintShift * (1.0 + 0.95 * crit * crit);
+
+    color += col * corona * ((0.28 / 200.0) * stepScale * (1.0 - alpha) * shadowAlive * hazeDoppler);
 }
 
 // GasDisc() anchored at the relativistic ISCO (baseScale) with outer extent driven by outerScale (diskSize)
 void GasDisc(
     inout vec3 color, inout float alpha,
     inout vec3 frontColor, inout float frontAlpha, bool isFrontSide,
-    vec3 prevPos, vec3 pos, float verticalStep,
+    vec3 prevPos, vec3 pos, vec3 camDirLocal, float verticalStep,
     float baseScale, float outerScale, float timeSec, float stepScale,
     float crit, float blastProg, bool isBlasting, float diskSurvive, float aberrationMode
 ) {
@@ -130,11 +142,13 @@ void GasDisc(
     // During instantaneous collapse transition (0..0.065), sweep surviving accretion plasma outward cleanly into the ejecta wave
     if (isBlasting) {
         float rXZ = max(length(evalPos.xz), 1.0e-4);
-        float shredOut = pow(clamp(blastProg / 0.065, 0.0, 1.0), 0.72) * 1.15 * baseScale;
+        float shredT = clamp(blastProg / 0.065, 0.0, 1.0);
+        float shredOut = pow(max(shredT, 1.0e-6), 0.72) * step(1.0e-6, shredT) * 1.15 * baseScale;
         evalPos.xz *= max(1.0 - shredOut / rXZ, 0.50);
     }
 
-    float critPinch = isBlasting ? 0.78 : mix(1.0, 0.78, pow(crit, 1.6));
+    float critPow16 = pow(max(crit, 1.0e-6), 1.6) * step(1.0e-6, crit);
+    float critPinch = isBlasting ? 0.78 : mix(1.0, 0.78, critPow16);
     float discInner = 0.55 * baseScale;
     float discWidth = 5.3 * outerScale * critPinch;
 
@@ -159,22 +173,27 @@ void GasDisc(
     coverage *= saturate(1.0 - abs(distFromDisc) / max(effThickness, 1.0e-5));
 
     // Radial thermal gradient across the accretion slab: fiery amber-orange outer dust -> white-gold core -> cool inner rim
-    vec3 thermalTint = mix(vec3(1.7, 1.1, 1.0), vec3(0.5, 0.6, 1.0), vec3(pow(radialGradient, 2.0)));
-    thermalTint *= mix(vec3(1.7, 0.5, 0.1), vec3(1.0), vec3(pow(radialGradient, 0.5)));
+    float radGradSq = radialGradient * radialGradient;
+    vec3 thermalTint = mix(vec3(1.7, 1.1, 1.0), vec3(0.5, 0.6, 1.0), vec3(radGradSq));
+    thermalTint *= mix(vec3(1.7, 0.5, 0.1), vec3(1.0), vec3(sqrt(max(radialGradient, 0.0))));
     if (crit > 0.01) {
-        thermalTint = mix(thermalTint, vec3(1.25, 1.32, 1.65), crit * crit * pow(radialGradient, 1.4) * 0.45);
+        float radPow14 = pow(max(radialGradient, 1.0e-6), 1.4) * step(1.0e-6, radialGradient);
+        thermalTint = mix(thermalTint, vec3(1.25, 1.32, 1.65), crit * crit * radPow14 * 0.45);
     }
 
     vec3 dustColorLit = MainColor * mix(vec3(1.0), thermalTint, 0.65);
 
-    float dustGlow = 1.0 / (pow(1.0 - radialGradient, 2.0) * 290.0 + 0.002);
+    float invRadGrad = 1.0 - radialGradient;
+    float dustGlow = 1.0 / (invRadGrad * invRadGrad * 290.0 + 0.002);
     vec3 dustColor = dustColorLit * dustGlow * 8.2;
 
     coverage = saturate(coverage * 0.7);
 
-    float fade = pow((abs(distFromCenter - discInner) + 0.4), 4.0) * 0.04;
-    float bloomFactor = 1.0 / (pow(distFromDisc, 2.0) * 40.0 + fade + 0.00002);
-    vec3 b = MainColor * pow(bloomFactor, 1.5) * thermalTint;
+    float fadeBase = abs(distFromCenter - discInner) + 0.4;
+    float fadeSq = fadeBase * fadeBase;
+    float fade = fadeSq * fadeSq * 0.04;
+    float bloomFactor = 1.0 / (distFromDisc * distFromDisc * 40.0 + fade + 0.00002);
+    vec3 b = MainColor * pow(max(bloomFactor, 1.0e-6), 1.5) * thermalTint;
 
     dustColor = mix(dustColor, b * 150.0, saturate(1.0 - coverage * 1.0));
     coverage = saturate(coverage + bloomFactor * bloomFactor * 0.1);
@@ -190,7 +209,8 @@ void GasDisc(
     radialCoords.z = distFromDisc * 1.5;
     radialCoords *= 0.95;
 
-    float speed = 0.06 * (1.0 + 1.65 * pow(crit, 1.5));
+    float critPow15 = pow(max(crit, 1.0e-6), 1.5) * step(1.0e-6, crit);
+    float speed = 0.06 * (1.0 + 1.65 * critPow15);
 
     float noise1;
     float noise2;
@@ -217,12 +237,22 @@ void GasDisc(
     // Seamless integer-period (2.0x per 2*PI) azimuthal UV for organic streak texture under GL_REPEAT
     float azimTurns = rawAngle * (1.0 / TWO_PI);
     vec2 streakUv = vec2(azimTurns * 2.0 + timeSec * speed * 0.075, radialCoords.x * 0.27);
-    dustColor *= pow(sampleOrganicStreak(streakUv), vec3(1.85)) * 4.0;
+    dustColor *= pow(max(sampleOrganicStreak(streakUv), vec3(1.0e-6)), vec3(1.85)) * 4.0;
 
-    if (aberrationMode > 1.5) {
-        float sideSign = clamp(-evalPos.x / max(length(evalPos.xz), 0.2), -1.0, 1.0);
-        dustColor *= vec3(1.0 - sideSign * 0.06, 1.0, 1.0 + sideSign * 0.08);
-    }
+    // Camera-relative Relativistic Doppler Beaming (Interstellar-calibrated Keplerian profile)
+    // Orbital tangent (-evalPos.z, 0, evalPos.x) / rPlanar matches visible streak advection,
+    // stays 100% neutral from top-down pole views, and follows camera azimuth across 360 deg.
+    vec3 orbitalDir = vec3(-evalPos.z, 0.0, evalPos.x) / rPlanar;
+    float losCos = clamp(dot(orbitalDir, camDirLocal), -1.0, 1.0);
+    float beta = mix(0.10, 0.36, pow(max(radialGradient, 1.0e-5), 0.65)) * (1.0 + 0.14 * crit);
+    float dopplerD = clamp(1.0 / max(1.0 - beta * losCos, 0.40), 0.55, 1.85);
+    float dopplerBeam = clamp(pow(dopplerD, 1.85), 0.46, 2.15);
+    float blueShift = clamp((dopplerD - 1.0) * 1.45, 0.0, 1.0);
+    float redShift = clamp((1.0 - dopplerD) * 1.85, 0.0, 1.0);
+    float chromaBoost = aberrationMode > 1.5 ? 1.35 : 1.0;
+    vec3 dopplerTint = mix(vec3(1.0), vec3(0.84, 0.96, 1.22), clamp(blueShift * 0.62 * chromaBoost, 0.0, 0.88));
+    dopplerTint = mix(dopplerTint, vec3(1.18, 0.70, 0.40), clamp(redShift * 0.70 * chromaBoost, 0.0, 0.90));
+    dustColor *= dopplerTint * dopplerBeam;
 
     if (crit > 0.001) {
         dustColor *= (1.0 + 1.15 * crit * crit);
@@ -236,7 +266,7 @@ void GasDisc(
     // Couple background sky opacity strictly to actual glowing plasma brightness + core density so faint outer dust never turns black over bright skies
     float stepLuma = dot(dustColor, vec3(0.299, 0.587, 0.114));
     float emissionOpacityMask = smoothstep(2.0, 30.0, stepLuma);
-    float alphaCoverage = coverage * emissionOpacityMask * mix(0.02, 0.90, pow(radialGradient, 2.0));
+    float alphaCoverage = coverage * emissionOpacityMask * mix(0.02, 0.90, radGradSq);
 
     vec3 stepEmission = (1.0 - alpha) * dustColor * coverage;
     color += stepEmission;
@@ -258,7 +288,8 @@ void integrateShockShellSegment(
     float dt = (segEnd - segStart) / float(sampleCount);
     float shellSpan = max(rOut - rIn, 0.15);
     float cool = smoothstep(0.06, 0.74, blastProg);
-    float shellLife = smoothstep(0.0, 0.030, blastProg) * pow(1.0 - smoothstep(0.28, 0.86, blastProg), 1.25);
+    float shellDecay = 1.0 - smoothstep(0.28, 0.86, blastProg);
+    float shellLife = smoothstep(0.0, 0.030, blastProg) * pow(max(shellDecay, 1.0e-6), 1.25) * step(1.0e-6, shellDecay);
     // Volumetric plasma interior stays semi-transparent while analytic crest supplies a clean, stipple-free supersonic rim
     float intensity = (12.5 / shellSpan) * mix(1.55, 0.42, smoothstep(0.03, 0.68, blastProg)) * shellLife;
 
@@ -278,12 +309,14 @@ void integrateShockShellSegment(
         float shellRel = clamp((rDist - rIn) / shellSpan, 0.0, 1.0);
 
         // Smooth wide volumetric bell across wall thickness (analytic rim crest handles the sharp Mach skin without stipple)
-        float body = pow(max(sin(shellRel * PI), 0.0), 1.25);
+        float bodyBase = max(sin(shellRel * PI), 0.0);
+        float body = pow(max(bodyBase, 1.0e-6), 1.25) * step(1.0e-6, bodyBase);
 
         vec3 dirU = p / max(rDist, 1.0e-4);
         // Strong Fresnel/grazing weight keeps the bubble interior clear over dark starry space
         float mu = abs(dot(dirU, rdLocal));
-        float grazing = mix(0.030, 0.78, pow(clamp(1.0 - mu, 0.0, 1.0), 2.15));
+        float grazingBase = clamp(1.0 - mu, 0.0, 1.0);
+        float grazing = mix(0.030, 0.78, pow(max(grazingBase, 1.0e-6), 2.15) * step(1.0e-6, grazingBase));
         float baseWeight = body * grazing;
         if (baseWeight <= 0.0005) {
             continue;
@@ -296,7 +329,8 @@ void integrateShockShellSegment(
         float r2 = 1.0 - abs(noise(rotDir * 15.5 + vec3(r1 * 1.4, -blastProg * 3.1, r1 * 0.9)));
         float r3 = 1.0 - abs(noise(rotDir * 32.0 - vec3(r2 * 0.9, blastProg * 4.4, r1 * 1.1)));
         float ridge = clamp(r1 * 0.44 + r2 * 0.34 + r3 * 0.22, 0.0, 1.0);
-        float filaments = pow(smoothstep(0.36, 0.95, ridge), 1.75) * 1.50;
+        float filBase = smoothstep(0.36, 0.95, ridge);
+        float filaments = pow(max(filBase, 1.0e-6), 1.75) * step(1.0e-6, filBase) * 1.50;
 
         float wallProfile = baseWeight * filaments;
 
@@ -319,7 +353,8 @@ void evaluateRelativisticDetonation(
     float sedov = pow(max(blastProg, 1.0e-4), 0.54);
     float shockR = 0.42 * baseScale + 12.2 * sedov;
     float shellHalfThick = mix(0.16, 0.64, sedov);
-    float shellLife = smoothstep(0.0, 0.030, blastProg) * pow(1.0 - smoothstep(0.28, 0.86, blastProg), 1.25);
+    float shellDecay = 1.0 - smoothstep(0.28, 0.86, blastProg);
+    float shellLife = smoothstep(0.0, 0.030, blastProg) * pow(max(shellDecay, 1.0e-6), 1.25) * step(1.0e-6, shellDecay);
 
     vec3 blastColor = vec3(0.0);
     float blastAlpha = 0.0;
@@ -330,10 +365,13 @@ void evaluateRelativisticDetonation(
         float tCore = clamp(-dot(roLocal, rdLocal), 0.0, sceneDistUnits);
         vec3 pClosest = roLocal + rdLocal * tCore;
         float bCore = length(pClosest);
-        float snapPeak = exp(-pow((blastProg - 0.018) / 0.042, 2.0));
-        float rCore = mix(0.09, 0.26, pow(clamp(blastProg * 3.5, 0.0, 1.0), 0.55)) * baseScale;
-        float coreGlow = 1.0 / (pow(bCore / max(rCore, 0.03), 3.0) + 0.045);
-        coreGlow *= smoothstep(3.4 * rCore, 0.25 * rCore, bCore);
+        float snapDelta = (blastProg - 0.018) / 0.042;
+        float snapPeak = exp(-(snapDelta * snapDelta));
+        float coreGrowT = clamp(blastProg * 3.5, 0.0, 1.0);
+        float rCore = mix(0.09, 0.26, pow(max(coreGrowT, 1.0e-6), 0.55) * step(1.0e-6, coreGrowT)) * baseScale;
+        float coreRatio = bCore / max(rCore, 0.03);
+        float coreGlow = 1.0 / (coreRatio * coreRatio * coreRatio + 0.045);
+        coreGlow *= (1.0 - smoothstep(0.25 * rCore, 3.4 * rCore, bCore));
 
         float coreWisp = noise(normalize(pClosest + 1.0e-4) * 5.2 - rdLocal * 0.45 - vec3(0.0, blastProg * 3.0, 0.0)) * 0.28 + 0.78;
         vec3 earlyWhiteBlue = mix(vec3(0.84, 1.14, 1.84), vec3(1.56, 1.38, 1.20), smoothstep(0.0, 0.055, blastProg));
@@ -402,7 +440,8 @@ void evaluateRelativisticDetonation(
     }
 
     // 3. Analytic Shattered Equatorial Accretion Ejecta Ring (100% continuous spiral streaks, zero raymarch striping)
-    float eqLife = smoothstep(0.008, 0.042, blastProg) * pow(1.0 - smoothstep(0.26, 0.78, blastProg), 1.35);
+    float eqDecay = 1.0 - smoothstep(0.26, 0.78, blastProg);
+    float eqLife = smoothstep(0.008, 0.042, blastProg) * pow(max(eqDecay, 1.0e-6), 1.35) * step(1.0e-6, eqDecay);
     if (eqLife > 0.002) {
         float eqFront = mix(0.60 * baseScale, shockR * 0.90, smoothstep(0.0, 0.14, blastProg));
         float eqWidth = mix(0.34, 1.18, sedov) * baseScale;
@@ -426,12 +465,13 @@ void evaluateRelativisticDetonation(
                 float azimTurns = atan2(-pEq.x, -pEq.z) * (1.0 / TWO_PI);
                 vec2 streakUv1 = vec2(azimTurns * 2.0 - log(max(rPlanar, 0.3)) * 0.25 - blastProg * 0.42, rPlanar * 0.11);
                 vec2 streakUv2 = vec2(azimTurns * 3.0 - log(max(rPlanar, 0.3)) * 0.18 - blastProg * 0.58 + 0.37, rPlanar * 0.19);
-                vec3 streak = pow(sampleOrganicStreak(streakUv1), vec3(2.05)) * 1.45
-                            + pow(sampleOrganicStreak(streakUv2), vec3(2.35)) * 1.25;
+                vec3 streak = pow(max(sampleOrganicStreak(streakUv1), vec3(1.0e-6)), vec3(2.05)) * 1.45
+                            + pow(max(sampleOrganicStreak(streakUv2), vec3(1.0e-6)), vec3(2.35)) * 1.25;
 
                 vec3 eqWarm = mix(vec3(1.68, 1.24, 0.72), vec3(1.42, 0.56, 0.18), smoothstep(0.08, 0.64, blastProg));
                 vec3 eqCrest = mix(vec3(1.75, 1.48, 1.15), eqWarm, smoothstep(0.12, 0.55, blastProg));
-                float leadingEdge = exp(-pow((rNorm - 0.15) / 0.35, 2.0));
+                float leadDelta = (rNorm - 0.15) / 0.35;
+                float leadingEdge = exp(-(leadDelta * leadDelta));
                 vec3 eqCol = mix(eqWarm * streak, eqCrest, leadingEdge * 0.55);
 
                 blastColor += eqCol * (ringProf * optThick * 135.0 * eqLife);
@@ -489,20 +529,26 @@ void main() {
     float timeSec = HoleState.z;
     float swallowed = clamp(HoleState.w, 0.0, 10.0);
 
-    float sceneDistance = 1.0e9;
     float depth = texture(DepthSampler, vUv).r;
-    if (depth > 0.0001 && depth < SKY_DEPTH_THRESHOLD) {
-        vec4 sceneClip = vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    float sceneDistance = 1.0e9;
+    bool isActualSky = (depth >= SKY_DEPTH_THRESHOLD);
+    if (!isActualSky) {
+        vec4 sceneClip = vec4(vUv * 2.0 - 1.0, clamp(depth, 0.0, SKY_DEPTH_THRESHOLD) * 2.0 - 1.0, 1.0);
         vec4 sceneEye = InverseProjectionMat * sceneClip;
         if (abs(sceneEye.w) > 1.0e-6 && (sceneEye.z / sceneEye.w) < 0.0) {
             sceneDistance = length(sceneEye.xyz / sceneEye.w);
+            if (sceneDistance >= 350.0) {
+                isActualSky = true;
+            }
+        } else {
+            sceneDistance = 0.05;
         }
     }
 
-    bool isActualSky = (depth >= SKY_DEPTH_THRESHOLD) || (sceneDistance >= 350.0);
-
     float massScale = 1.0 + min(swallowed * 0.014, 0.22);
-    float baseScale = mix(0.35, 1.0, openFactor) * massScale;
+    float openGrowth = isBlasting ? openFactor : smoothstep(0.0, 0.88, openFactor);
+    float minScale = isBlasting ? 0.35 : 0.16;
+    float baseScale = mix(minScale, 1.0, openGrowth) * massScale;
     float outerScale = clamp(DiskShape.y / 22.0, 0.45, 1.80) * baseScale;
     float uScale = max(rg * 1.65, 0.05);
     float boundRadius = max(7.5, 6.2 * outerScale + 1.5);
@@ -631,13 +677,13 @@ void main() {
                 bool isFrontSide = (dot(raypos, camDirLocal) > 0.02);
                 GasDisc(
                     color, alpha, frontColor, frontAlpha, isFrontSide,
-                    prevPos, raypos, verticalStep,
+                    prevPos, raypos, camDirLocal, verticalStep,
                     baseScale, outerScale, timeSec, stepScale,
                     crit, blastProg, isBlasting, diskSurvive, aberrationMode
                 );
             }
             if (rNow < maxHazeR) {
-                Haze(color, raypos, baseScale, horizonThreshold, alpha, stepScale, crit, shadowAlive);
+                Haze(color, raypos, camDirLocal, baseScale, horizonThreshold, alpha, stepScale, crit, shadowAlive);
             }
         }
 

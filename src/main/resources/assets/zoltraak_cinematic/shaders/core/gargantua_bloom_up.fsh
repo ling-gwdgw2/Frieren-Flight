@@ -23,15 +23,12 @@ vec4 cubic(float x) {
 
 vec3 bicubicFetch(sampler2D tex, vec2 coord, vec2 invRes) {
     vec2 res = 1.0 / max(invRes, vec2(1.0e-5));
-    coord = clamp(coord, 0.001, 0.999) * res;
+    coord = clamp(coord, 0.001, 0.999) * res - 0.5;
 
     float fx = fract(coord.x);
     float fy = fract(coord.y);
     coord.x -= fx;
     coord.y -= fy;
-
-    fx -= 0.5;
-    fy -= 0.5;
 
     vec4 xcubic = cubic(fx);
     vec4 ycubic = cubic(fy);

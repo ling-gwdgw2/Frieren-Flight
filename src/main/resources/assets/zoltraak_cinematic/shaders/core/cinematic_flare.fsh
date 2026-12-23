@@ -6,35 +6,41 @@ uniform vec4 ColorModulator;
 
 in vec2 uv;
 in vec4 vertexColor;
-in vec3 viewPosition;
 
 out vec4 fragColor;
 
 void main() {
     vec2 p = uv * 2.0 - 1.0;
     float r = length(p);
+    float rAA = clamp(fwidth(r), 0.002, 0.06);
 
     // 1. Fade smoothly before quad edges
     float streakY = abs(p.y);
     float streakX = abs(p.x);
-    float edgeFadeX = smoothstep(1.0, 0.75, streakX);
-    float edgeFadeY = smoothstep(1.0, 0.75, streakY);
+    float edgeFadeX = 1.0 - smoothstep(0.75, 1.0, streakX);
+    float edgeFadeY = 1.0 - smoothstep(0.75, 1.0, streakY);
     float quadMask = edgeFadeX * edgeFadeY;
 
-    // 2. Core glow and soft outer halo
+    // 2. Core glow and soft outer halo (strictly non-negative pow bases + explicit squares)
     float radialMask = 1.0 - smoothstep(0.85, 1.0, r);
-    float core = exp(-pow(r * 4.5, 2.0)) * radialMask;
-    float mantle = exp(-pow(r * 2.2, 1.8)) * 0.70 * radialMask;
+    float rCore = r * 4.5;
+    float core = exp(-(rCore * rCore)) * radialMask;
+    float mantle = exp(-pow(max(r * 2.2, 1.0e-5), 1.8)) * 0.70 * radialMask;
     float aura = exp(-r * 3.5) * 0.40 * radialMask;
 
-    // 3. Horizontal lens flare streak and cross glints
-    float streak = exp(-pow(streakY * 18.0, 1.6)) * exp(-pow(streakX * 1.5, 2.0)) * 0.65 * quadMask;
-    float glintH = exp(-streakY * 36.0) * exp(-streakX * 2.8) * 0.45 * quadMask;
-    float glintV = exp(-streakX * 36.0) * exp(-streakY * 2.8) * 0.22 * quadMask;
+    // 3. Horizontal lens flare streak and fwidth-stabilized cross glints
+    float glintScale = 1.0 / (1.0 + rAA * 12.0);
+    float sx15 = streakX * 1.5;
+    float streak = exp(-pow(max(streakY * 18.0, 1.0e-5), 1.6)) * exp(-(sx15 * sx15)) * 0.65 * quadMask;
+    float glintSharp = mix(36.0, 16.0, clamp(rAA * 14.0, 0.0, 1.0));
+    float glintH = exp(-streakY * glintSharp) * exp(-streakX * 2.8) * 0.45 * glintScale * quadMask;
+    float glintV = exp(-streakX * glintSharp) * exp(-streakY * 2.8) * 0.22 * glintScale * quadMask;
 
     // 4. Red/blue color fringe along the streak
-    float streakRed = exp(-pow(streakY * 15.0, 1.6)) * exp(-pow(streakX * 1.35, 2.0)) * 0.25 * quadMask;
-    float streakBlue = exp(-pow(streakY * 21.0, 1.6)) * exp(-pow(streakX * 1.65, 2.0)) * 0.25 * quadMask;
+    float sx135 = streakX * 1.35;
+    float sx165 = streakX * 1.65;
+    float streakRed = exp(-pow(max(streakY * 15.0, 1.0e-5), 1.6)) * exp(-(sx135 * sx135)) * 0.25 * quadMask;
+    float streakBlue = exp(-pow(max(streakY * 21.0, 1.0e-5), 1.6)) * exp(-(sx165 * sx165)) * 0.25 * quadMask;
 
     // 5. Glow texture sample (multiplied by alpha to avoid square edges)
     vec4 texSample = texture(Sampler0, uv);

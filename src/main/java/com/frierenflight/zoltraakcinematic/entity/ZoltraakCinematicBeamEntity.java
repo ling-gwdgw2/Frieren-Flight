@@ -5,7 +5,6 @@ import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
-import net.minecraft.sounds.SoundEvents;
 import io.redspace.ironsspellbooks.damage.DamageSources;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -78,6 +77,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     public static final int LIFETIME = 46; // Full 2.3 seconds duration
     public static final int FIRE_TICK = 14; // 0.70-second charge phase before beam discharge
+    public static final float SINGLE_BEAM_SPEED = 24.0F; // Synced blocks/tick for Single/Black visual head & impact timing
 
     private LivingEntity owner;
     private UUID ownerUUID;
@@ -376,7 +376,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     @Override
     public float impactAge() {
         float dist = impact() ? getImpactDist() : (float) length();
-        return mode() == ZoltraakMode.LARGE ? largeImpactTime() : 14.0F + (dist / 12.0F);
+        return mode() == ZoltraakMode.LARGE ? largeImpactTime() : 14.0F + (dist / SINGLE_BEAM_SPEED);
     }
 
     @Override
@@ -406,7 +406,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     @Override
     public double beamFront(float partial) {
-        return Math.min(length(), Math.max(0.0, mode() == ZoltraakMode.LARGE ? (rawAge(partial) - 20.0F) * 2.5 : (age(partial) - 14.0F) * 12.0));
+        return Math.min(length(), Math.max(0.0, mode() == ZoltraakMode.LARGE ? (rawAge(partial) - 20.0F) * 2.5 : (age(partial) - 14.0F) * SINGLE_BEAM_SPEED));
     }
 
     @Override
@@ -530,9 +530,8 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         setBoundingBox(new AABB(start, end).inflate(5.25));
 
         if (!level().isClientSide && tickCount == 1) {
-            float pitch = black() ? 0.75f : 1.0f;
-            level().playSound(null, getX(), getY(), getZ(), ModCinematicSounds.ZOLTRAAK_CHARGE.get(), SoundSource.PLAYERS, 1.4f, pitch);
-            level().playSound(null, getX(), getY(), getZ(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 1.2f, 0.85f * pitch);
+            float pitch = black() ? 0.78f : 1.0f;
+            level().playSound(null, getX(), getY(), getZ(), ModCinematicSounds.ZOLTRAAK_CHARGE.get(), SoundSource.PLAYERS, 1.5f, pitch);
         }
 
         int fireTick = mode().charge;
@@ -597,26 +596,23 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                 end = start.add(look.scale(currentLength));
 
                 boolean isLarge = mode() == ZoltraakMode.LARGE;
-                float lightningPitch = isLarge ? 1.4f : (black() ? 1.6f : 1.9f);
 
-                // Origin / Caster discharge sounds (custom synthesized Zoltraak beam + subtle lightning crack accent)
+                // Pure custom Zoltraak beam discharge audio (zero vanilla lightning/sonic overlays)
                 level().playSound(null, getX(), getY(), getZ(),
                         (isLarge ? ModCinematicSounds.ZOLTRAAK_GREAT_FIRE.get() : ModCinematicSounds.ZOLTRAAK_FIRE.get()),
-                        SoundSource.PLAYERS, isLarge ? 2.8f : 2.0f,
+                        SoundSource.PLAYERS, isLarge ? 2.8f : 2.2f,
                         isLarge ? (black() ? 0.9f : 1.0f) : (black() ? 0.78f : 1.0f));
-                level().playSound(null, getX(), getY(), getZ(), SoundEvents.LIGHTNING_BOLT_IMPACT, SoundSource.PLAYERS, isLarge ? 0.75f : 0.55f, lightningPitch);
 
                 boolean didImpact = this.entityData.get(DATA_DID_IMPACT);
                 float impactDist = this.entityData.get(DATA_IMPACT_DIST);
                 Vec3 impactPos = start.add(look.scale(impactDist));
 
-                // Target impact explosion sounds ONLY if an obstacle was hit
+                // Target impact explosion sound ONLY if an obstacle was hit
                 if (didImpact) {
                     level().playSound(null, impactPos.x, impactPos.y, impactPos.z,
                             ModCinematicSounds.ZOLTRAAK_IMPACT.get(),
-                            SoundSource.PLAYERS, isLarge ? 2.8f : 1.9f,
-                            (black() ? 0.75f : 1.0f) * (isLarge ? 0.78f : 1.0f));
-                    level().playSound(null, impactPos.x, impactPos.y, impactPos.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, isLarge ? 1.15f : 0.80f, isLarge ? 0.95f : 1.25f);
+                            SoundSource.PLAYERS, isLarge ? 2.8f : 2.1f,
+                            (black() ? 0.78f : 1.0f) * (isLarge ? 0.82f : 1.0f));
                 }
 
                 if (owner != null) {

@@ -69,6 +69,12 @@ public class GargantuaSpell extends AbstractSpell {
     }
 
     @Override
+    public Optional<net.minecraft.sounds.SoundEvent> getCastFinishSound() {
+        // GargantuaEntity plays its own Act 1 rupture & Act 2 rumble cues; suppress school default overlap
+        return Optional.empty();
+    }
+
+    @Override
     public AnimationHolder getCastStartAnimation() {
         return SpellAnimations.CHARGE_ANIMATION;
     }

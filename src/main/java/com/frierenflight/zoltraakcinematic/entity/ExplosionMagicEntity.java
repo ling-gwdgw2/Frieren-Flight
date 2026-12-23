@@ -15,7 +15,6 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -192,23 +191,15 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
             int pillarDropTick = Math.max(skyLockTick + 2, Math.round(15.0f * timeScale));
             int detonateTick = getDetonateTick();
 
-            // Stage 1 (t = 1): Vanilla fiery launch + beacon resonance along diagonal sky beam
+            // Stage 1-2 (t = 1..skyLockTick): Dedicated crimson diagonal launch + sky apex lens-flare lock
             if (this.tickCount == 1) {
                 Vec3 s = getStartPos();
-                serverLevel.playSound(null, s.x, s.y, s.z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 2.2f, 0.85f * pitchScale);
-                serverLevel.playSound(null, s.x, s.y, s.z, ModCinematicSounds.EXPLOSION_LAUNCH.get(), SoundSource.PLAYERS, 2.4f, 1.35f * pitchScale);
+                serverLevel.playSound(null, s.x, s.y, s.z, ModCinematicSounds.EXPLOSION_LAUNCH.get(), SoundSource.PLAYERS, 2.8f, 1.0f * pitchScale);
             }
-            // Stage 2 (t = 7): Sky apex horizontal lens-flare lock (vanilla beacon chime)
-            if (this.tickCount == skyLockTick) {
-                Vec3 tPos = getTargetPos();
-                double apexY = tPos.y + 22.0 + getRadius() * 2.15;
-                serverLevel.playSound(null, tPos.x, apexY, tPos.z, SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 2.8f, 1.55f);
-            }
-            // Stage 3 (t = 15..28): Vanilla thunder pillar slam + warden sonic charge compression into custom detonation
+            // Stage 3 (t = 15..28): Dedicated orbital crimson pillar drop + vacuum constriction into custom detonation
             if (this.tickCount == pillarDropTick) {
                 Vec3 tPos = getTargetPos();
-                serverLevel.playSound(null, tPos.x, tPos.y, tPos.z, ModCinematicSounds.EXPLOSION_PILLAR.get(), SoundSource.PLAYERS, 3.2f, 0.88f * pitchScale);
-                serverLevel.playSound(null, tPos.x, tPos.y, tPos.z, SoundEvents.WARDEN_SONIC_CHARGE, SoundSource.PLAYERS, 2.6f, 1.50f * pitchScale);
+                serverLevel.playSound(null, tPos.x, tPos.y, tPos.z, ModCinematicSounds.EXPLOSION_PILLAR.get(), SoundSource.PLAYERS, 3.2f, 1.0f * pitchScale);
             }
 
             if (this.tickCount >= detonateTick && !this.blastResolved) {

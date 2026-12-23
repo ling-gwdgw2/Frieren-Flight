@@ -10,10 +10,8 @@ uniform mat4 ProjMat;
 
 out vec2 uv;
 out vec4 vertexColor;
-out vec3 viewPosition;
 
 void main() {
-    viewPosition = (ModelViewMat * vec4(Position, 1.0)).xyz;
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
     gl_Position.z -= 0.0008 * gl_Position.w;
     gl_Position.z = min(gl_Position.z, gl_Position.w * 0.9995);

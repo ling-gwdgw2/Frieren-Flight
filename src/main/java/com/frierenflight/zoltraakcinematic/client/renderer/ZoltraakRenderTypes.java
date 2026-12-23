@@ -105,7 +105,6 @@ public final class ZoltraakRenderTypes extends RenderType {
       false,
       CompositeState.builder()
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.magicCircle))
-         .setTextureState(new TextureStateShard(TEX_CIRCLE, true, false))
          .setTransparencyState(ADD)
          .setCullState(NO_CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)
@@ -318,7 +317,6 @@ public final class ZoltraakRenderTypes extends RenderType {
       false,
       CompositeState.builder()
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.blackMagicCircle))
-         .setTextureState(new TextureStateShard(TEX_CIRCLE, true, false))
          .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
          .setCullState(NO_CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)

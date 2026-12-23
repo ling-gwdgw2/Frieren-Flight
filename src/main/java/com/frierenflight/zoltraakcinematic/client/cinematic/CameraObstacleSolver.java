@@ -25,12 +25,16 @@ public final class CameraObstacleSolver {
     private CameraObstacleSolver() {}
 
     public static Vec3 solve(Minecraft mc, Vec3 desiredPos, Vec3 focalTarget) {
+        return solve(mc, desiredPos, focalTarget, 1.0f);
+    }
+
+    public static Vec3 solve(Minecraft mc, Vec3 desiredPos, Vec3 focalTarget, float partialTick) {
         ClientLevel level = mc.level;
         if (level == null) {
             return desiredPos;
         }
 
-        Vec3 playerEye = mc.player != null ? mc.player.getEyePosition(1.0f) : focalTarget;
+        Vec3 playerEye = mc.player != null ? mc.player.getEyePosition(partialTick) : focalTarget;
         boolean closeToPlayer = desiredPos.distanceToSqr(playerEye) <= 256.0;
         Vec3 rayOrigin = closeToPlayer ? playerEye : focalTarget;
 

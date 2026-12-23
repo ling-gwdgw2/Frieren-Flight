@@ -14,7 +14,154 @@ public final class SpellMath {
     public static final int DEFAULT_BEAM_LIFETIME = 46;
     public static final int LARGE_BEAM_LIFETIME = 126;
 
+    // 24-Circle Wide Celestial Wing Array (3 Concentric Sweeping Arcs: 5 Inner + 9 Mid + 10 Outer)
+    // Spans 14.10m wide x 6.30m tall, concave forward sweep Z=+0.45..+1.75m, min 2D rim-to-rim gap >= 0.59m.
+    public static final int BARRAGE_CIRCLE_COUNT = 24;
+    public static final int BARRAGE_BLOOM_TICKS = 16;
+    public static final float BARRAGE_CIRCLE_BLOOM_DURATION = 5.0f;
+    public static final int BARRAGE_INITIAL_DELAY = 5;
+
+    public static final Vec3[] BARRAGE_CIRCLE_OFFSETS = new Vec3[] {
+            // Arc 1: Inner Sanctuary Halo (5 circles — staggered foreground/midground depth for cinematic parallax)
+            new Vec3( 2.45,  0.45,  0.75), // 0: Inner Right Shoulder (hero)
+            new Vec3(-2.45,  0.45,  0.75), // 1: Inner Left Shoulder (hero)
+            new Vec3( 1.85,  2.15,  0.35), // 2: Inner Upper Right (accent deep)
+            new Vec3(-1.85,  2.15,  0.35), // 3: Inner Upper Left (accent deep)
+            new Vec3( 0.00,  2.75,  0.60), // 4: Inner Center Crown (hero)
+
+            // Arc 2: Mid Celestial Wing Arch (9 circles — sweeping mid halo with varied Z parallax)
+            new Vec3( 4.70, -0.20,  1.45), // 5: Mid Lower Right (accent forward)
+            new Vec3(-4.70, -0.20,  1.45), // 6: Mid Lower Left (accent forward)
+            new Vec3( 4.45,  1.65,  0.95), // 7: Mid Wing Right (hero)
+            new Vec3(-4.45,  1.65,  0.95), // 8: Mid Wing Left (hero)
+            new Vec3( 3.55,  3.25,  1.25), // 9: Mid Upper Right
+            new Vec3(-3.55,  3.25,  1.25), // 10: Mid Upper Left
+            new Vec3( 2.00,  4.25,  0.65), // 11: Mid High Right (hero)
+            new Vec3(-2.00,  4.25,  0.65), // 12: Mid High Left (hero)
+            new Vec3( 0.00,  4.70,  0.95), // 13: Mid Apex Crown (grand hero)
+
+            // Arc 3: Outer Grand Wing Array (10 circles — monumental 14.1m anime wingspan)
+            new Vec3( 7.05, -0.15,  1.95), // 14: Outer Lower Wingtip Right (accent)
+            new Vec3(-7.05, -0.15,  1.95), // 15: Outer Lower Wingtip Left (accent)
+            new Vec3( 6.80,  1.80,  1.40), // 16: Outer Mid Wing Right (hero)
+            new Vec3(-6.80,  1.80,  1.40), // 17: Outer Mid Wing Left (hero)
+            new Vec3( 5.85,  3.65,  1.75), // 18: Outer Upper Wing Right
+            new Vec3(-5.85,  3.65,  1.75), // 19: Outer Upper Wing Left
+            new Vec3( 4.25,  5.15,  1.15), // 20: Outer High Arch Right (hero)
+            new Vec3(-4.25,  5.15,  1.15), // 21: Outer High Arch Left (hero)
+            new Vec3( 2.15,  6.15,  1.50), // 22: Outer Twin Crown Right
+            new Vec3(-2.15,  6.15,  1.50)  // 23: Outer Twin Crown Left
+    };
+
+    // Organic FRICKE-style scale variety (0.46m accent -> 0.70m hero crown, min 2D rim gap >= 0.57m)
+    public static final float[] BARRAGE_CIRCLE_SCALES = new float[] {
+            // Arc 1 (5 circles)
+            0.64f, 0.64f, 0.48f, 0.48f, 0.68f,
+            // Arc 2 (9 circles)
+            0.48f, 0.48f, 0.62f, 0.62f, 0.52f, 0.52f, 0.62f, 0.62f, 0.70f,
+            // Arc 3 (10 circles)
+            0.46f, 0.46f, 0.60f, 0.60f, 0.50f, 0.50f, 0.64f, 0.64f, 0.58f, 0.58f
+    };
+
+    // Outward cascading bloom start tick per circle (each circle finishes opening ~1-2 ticks before its Wave 0 shot)
+    public static final float[] BARRAGE_BLOOM_START_TICKS = new float[] {
+            0.0f, 0.0f, 0.8f, 0.8f, 1.6f,
+            2.4f, 2.4f, 3.3f, 3.3f, 4.2f, 4.2f, 5.1f, 5.1f, 6.0f,
+            6.9f, 6.9f, 7.9f, 7.9f, 8.9f, 8.9f, 9.9f, 9.9f, 10.9f, 10.9f
+    };
+
+    // Alternating Right <-> Left cross-tier firing permutation for sustained waves (cycle >= 1)
+    private static final int[] BARRAGE_SUSTAINED_FIRE_ORDER = new int[] {
+            14, 1, 7, 23, 2, 17, 11, 6, 20, 3, 4, 15,
+            9, 21, 0, 19, 13, 8, 22, 10, 16, 12, 5, 18
+    };
+
     private SpellMath() {}
+
+    /** Returns [0..1] bloom progress for an individual barrage circle at {@code introTime} ticks. */
+    public static float barrageCircleBloomProgress(float introTime, int circleIndex) {
+        if (circleIndex < 0 || circleIndex >= BARRAGE_CIRCLE_COUNT) {
+            return 0.0f;
+        }
+        float start = BARRAGE_BLOOM_START_TICKS[circleIndex];
+        return Mth.clamp((introTime - start) / BARRAGE_CIRCLE_BLOOM_DURATION, 0.0f, 1.0f);
+    }
+
+    /** Smooth radial outward fan-out multiplier (0.72 -> 1.00) as each circle unfurls into position. */
+    public static float barrageCircleFanScale(float circleBloom) {
+        float t = Mth.clamp(circleBloom, 0.0f, 1.0f);
+        float inv = 1.0f - t;
+        float easeOutCubic = 1.0f - (inv * inv * inv);
+        return 0.72f + 0.28f * easeOutCubic;
+    }
+
+    /** Cumulative sequential bolts scheduled strictly before tick {@code step} (>= 0) for a 24-circle cycle. */
+    public static int barrageScheduledShotsBefore(int step, int cycleTicks) {
+        if (step <= 0) {
+            return 0;
+        }
+        int safeCycle = Math.max(2, cycleTicks);
+        return (int) (((long) step * (long) BARRAGE_CIRCLE_COUNT) / (long) safeCycle);
+    }
+
+    /** Number of sequential barrage bolts launched on tick {@code step} (>= 0) for a 24-circle cycle. */
+    public static int barrageShotCountForStep(int step, int cycleTicks) {
+        if (step < 0) {
+            return 0;
+        }
+        return barrageScheduledShotsBefore(step + 1, cycleTicks) - barrageScheduledShotsBefore(step, cycleTicks);
+    }
+
+    /** Maps a global sequential shot number (0, 1, 2, ...) to its firing circle index in [0..23]. */
+    public static int barrageCircleIndexForShot(int shotNumber) {
+        int safeShot = Math.max(0, shotNumber);
+        int cycle = safeShot / BARRAGE_CIRCLE_COUNT;
+        int posInCycle = safeShot % BARRAGE_CIRCLE_COUNT;
+        if (cycle == 0) {
+            // Opening wave chases the outward-blooming circles from Inner Halo -> Mid Arch -> Outer Wings
+            return posInCycle;
+        }
+        // Sustained waves alternate across opposite wings and tiers for cinematic rapid-fire cadence
+        int rotated = (posInCycle + ((cycle - 1) * 5)) % BARRAGE_CIRCLE_COUNT;
+        return BARRAGE_SUSTAINED_FIRE_ORDER[rotated];
+    }
+
+    /**
+     * Computes a smooth pitch tilt for the 24-circle barrage halo.
+     * Airborne casters follow 60% of look pitch for aerial dives/climbs; grounded casters cap downward
+     * pitch at +16 deg so lower wing circles never dip into the floor.
+     */
+    public static float computeBarragePitchDegrees(float xRot, boolean airborne) {
+        if (airborne) {
+            return Mth.clamp(xRot * 0.60f, -48.0f, 52.0f);
+        }
+        if (xRot < 0.0f) {
+            return Mth.clamp(xRot * 0.55f, -45.0f, 0.0f);
+        }
+        return Mth.clamp(xRot * 0.22f, 0.0f, 16.0f);
+    }
+
+    /** Computes the 3D world position of barrage circle {@code circleIndex} in a pitch-aware caster frame. */
+    public static Vec3 computeBarrageCircleWorldPos(Vec3 eyePos, float yRot, float xRot, boolean airborne,
+                                                    int circleIndex, float fanScale, float formationScale) {
+        int safeIdx = Mth.clamp(circleIndex, 0, BARRAGE_CIRCLE_COUNT - 1);
+        Vec3 local = BARRAGE_CIRCLE_OFFSETS[safeIdx];
+        float arrayPitch = computeBarragePitchDegrees(xRot, airborne);
+        Vec3 forward = Vec3.directionFromRotation(arrayPitch, yRot).normalize();
+        Vec3 right = Vec3.directionFromRotation(0.0f, yRot + 90.0f).normalize();
+        Vec3 localUpRaw = right.cross(forward);
+        Vec3 localUp = localUpRaw.lengthSqr() > 1.0e-5 ? localUpRaw.normalize() : new Vec3(0.0, 1.0, 0.0);
+        double scale = Mth.clamp(fanScale, 0.0f, 1.25f) * Math.max(0.25f, formationScale);
+        return eyePos
+                .add(right.scale(local.x * scale))
+                .add(localUp.scale(local.y * scale))
+                .add(forward.scale(local.z * scale));
+    }
+
+    /** Computes the 3D world position of barrage circle {@code circleIndex} in flat horizontal caster frame. */
+    public static Vec3 computeBarrageCircleWorldPos(Vec3 eyePos, float yRot, int circleIndex, float fanScale) {
+        return computeBarrageCircleWorldPos(eyePos, yRot, 0.0f, false, circleIndex, fanScale, 1.0f);
+    }
 
     /**
      * Computes the 3D world-space Kerr spin axis (~5.8 deg Interstellar grazing angle + ~3.8 deg roll)

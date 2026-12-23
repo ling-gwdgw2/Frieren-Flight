@@ -2,6 +2,7 @@
 package com.frierenflight.zoltraakcinematic.client.renderer;
 
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -47,6 +48,7 @@ public final class ExplosionPostProcessor {
     private static final Vector3f SCRATCH_EYE_BLAST = new Vector3f();
     private static final Vector3f SCRATCH_EYE_APEX = new Vector3f();
     private static final Vector4f SCRATCH_CLIP = new Vector4f();
+    private static final float[] SCRATCH_CLEAR_COLOR = new float[4];
 
     private record PostJob(
             Vec3 blastWorld,
@@ -81,15 +83,13 @@ public final class ExplosionPostProcessor {
                 return;
             }
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-            if (!hasAnyActivePostWork(mc, partial)) {
-                hasPendingIrisPostPass = false;
-                return;
-            }
+            // Capture world projection & partialTick unconditionally while Iris is active so transition frames
+            // where ExplosionChargeRenderer crosses 0.28F at AFTER_TRANSLUCENT_BLOCKS never fall back to partial=0.
             Matrix4f projection = event.getProjectionMatrix() != null ? event.getProjectionMatrix() : RenderSystem.getProjectionMatrix();
             PENDING_IRIS_PROJECTION.set(projection);
             pendingIrisPartial = partial;
             hasCapturedIrisProjection = true;
-            hasPendingIrisPostPass = true;
+            hasPendingIrisPostPass = hasAnyActivePostWork(mc, partial);
             return;
         }
 
@@ -194,6 +194,7 @@ public final class ExplosionPostProcessor {
         boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean prevScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         boolean prevStencil = GL11.glIsEnabled(GL11.GL_STENCIL_TEST);
+        GL11.glGetFloatv(GL11.GL_COLOR_CLEAR_VALUE, SCRATCH_CLEAR_COLOR);
         ShaderInstance prevShader = RenderSystem.getShader();
         float[] prevShaderColor = RenderSystem.getShaderColor().clone();
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
@@ -201,6 +202,7 @@ public final class ExplosionPostProcessor {
         int depthCompareSavedMode = GL14.GL_NONE;
 
         try {
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             ensureTargets(main.width, main.height);
 
             if (prevScissor) GL11.glDisable(GL11.GL_SCISSOR_TEST);
@@ -222,15 +224,15 @@ public final class ExplosionPostProcessor {
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             int savedTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             if (depthSamplerId > 0 && GL11.glIsTexture(depthSamplerId)) {
-                GlStateManager._bindTexture(depthSamplerId);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthSamplerId);
                 int cmpMode = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE);
                 if (cmpMode != GL14.GL_NONE) {
                     depthCompareSavedTex = depthSamplerId;
                     depthCompareSavedMode = cmpMode;
                     GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL14.GL_NONE);
                 }
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, savedTex0);
             }
-            GlStateManager._bindTexture(savedTex0);
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
 
             // Copy active scene into sceneCopy
@@ -334,10 +336,11 @@ public final class ExplosionPostProcessor {
             if (depthCompareSavedTex > 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE0);
                 int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-                GlStateManager._bindTexture(depthCompareSavedTex);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthCompareSavedTex);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, depthCompareSavedMode);
-                GlStateManager._bindTexture(prevTex0);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
             }
+            GL11.glClearColor(SCRATCH_CLEAR_COLOR[0], SCRATCH_CLEAR_COLOR[1], SCRATCH_CLEAR_COLOR[2], SCRATCH_CLEAR_COLOR[3]);
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
@@ -365,7 +368,11 @@ public final class ExplosionPostProcessor {
             float timeScale = exp.getTimeScale();
             float t = (exp.tickCount + partial) / timeScale;
             if (t < 0.0F || t > ExplosionMagicEntity.LIFETIME_TICKS) continue;
+            Vec3 entPos = exp.getPosition(partial);
             Vec3 target = exp.getTargetPos();
+            if (exp.tickCount == 0 && target.distanceToSqr(entPos) > 16.0) {
+                target = entPos;
+            }
             double dist = Math.max(4.0, camPos.distanceTo(target));
             float dt = t - ExplosionMagicEntity.DETONATE_TICK;
             double urgency = (dt >= 0.0F && dt < 24.0F) ? 3.0 : (dt < 0.0F ? 1.8 : 1.0);
@@ -381,8 +388,13 @@ public final class ExplosionPostProcessor {
             float t = (best.tickCount + partial) / timeScale;
             float dt = t - ExplosionMagicEntity.DETONATE_TICK;
             float blastProg = dt >= 0.0F ? Mth.clamp(dt / ExplosionMagicRenderer.BLAST_DURATION, 0.0F, 1.0F) : -1.0F;
-            double radius = best.getRadius();
+            Vec3 entPos = best.getPosition(partial);
             Vec3 target = best.getTargetPos();
+            boolean uninitializedSync = best.tickCount == 0 && target.distanceToSqr(entPos) > 16.0;
+            if (uninitializedSync) {
+                target = entPos;
+            }
+            double radius = uninitializedSync ? ZoltraakCinematicConfig.getExplosionRadius() : best.getRadius();
             Vec3 apex = target.add(0.0, ExplosionMagicRenderer.getSkyApexHeight(radius), 0.0);
             return new PostJob(target, apex, (float) (radius * domeScale), 0.0F, t, dt, blastProg);
         }

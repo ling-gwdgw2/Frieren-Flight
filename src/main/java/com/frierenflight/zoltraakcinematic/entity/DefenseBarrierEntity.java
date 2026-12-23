@@ -281,6 +281,15 @@ public final class DefenseBarrierEntity extends Entity {
 
     public Vec3 visualHit(VisualPose pose) {
         CompoundTag t = this.entityData.get(STATE);
+        if (!t.contains("Hit")) {
+            return Vec3.ZERO;
+        }
+        if (this.mode() == MODE_DOME) {
+            if (t.contains("HitX") && t.contains("HitY") && t.contains("HitZ")) {
+                return new Vec3(t.getDouble("HitX"), t.getDouble("HitY"), t.getDouble("HitZ"));
+            }
+            return this.hitPoint().subtract(this.position());
+        }
         Vec3 diff = this.hitPoint().subtract(this.position());
         double x = t.contains("HitU") ? t.getDouble("HitU") : diff.dot(this.right());
         double y = t.contains("HitV") ? t.getDouble("HitV") : diff.dot(this.up());
@@ -339,6 +348,9 @@ public final class DefenseBarrierEntity extends Entity {
         t.putDouble("HZ", point.z);
 
         Vec3 localHit = point.subtract(this.position());
+        t.putDouble("HitX", localHit.x);
+        t.putDouble("HitY", localHit.y);
+        t.putDouble("HitZ", localHit.z);
         t.putDouble("HitU", localHit.dot(this.right()));
         t.putDouble("HitV", localHit.dot(this.up()));
 

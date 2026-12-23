@@ -106,7 +106,7 @@ public final class NeoForgeClientRenderHooks {
 
     private static void onComputeFov(ViewportEvent.ComputeFov event) {
         if (event.usedConfiguredFov() && CinematicRigController.isPlaying()) {
-            event.setFOV(CinematicRigController.blendFov((float) event.getFOV()));
+            event.setFOV(CinematicRigController.blendFov((float) event.getFOV(), (float) event.getPartialTick()));
         }
     }
 
@@ -138,19 +138,30 @@ public final class NeoForgeClientRenderHooks {
                 ? CinematicRigController.evaluateFrame(camera.getPosition(), camera.getYRot(), camera.getXRot(), partialTick)
                 : null;
 
-        float shakeYaw = 0.0f;
-        float shakePitch = 0.0f;
-        float shakeRoll = 0.0f;
-        float shake = GargantuaShake.currentShake(partialTick);
-        if (shake > 0.001f) {
-            float t = (float) (System.nanoTime() % 100000000000L) / 1.0E9f;
-            shakeYaw   = (float) (Math.sin(t * 37.0) * 0.6 + Math.sin(t * 61.0) * 0.4) * 2.6f * shake;
-            shakePitch = (float) (Math.sin(t * 43.0 + 1.3) * 0.6 + Math.sin(t * 71.0) * 0.4) * 2.2f * shake;
-            shakeRoll  = (float) Math.sin(t * 29.0 + 0.7) * 3.0f * shake;
-        }
-
         initCameraReflection();
         try {
+            if (pose != null) {
+                if (cameraDetachedField != null) {
+                    cameraDetachedField.setBoolean(camera, true);
+                }
+                // Move camera to cutscene pose BEFORE evaluating GargantuaShake so distance attenuation
+                // uses the orbiting cutscene camera position (matching ForgeClientRenderHooks).
+                if (cameraSetPositionMethod != null) {
+                    cameraSetPositionMethod.invoke(camera, pose.position());
+                }
+            }
+
+            float shakeYaw = 0.0f;
+            float shakePitch = 0.0f;
+            float shakeRoll = 0.0f;
+            float shake = GargantuaShake.currentShake(partialTick);
+            if (shake > 0.001f) {
+                float t = (float) (System.nanoTime() % 100000000000L) / 1.0E9f;
+                shakeYaw   = (float) (Math.sin(t * 37.0) * 0.6 + Math.sin(t * 61.0) * 0.4) * 2.6f * shake;
+                shakePitch = (float) (Math.sin(t * 43.0 + 1.3) * 0.6 + Math.sin(t * 71.0) * 0.4) * 2.2f * shake;
+                shakeRoll  = (float) Math.sin(t * 29.0 + 0.7) * 3.0f * shake;
+            }
+
             if (pose != null) {
                 // Read fresh cinematic roll AFTER evaluateFrame updates lastWeight/lastRollDeg,
                 // using clean baseRoll instead of camera.getRoll() (which F5 mirrored view negates or sleep zeroes).
@@ -158,16 +169,10 @@ public final class NeoForgeClientRenderHooks {
                 float pitch = pose.pitchDeg() + extPitch + shakePitch;
                 float roll = baseRoll + extRoll + CinematicRigController.rollDegrees() + shakeRoll;
 
-                if (cameraDetachedField != null) {
-                    cameraDetachedField.setBoolean(camera, true);
-                }
                 if (cameraSetRotation3Method != null) {
                     cameraSetRotation3Method.invoke(camera, yaw, pitch, roll);
                 } else if (cameraSetRotation2Method != null) {
                     cameraSetRotation2Method.invoke(camera, yaw, pitch);
-                }
-                if (cameraSetPositionMethod != null) {
-                    cameraSetPositionMethod.invoke(camera, pose.position());
                 }
             } else if (Math.abs(extYaw + shakeYaw) > 0.001f
                     || Math.abs(extPitch + shakePitch) > 0.001f

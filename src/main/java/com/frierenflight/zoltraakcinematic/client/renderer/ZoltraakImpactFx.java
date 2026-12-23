@@ -78,7 +78,7 @@ public final class ZoltraakImpactFx {
             double pyroR = (2.9 + Math.pow(progress, 0.44) * 3.4) * sizeScale;
             Vec3 pyroCenter = center.add(normal.scale((0.31 + 0.35 * progress) * pyroR));
             double camDist = camRelOrigin.distanceTo(pyroCenter);
-            boolean camInside = camDist <= pyroR + 0.45;
+            boolean camInside = camDist <= pyroR + 0.25;
             float flashBoost = Mth.clamp(1.0F - progress * 3.2F, 0.0F, 1.0F);
 
             VertexConsumer pyroVc = buffers.getBuffer(ZoltraakRenderTypes.ZOL_PYROCLAST);
@@ -255,12 +255,12 @@ public final class ZoltraakImpactFx {
                 float nx11 = (float) (cp2 * ct2), ny11 = (float) sp2, nz11 = (float) (-cp2 * st2);
                 float nx01 = (float) (cp2 * ct1), ny01 = (float) sp2, nz01 = (float) (-cp2 * st1);
 
-                if (ri < rings - 1) {
+                if (ri > 0) {
                     emitSphereVertex(vc, mat, center, radius, nx00, ny00, nz00, uCoord, vCoord, r, g, b, a);
                     emitSphereVertex(vc, mat, center, radius, nx10, ny10, nz10, uCoord, vCoord, r, g, b, a);
                     emitSphereVertex(vc, mat, center, radius, nx11, ny11, nz11, uCoord, vCoord, r, g, b, a);
                 }
-                if (ri > 0) {
+                if (ri < rings - 1) {
                     emitSphereVertex(vc, mat, center, radius, nx00, ny00, nz00, uCoord, vCoord, r, g, b, a);
                     emitSphereVertex(vc, mat, center, radius, nx11, ny11, nz11, uCoord, vCoord, r, g, b, a);
                     emitSphereVertex(vc, mat, center, radius, nx01, ny01, nz01, uCoord, vCoord, r, g, b, a);
@@ -306,14 +306,14 @@ public final class ZoltraakImpactFx {
                 Vec3 n11 = axX.scale(cp2 * ct2).add(axY.scale(cp2 * st2)).add(axZ.scale(sp2));
                 Vec3 n01 = axX.scale(cp2 * ct1).add(axY.scale(cp2 * st1)).add(axZ.scale(sp2));
 
+                emitSphereVertex(vc, mat, center, radius, (float) n00.x, (float) n00.y, (float) n00.z, sf1, tf1, r, g, b, a);
+                emitSphereVertex(vc, mat, center, radius, (float) n10.x, (float) n10.y, (float) n10.z, sf2, tf1, r, g, b, a);
+                emitSphereVertex(vc, mat, center, radius, (float) n11.x, (float) n11.y, (float) n11.z, sf2, tf2, r, g, b, a);
                 if (ri < rings - 1) {
                     emitSphereVertex(vc, mat, center, radius, (float) n00.x, (float) n00.y, (float) n00.z, sf1, tf1, r, g, b, a);
-                    emitSphereVertex(vc, mat, center, radius, (float) n10.x, (float) n10.y, (float) n10.z, sf2, tf1, r, g, b, a);
                     emitSphereVertex(vc, mat, center, radius, (float) n11.x, (float) n11.y, (float) n11.z, sf2, tf2, r, g, b, a);
+                    emitSphereVertex(vc, mat, center, radius, (float) n01.x, (float) n01.y, (float) n01.z, sf1, tf2, r, g, b, a);
                 }
-                emitSphereVertex(vc, mat, center, radius, (float) n00.x, (float) n00.y, (float) n00.z, sf1, tf1, r, g, b, a);
-                emitSphereVertex(vc, mat, center, radius, (float) n11.x, (float) n11.y, (float) n11.z, sf2, tf2, r, g, b, a);
-                emitSphereVertex(vc, mat, center, radius, (float) n01.x, (float) n01.y, (float) n01.z, sf1, tf2, r, g, b, a);
             }
         }
     }

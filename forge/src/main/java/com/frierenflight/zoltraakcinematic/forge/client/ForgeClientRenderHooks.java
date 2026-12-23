@@ -91,7 +91,7 @@ public final class ForgeClientRenderHooks {
 
     private static void onComputeFov(ViewportEvent.ComputeFov event) {
         if (event.usedConfiguredFov() && CinematicRigController.isPlaying()) {
-            event.setFOV(CinematicRigController.blendFov((float) event.getFOV()));
+            event.setFOV(CinematicRigController.blendFov((float) event.getFOV(), (float) event.getPartialTick()));
         }
     }
 

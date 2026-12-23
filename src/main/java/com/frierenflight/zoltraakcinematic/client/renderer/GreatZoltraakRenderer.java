@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.MultiBufferSource.BufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -65,7 +66,12 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          side = side.lengthSqr() < 0.01 ? u : side.normalize();
          Vec3 cameraRight = new Vec3(new Vector3f(1.0F, 0.0F, 0.0F).rotate(this.entityRenderDispatcher.cameraOrientation()));
          Vec3 cameraUp = new Vec3(new Vector3f(0.0F, 1.0F, 0.0F).rotate(this.entityRenderDispatcher.cameraOrientation()));
-         VertexConsumer haze = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+         boolean black = e.black();
+         RenderType glowType = black ? ZoltraakRenderTypes.BLACK_GLOW : ZoltraakRenderTypes.ZOL_GLOW;
+         VertexConsumer haze = buffers.getBuffer(glowType);
+         float hazeR = black ? 0.54F : 0.72F;
+         float hazeG = black ? 0.18F : 0.83F;
+         float hazeB = black ? 0.88F : 1.0F;
 
          for (int k = 0; k < 14; k++) {
             double phase = (t * 0.009 + k * 0.618) % 1.0;
@@ -73,18 +79,18 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
             Vec3 p = radial(u, v, a, 3.0 + phase * 4.0).add(v.scale(-3.8)).add(dir.scale(-1.0 - phase * 2.0));
             double size = 1.7 + phase * 2.0;
             quad(
-               haze, mat, p, cameraRight.scale(size), cameraUp.scale(size * 0.65), 0.72F, 0.83F, 1.0F, charge * fade * (float)Math.sin(phase * Math.PI) * 0.22F
+               haze, mat, p, cameraRight.scale(size), cameraUp.scale(size * 0.65), hazeR, hazeG, hazeB, charge * fade * (float)Math.sin(phase * Math.PI) * 0.22F
             );
          }
 
-         flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
+         flush(buffers, glowType);
          double sealRadius = 9.3 * (0.65 + 0.35 * ease(t / 13.0F));
-         double rot = t * 0.03;
-         Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot)));
-         Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot)));
+         double baseRot = t * 0.03;
+         float sealStageT = ProceduralMagicCircleEmitter.greatStageT(t, release);
+         float sealAlpha = ease(t / 3.0F) * fade;
          boolean behindSeal = camera.dot(dir) < -0.08;
          if (!behindSeal) {
-            seal(buffers, mat, dir, ru, rv, sealRadius, ease(t / 3.0F) * fade, e.black());
+            seal(buffers, mat, dir, u, v, sealRadius, baseRot, sealStageT, sealAlpha, black, false);
          }
 
          double inflate = ease((t - 10.0F) / 10.0F);
@@ -92,31 +98,57 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          double tail = release > 80.0F ? (release - 80.0F) * 2.5 : 0.0;
          float bodyFade = 1.0F - ease((release - 80.0F) / 12.0F);
          if (inflate > 0.0 && front > tail && bodyFade > 0.0F) {
-            RenderType type = e.black() ? ZoltraakRenderTypes.GREAT_BLACK : ZoltraakRenderTypes.GREAT_WHITE;
+            double beamFront = Math.max(tail + 0.51, front);
+            double beamWidth = 22.5 * inflate;
+            float beamSpan = (float) Math.max(0.025, beamFront - tail);
+            RenderType type = black ? ZoltraakRenderTypes.GREAT_BLACK : ZoltraakRenderTypes.GREAT_WHITE;
+            ShaderInstance beamShader = black ? ZoltraakCinematicShaders.greatBlack : ZoltraakCinematicShaders.greatWhite;
+            if (beamShader != null) {
+               beamShader.safeGetUniform("BeamParams").set(t, beamSpan, (float) beamWidth, 1.0F);
+            }
             VertexConsumer beam = buffers.getBuffer(type);
-            volumeBeam(beam, mat, dir, u, v, camera, tail, Math.max(tail + 0.51, front), 22.5 * inflate, t, bodyFade);
-            rimBeam(beam, mat, dir.scale(tail), dir.scale(Math.max(tail + 0.51, front)), side, 22.5 * inflate, t, bodyFade);
+            volumeBeam(beam, mat, dir, u, v, camera, tail, beamFront, beamWidth, t, bodyFade);
+            rimBeam(beam, mat, dir.scale(tail), dir.scale(beamFront), side, beamWidth, t, bodyFade);
             flush(buffers, type);
          }
 
          if (release >= 0.0F && release < 10.0F) {
-            VertexConsumer burst = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+            VertexConsumer burst = buffers.getBuffer(glowType);
             float power = (float)Math.exp(-release * 0.38);
-            quad(burst, mat, dir.scale(0.1), u.scale(13.5), v.scale(13.5), 0.86F, 0.96F, 1.0F, power * 0.9F);
-            if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-               quad(burst, mat, dir.scale(0.12), u.scale(19.5), v.scale(0.36), 1.0F, 1.0F, 1.0F, power);
+            if (black) {
+               quad(burst, mat, dir.scale(0.1), u.scale(13.5), v.scale(13.5), 0.58F, 0.16F, 0.90F, power * 0.85F);
+               if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
+                  quad(burst, mat, dir.scale(0.12), u.scale(19.5), v.scale(0.36), 0.86F, 0.42F, 1.0F, power * 0.90F);
+               }
+            } else {
+               quad(burst, mat, dir.scale(0.1), u.scale(13.5), v.scale(13.5), 0.86F, 0.96F, 1.0F, power * 0.9F);
+               if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
+                  quad(burst, mat, dir.scale(0.12), u.scale(19.5), v.scale(0.36), 1.0F, 1.0F, 1.0F, power);
+               }
             }
-            flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
+            flush(buffers, glowType);
          }
 
          VertexConsumer lightBuffer = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
+         if (!behindSeal) {
+            ProceduralMagicCircleEmitter.emitFloatingSparks(
+               lightBuffer, mat, dir.scale(-0.08), dir, u, v, side,
+               sealRadius, t, sealStageT, sealAlpha, black, ZoltraakRenderPass.FirstPersonCircleView.INACTIVE
+            );
+         }
          if (release >= 0.0F && release < 86.0F) {
+            float ringR1 = black ? 0.68F : 0.88F;
+            float ringG1 = black ? 0.24F : 1.0F;
+            float ringB1 = black ? 0.96F : 1.0F;
+            float ringR2 = black ? 0.90F : 1.0F;
+            float ringG2 = black ? 0.68F : 1.0F;
+            float ringB2 = 1.0F;
             for (int k = 0; k < 3; k++) {
                double z = (release * 2.5 - k * 12) % (e.length() + 12.0);
                if (!(z < 0.2) && !(z > front - 0.1) && !(z > e.length())) {
                   float a = (1.0F - ease((release - 76.0F) / 10.0F)) * 0.9F;
-                  ring(lightBuffer, mat, dir.scale(z), u, v, 7.125 + 0.255 * Math.sin(t * 0.35 + k), 0.0825F, a, 0.88F, 1.0F, 1.0F);
-                  ring(lightBuffer, mat, dir.scale(z + 0.11), u, v, 7.23, 0.024F, a * 0.7F, 1.0F, 1.0F, 1.0F);
+                  ring(lightBuffer, mat, dir.scale(z), u, v, 7.125 + 0.255 * Math.sin(t * 0.35 + k), 0.0825F, a, ringR1, ringG1, ringB1);
+                  ring(lightBuffer, mat, dir.scale(z + 0.11), u, v, 7.23, 0.024F, a * 0.7F, ringR2, ringG2, ringB2);
                }
             }
          }
@@ -132,19 +164,29 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
             float spread = ease(impact / 13.0F);
             float impactFade = fade * ease(impact / 2.0F);
 
-            for (int k = 0; k < 10; k++) {
-               double a = k * Math.PI * 2.0 / 10.0 + 0.08 * Math.sin(t * 0.13 + k);
-               double r = (13.5 + k % 3 * 1.95) * spread;
-               Vec3 axis = radial(iu, iv, a, 1.0);
-               Vec3 curl = radial(iu, iv, a + 0.85, 1.0);
-               Vec3 p = center.subtract(dir.scale(5.0)).add(axis.scale(2.475));
-               Vec3 q = p.add(dir.scale(5.0));
-               Vec3 r2 = center.add(curl.scale(r * 0.7)).add(normal.scale(2.4 + 0.3 * Math.sin(t * 0.2 + k)));
-               Vec3 end = center.add(radial(iu, iv, a + 0.65, r)).add(normal.scale(4.8));
-               plume(buffers, mat, p, q, r2, end, camera, t + k * 9, 4.2F, impactFade, e.black(), true);
+            if (impactFade >= 0.002F) {
+               if (ZoltraakCinematicShaders.greatPlume != null) {
+                  ZoltraakCinematicShaders.greatPlume.safeGetUniform("PlumeParams").set(t, 1.0F, 0.0F, 0.0F);
+               }
+               VertexConsumer plumeMesh = buffers.getBuffer(ZoltraakRenderTypes.GREAT_PLUME);
+               for (int k = 0; k < 10; k++) {
+                  double a = k * Math.PI * 2.0 / 10.0 + 0.08 * Math.sin(t * 0.13 + k);
+                  double r = (13.5 + k % 3 * 1.95) * spread;
+                  Vec3 axis = radial(iu, iv, a, 1.0);
+                  Vec3 curl = radial(iu, iv, a + 0.85, 1.0);
+                  Vec3 p = center.subtract(dir.scale(5.0)).add(axis.scale(2.475));
+                  Vec3 q = p.add(dir.scale(5.0));
+                  Vec3 r2 = center.add(curl.scale(r * 0.7)).add(normal.scale(2.4 + 0.3 * Math.sin(t * 0.2 + k)));
+                  Vec3 end = center.add(radial(iu, iv, a + 0.65, r)).add(normal.scale(4.8));
+                  plume(plumeMesh, mat, p, q, r2, end, camera, t, k * 9.0F, 4.2F, impactFade, black, true);
+               }
+               flush(buffers, ZoltraakRenderTypes.GREAT_PLUME);
             }
 
             lightBuffer = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
+            float ribR = black ? 0.64F : 0.35F;
+            float ribG = black ? 0.22F : 0.83F;
+            float ribB = black ? 0.94F : 1.0F;
 
             for (int k = 0; k < 84; k++) {
                double p = (t * 0.027 + k * 0.618) % 1.0;
@@ -152,22 +194,35 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                double r = (1.5 + p * 13.5) * spread;
                Vec3 at = center.add(radial(iu, iv, a, r)).add(normal.scale(p * 4.0));
                ribbon(
-                  lightBuffer, mat, at, at.add(radial(iu, iv, a, 0.225 + p * 1.2)), side, 0.027F, (float)Math.sin(p * Math.PI) * impactFade, 0.35F, 0.83F, 1.0F
+                  lightBuffer, mat, at, at.add(radial(iu, iv, a, 0.225 + p * 1.2)), side, 0.027F, (float)Math.sin(p * Math.PI) * impactFade, ribR, ribG, ribB
                );
             }
 
             flush(buffers, ZoltraakRenderTypes.LIGHT);
-            VertexConsumer glow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+            VertexConsumer glow = buffers.getBuffer(glowType);
             float flash = (float)Math.exp(-impact * 0.15) * fade;
-            quad(glow, mat, center, iu.scale(13.5), iv.scale(13.5), 0.3F, 0.75F, 1.0F, flash * 0.85F);
-            if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-               quad(glow, mat, center, iu.scale(18.0), iv.scale(0.33), 0.8F, 1.0F, 1.0F, flash);
+            if (black) {
+               quad(glow, mat, center, iu.scale(13.5), iv.scale(13.5), 0.56F, 0.14F, 0.92F, flash * 0.85F);
+               if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
+                  quad(glow, mat, center, iu.scale(18.0), iv.scale(0.33), 0.88F, 0.52F, 1.0F, flash * 0.95F);
+               }
+            } else {
+               quad(glow, mat, center, iu.scale(13.5), iv.scale(13.5), 0.3F, 0.75F, 1.0F, flash * 0.85F);
+               if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
+                  quad(glow, mat, center, iu.scale(18.0), iv.scale(0.33), 0.8F, 1.0F, 1.0F, flash);
+               }
             }
-            flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
+            flush(buffers, glowType);
          }
 
          if (behindSeal) {
-            seal(buffers, mat, dir, ru, rv, sealRadius, ease(t / 3.0F) * fade, e.black());
+            seal(buffers, mat, dir, u, v, sealRadius, baseRot, sealStageT, sealAlpha, black, true);
+            VertexConsumer sealSparks = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
+            ProceduralMagicCircleEmitter.emitFloatingSparks(
+               sealSparks, mat, dir.scale(-0.08), dir, u, v, side,
+               sealRadius, t, sealStageT, sealAlpha, black, ZoltraakRenderPass.FirstPersonCircleView.INACTIVE
+            );
+            flush(buffers, ZoltraakRenderTypes.LIGHT);
          }
 
          pose.popPose();
@@ -180,7 +235,7 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
    }
 
    private static void plume(
-      MultiBufferSource buffers, Matrix4f m, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 camera, float t, float width, float alpha, boolean black, boolean attached
+      VertexConsumer mesh, Matrix4f m, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 camera, float t, float phaseOffset, float width, float alpha, boolean black, boolean attached
    ) {
       if (!(alpha < 0.002)) {
          Vec3[] points = new Vec3[49];
@@ -189,15 +244,15 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
             points[i] = bez(a, b, c, d, i / 48.0);
          }
 
-         streamMesh(buffers, m, points, camera, t, width, alpha, black, attached);
+         streamMesh(mesh, m, points, camera, t, phaseOffset, width, alpha, black, attached);
       }
    }
 
    private static void streamMesh(
-      MultiBufferSource buffers, Matrix4f m, Vec3[] points, Vec3 camera, float t, float width, float alpha, boolean black, boolean attached
+      VertexConsumer mesh, Matrix4f m, Vec3[] points, Vec3 camera, float t, float phaseOffset, float width, float alpha, boolean black, boolean attached
    ) {
-      VertexConsumer mesh = buffers.getBuffer(ZoltraakRenderTypes.GREAT_PLUME);
       Vec3[] edges = new Vec3[49];
+      float fullT = t + phaseOffset;
 
       for (int i = 0; i <= 48; i++) {
          double p = i / 48.0;
@@ -205,21 +260,26 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          Vec3 tangent = points[Math.min(48, i + 1)].subtract(points[Math.max(0, i - 1)]);
          Vec3 edge = tangent.cross(camera.subtract(x));
          edge = edge.lengthSqr() < 1.0E-5 ? new Vec3(1.0, 0.0, 0.0) : edge.normalize();
+         if (i > 0 && edge.dot(edges[i - 1]) < 0.0) {
+            edge = edge.scale(-1.0);
+         }
          double profile = attached ? (0.82 + 0.25 * Math.sin(Math.PI * p)) * (1.0F - ease((p - 0.58) / 0.42)) : 0.025 + Math.pow(Math.sin(Math.PI * p), 0.7);
-         double w = width * profile * (0.95 + 0.05 * Math.sin(p * 31.0 - t * 0.22));
+         double w = width * profile * (0.95 + 0.05 * Math.sin(p * 31.0 - fullT * 0.22));
          edges[i] = edge.scale(w);
       }
+
+      float offsetNorm = Mth.clamp((phaseOffset + 0.25F) / 255.0F, 0.0F, 1.0F);
+      float darkVal = black ? 1.0F : 0.0F;
+      float lumVal = attached ? 0.5F : (width < 0.3 ? 0.0F : 1.0F);
 
       for (int i = 0; i < 48; i++) {
          float p = i / 48.0F;
          float q = (i + 1) / 48.0F;
-         vertex(mesh, m, points[i].subtract(edges[i]), p, 0.0F, t / 255.0F, black ? 1.0F : 0.0F, attached ? 0.5F : (width < 0.3 ? 0.0F : 1.0F), alpha);
-         vertex(mesh, m, points[i + 1].subtract(edges[i + 1]), q, 0.0F, t / 255.0F, black ? 1.0F : 0.0F, attached ? 0.5F : (width < 0.3 ? 0.0F : 1.0F), alpha);
-         vertex(mesh, m, points[i + 1].add(edges[i + 1]), q, 1.0F, t / 255.0F, black ? 1.0F : 0.0F, attached ? 0.5F : (width < 0.3 ? 0.0F : 1.0F), alpha);
-         vertex(mesh, m, points[i].add(edges[i]), p, 1.0F, t / 255.0F, black ? 1.0F : 0.0F, attached ? 0.5F : (width < 0.3 ? 0.0F : 1.0F), alpha);
+         vertex(mesh, m, points[i].subtract(edges[i]), p, 0.0F, offsetNorm, darkVal, lumVal, alpha);
+         vertex(mesh, m, points[i + 1].subtract(edges[i + 1]), q, 0.0F, offsetNorm, darkVal, lumVal, alpha);
+         vertex(mesh, m, points[i + 1].add(edges[i + 1]), q, 1.0F, offsetNorm, darkVal, lumVal, alpha);
+         vertex(mesh, m, points[i].add(edges[i]), p, 1.0F, offsetNorm, darkVal, lumVal, alpha);
       }
-
-      flush(buffers, ZoltraakRenderTypes.GREAT_PLUME);
    }
 
    private static void volumeBeam(
@@ -253,7 +313,7 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       }
 
       float ageNorm = Mth.clamp(t / 255.0F, 0.0F, 1.0F);
-      float spanNorm = Mth.clamp((float)length / 512.0F, 0.0F, 1.0F);
+      float spanNorm = Mth.clamp((float) Math.sqrt(Math.max(length, 0.0) / 512.0) + (0.5F / 255.0F), 1.0F / 255.0F, 1.0F);
       float widthNorm = Mth.clamp((float)width / 32.0F, 0.0F, 1.0F);
 
       for (int j = 0; j < rings.length - 1; j++) {
@@ -298,7 +358,7 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       float length = (float)a.distanceTo(c);
       float extent = (float)(width / Math.max(0.025, length));
       float ageNorm = Mth.clamp(t / 255.0F, 0.0F, 1.0F);
-      float spanNorm = Mth.clamp(length / 512.0F, 0.0F, 1.0F);
+      float spanNorm = Mth.clamp((float) Math.sqrt(Math.max(length, 0.0F) / 512.0F) + (0.5F / 255.0F), 1.0F / 255.0F, 1.0F);
       float widthNorm = Mth.clamp((float)width / 32.0F, 0.0F, 1.0F);
       Vec3 w = side.scale(width);
       Vec3 end = c.add(axis.scale(width));
@@ -308,10 +368,14 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       vertex(b, m, a.add(w), 0.0F, 1.0F, ageNorm, spanNorm, widthNorm, alpha);
    }
 
-   private static void seal(MultiBufferSource buffers, Matrix4f m, Vec3 dir, Vec3 u, Vec3 v, double radius, float alpha, boolean black) {
+   private static void seal(MultiBufferSource buffers, Matrix4f m, Vec3 dir, Vec3 u, Vec3 v, double radius, double baseRot, float stageT, float alpha, boolean black, boolean viewedFromBehind) {
       RenderType circleType = black ? ZoltraakRenderTypes.BLACK_CIRCLE : ZoltraakRenderTypes.ZOL_CIRCLE;
       VertexConsumer b = buffers.getBuffer(circleType);
-      quad(b, m, dir.scale(-0.08), u.scale(radius), v.scale(radius), 1.0F, 1.0F, 1.0F, alpha);
+      ProceduralMagicCircleEmitter.emit3DStack(
+         b, m, dir.scale(-0.08), dir, u, v,
+         radius, baseRot, stageT, alpha, black,
+         false, true, ZoltraakRenderPass.FirstPersonCircleView.INACTIVE, viewedFromBehind
+      );
       flush(buffers, circleType);
    }
 

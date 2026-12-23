@@ -63,6 +63,12 @@ public class ZoltraakCinematicSpell extends AbstractSpell {
     }
 
     @Override
+    public Optional<net.minecraft.sounds.SoundEvent> getCastFinishSound() {
+        // Suppress default school vanilla beacon sound; ZoltraakCinematicBeamEntity handles pure custom audio
+        return Optional.empty();
+    }
+
+    @Override
     public AnimationHolder getCastStartAnimation() {
         return SpellAnimations.ONE_HANDED_RAY_SHOOT;
     }

@@ -137,4 +137,89 @@ public final class SpellMathAndDamageTest {
         assertNull(ZoltraakDamage.resolveLivingTarget(null), "Null entity resolves to null");
         assertTrue(ZoltraakDamage.isPreferredPart(null, null), "Null existing accepts candidate");
     }
+
+    @UnitTest
+    public void barrageFormationIsWideNonOverlappingAndAboveGround() {
+        assertEquals(24, SpellMath.BARRAGE_CIRCLE_OFFSETS.length, "Barrage offset array must have 24 circles");
+        assertEquals(24, SpellMath.BARRAGE_CIRCLE_SCALES.length, "Barrage scale array must have 24 entries");
+        assertEquals(24, SpellMath.BARRAGE_BLOOM_START_TICKS.length, "Barrage bloom array must have 24 entries");
+
+        double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double minRimGap2D = Double.POSITIVE_INFINITY;
+
+        for (int i = 0; i < SpellMath.BARRAGE_CIRCLE_COUNT; i++) {
+            Vec3 a = SpellMath.BARRAGE_CIRCLE_OFFSETS[i];
+            minX = Math.min(minX, a.x);
+            maxX = Math.max(maxX, a.x);
+            minY = Math.min(minY, a.y);
+            for (int j = i + 1; j < SpellMath.BARRAGE_CIRCLE_COUNT; j++) {
+                Vec3 b = SpellMath.BARRAGE_CIRCLE_OFFSETS[j];
+                double dist2D = Math.hypot(a.x - b.x, a.y - b.y);
+                double rimGap = dist2D - (SpellMath.BARRAGE_CIRCLE_SCALES[i] + SpellMath.BARRAGE_CIRCLE_SCALES[j]);
+                minRimGap2D = Math.min(minRimGap2D, rimGap);
+            }
+        }
+
+        assertTrue((maxX - minX) >= 13.5, "Barrage array must span wide (>= 13.5m), got " + (maxX - minX));
+        assertTrue(minY >= -0.25, "Lowest barrage circle must stay cleanly above ground (Y >= -0.25), got " + minY);
+        assertTrue(minRimGap2D >= 0.55, "Every pair of circles must have >= 0.55m rim gap, got " + minRimGap2D);
+    }
+
+    @UnitTest
+    public void barrageSequentialScheduleStaggersFiringAndSyncsWithBloom() {
+        int cycleTicks = 14;
+        int totalInCycle = 0;
+        boolean[] seenWave0 = new boolean[SpellMath.BARRAGE_CIRCLE_COUNT];
+        boolean[] seenWave1 = new boolean[SpellMath.BARRAGE_CIRCLE_COUNT];
+
+        for (int step = 0; step < cycleTicks; step++) {
+            int prev = SpellMath.barrageScheduledShotsBefore(step, cycleTicks);
+            int curr = SpellMath.barrageScheduledShotsBefore(step + 1, cycleTicks);
+            int shots = curr - prev;
+            assertEquals(shots, SpellMath.barrageShotCountForStep(step, cycleTicks), "Shot count helper must match delta");
+            assertTrue(shots >= 1 && shots <= 3, "Sequential rapid-fire must fire 1-3 bolts per tick, not all 24 at once");
+            totalInCycle += shots;
+
+            int elapsedTick = SpellMath.BARRAGE_INITIAL_DELAY + step;
+            for (int shotNum = prev; shotNum < curr; shotNum++) {
+                int circleIdx = SpellMath.barrageCircleIndexForShot(shotNum);
+                assertTrue(circleIdx >= 0 && circleIdx < SpellMath.BARRAGE_CIRCLE_COUNT, "Circle index in bounds");
+                assertFalse(seenWave0[circleIdx], "Wave 0 must visit every circle exactly once: dup " + circleIdx);
+                seenWave0[circleIdx] = true;
+
+                // Each circle on Wave 0 must be fully open before its turn to fire
+                float bloomAtFire = SpellMath.barrageCircleBloomProgress((float) elapsedTick, circleIdx);
+                assertNear(1.0f, bloomAtFire, 1.0e-5f,
+                        "Circle " + circleIdx + " must finish blooming before firing at tick " + elapsedTick);
+            }
+        }
+        assertEquals(SpellMath.BARRAGE_CIRCLE_COUNT, totalInCycle, "One 14-tick cycle must fire exactly 24 sequential bolts");
+
+        // Wave 1 (sustained rapid-fire) must also visit all 24 distinct circles in alternating cross-wing order
+        for (int s = SpellMath.BARRAGE_CIRCLE_COUNT; s < SpellMath.BARRAGE_CIRCLE_COUNT * 2; s++) {
+            int idx = SpellMath.barrageCircleIndexForShot(s);
+            assertFalse(seenWave1[idx], "Wave 1 must visit every circle exactly once: dup " + idx);
+            seenWave1[idx] = true;
+        }
+        assertNear(0.72f, SpellMath.barrageCircleFanScale(0.0f), 1.0e-5f, "Fan scale starts at 0.72");
+        assertNear(1.00f, SpellMath.barrageCircleFanScale(1.0f), 1.0e-5f, "Fan scale finishes at 1.00");
+
+        // Pitch-aware 3D halo basis: airborne dives tilt strongly, grounded downward aim protects floor clearance
+        assertNear(48.0f, SpellMath.computeBarragePitchDegrees(80.0f, true), 1.0e-4f, "Airborne dive pitch follows 60%");
+        assertNear(-48.0f, SpellMath.computeBarragePitchDegrees(-90.0f, true), 1.0e-4f, "Airborne upward pitch clamps at -48");
+        assertNear(16.0f, SpellMath.computeBarragePitchDegrees(85.0f, false), 1.0e-4f, "Grounded downward pitch caps at +16 deg");
+        assertNear(-45.0f, SpellMath.computeBarragePitchDegrees(-90.0f, false), 1.0e-4f, "Grounded upward pitch caps at -45 deg");
+
+        // Qual Boss 1.15x colossal formation scale preserves exact direction and scales offsets proportionally
+        Vec3 eye = new Vec3(0.0, 64.0, 0.0);
+        Vec3 pPlayer = SpellMath.computeBarrageCircleWorldPos(eye, 0.0f, 0.0f, false, 14, 1.0f, 1.0f);
+        Vec3 pQual = SpellMath.computeBarrageCircleWorldPos(eye, 0.0f, 0.0f, false, 14, 1.0f, 1.15f);
+        assertNear(pPlayer.subtract(eye).length() * 1.15, pQual.subtract(eye).length(), 1.0e-4, "Qual 1.15x scale");
+
+        // Airborne downward pitch tilts crown forward (+Z) over the caster toward ground target
+        Vec3 crownFlat = SpellMath.computeBarrageCircleWorldPos(eye, 0.0f, 0.0f, true, 13, 1.0f, 1.0f);
+        Vec3 crownDive = SpellMath.computeBarrageCircleWorldPos(eye, 0.0f, 60.0f, true, 13, 1.0f, 1.0f);
+        assertTrue(crownDive.z > crownFlat.z + 2.0, "Airborne dive must tilt upper crown forward (+Z)");
+    }
 }

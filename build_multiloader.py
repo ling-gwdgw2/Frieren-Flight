@@ -5,6 +5,7 @@ for Zoltraak: Cinematic Edition (NeoForge 1.21.1 & Forge 1.20.1).
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -406,7 +407,12 @@ def adapt_common_source_for_forge(filename, code):
 
 FORGE_IVIEWROT_PYROCLAST_SHADERS = ('explosion_pyroclast', 'zoltraak_pyroclast')
 FORGE_IVIEWROT_DOME_SHADERS = ('explosion_dome', 'zoltraak_blast_dome')
-FORGE_IVIEWROT_SHADERS = FORGE_IVIEWROT_PYROCLAST_SHADERS + FORGE_IVIEWROT_DOME_SHADERS
+FORGE_IVIEWROT_BARRIER_SHADERS = ('defense_barrier',)
+FORGE_IVIEWROT_SHADERS = (
+    FORGE_IVIEWROT_PYROCLAST_SHADERS
+    + FORGE_IVIEWROT_DOME_SHADERS
+    + FORGE_IVIEWROT_BARRIER_SHADERS
+)
 
 
 def adapt_core_shader_for_forge(fname, raw_bytes):
@@ -432,7 +438,7 @@ def adapt_core_shader_for_forge(fname, raw_bytes):
             })
         return (json.dumps(data, indent=2) + '\n').encode('utf-8')
 
-    if ext == '.vsh':
+    if ext == '.vsh' and stem in (FORGE_IVIEWROT_PYROCLAST_SHADERS + FORGE_IVIEWROT_DOME_SHADERS):
         if 'uniform mat3 IViewRotMat;' not in text:
             text = text.replace(
                 'uniform mat4 ModelViewMat;',
@@ -449,6 +455,19 @@ def adapt_core_shader_for_forge(fname, raw_bytes):
                 'vEyeNormal = (ModelViewMat * vec4(Normal, 0.0)).xyz;',
                 'vEyeNormal = (ModelViewMat * vec4(transpose(IViewRotMat) * Normal, 0.0)).xyz;',
             )
+        return text.encode('utf-8')
+
+    if ext == '.fsh' and stem in FORGE_IVIEWROT_BARRIER_SHADERS:
+        if 'uniform mat3 IViewRotMat;' not in text:
+            text = text.replace(
+                'uniform vec4 BarrierOrigin;',
+                'uniform mat3 IViewRotMat;\nuniform vec4 BarrierOrigin;',
+                1,
+            )
+        text = text.replace(
+            'vec3 localPos = worldPos - BarrierOrigin.xyz;',
+            'vec3 localPos = IViewRotMat * (worldPos - BarrierOrigin.xyz);',
+        )
         return text.encode('utf-8')
 
     return raw_bytes
@@ -495,7 +514,7 @@ def copy_forge_resources(bin_dir):
                         adapted = adapt_recipe_for_forge(rf.read())
                     with open(dst, 'wb') as wf:
                         wf.write(adapted)
-                elif rel_posix == f'assets/{MOD_ID}/shaders/core' and fname.endswith(('.json', '.vsh')):
+                elif rel_posix == f'assets/{MOD_ID}/shaders/core' and fname.endswith(('.json', '.vsh', '.fsh')):
                     with open(src, 'rb') as rf:
                         adapted = adapt_core_shader_for_forge(fname, rf.read())
                     with open(dst, 'wb') as wf:
@@ -943,6 +962,412 @@ def find_unguarded_atan2_calls(src):
     return issues
 
 
+_GLSL_TOKEN_RE = re.compile(
+    r'\s*(?:(\d+\.\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\d+(?:[eE][+-]?\d+)?)[fFuU]?'
+    r'|([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)'
+    r'|([+\-*/(),]))'
+)
+
+
+def _tokenize_glsl_expr(expr):
+    tokens = []
+    pos = 0
+    n = len(expr)
+    while pos < n:
+        if expr[pos].isspace():
+            pos += 1
+            continue
+        m = _GLSL_TOKEN_RE.match(expr, pos)
+        if not m or m.end() == pos:
+            return None
+        num_s, ident_s, op_s = m.groups()
+        if num_s is not None:
+            tokens.append(('num', float(num_s)))
+        elif ident_s is not None:
+            tokens.append(('id', ident_s))
+        else:
+            tokens.append(('op', op_s))
+        pos = m.end()
+    return tokens
+
+
+def _parse_glsl_expr(expr):
+    tokens = _tokenize_glsl_expr(expr)
+    if not tokens:
+        return None
+    idx = [0]
+
+    def peek():
+        return tokens[idx[0]] if idx[0] < len(tokens) else None
+
+    def parse_expr():
+        node = parse_term()
+        if node is None:
+            return None
+        while True:
+            tok = peek()
+            if tok and tok[0] == 'op' and tok[1] in ('+', '-'):
+                idx[0] += 1
+                rhs = parse_term()
+                if rhs is None:
+                    return None
+                node = ('bin', tok[1], node, rhs)
+            else:
+                break
+        return node
+
+    def parse_term():
+        node = parse_unary()
+        if node is None:
+            return None
+        while True:
+            tok = peek()
+            if tok and tok[0] == 'op' and tok[1] in ('*', '/'):
+                idx[0] += 1
+                rhs = parse_unary()
+                if rhs is None:
+                    return None
+                node = ('bin', tok[1], node, rhs)
+            else:
+                break
+        return node
+
+    def parse_unary():
+        tok = peek()
+        if tok and tok[0] == 'op' and tok[1] in ('+', '-'):
+            idx[0] += 1
+            sub = parse_unary()
+            if sub is None:
+                return None
+            return ('neg', sub) if tok[1] == '-' else sub
+        return parse_primary()
+
+    def parse_primary():
+        tok = peek()
+        if tok is None:
+            return None
+        if tok[0] == 'num':
+            idx[0] += 1
+            return ('num', tok[1])
+        if tok[0] == 'id':
+            idx[0] += 1
+            name = tok[1]
+            nxt = peek()
+            if nxt and nxt == ('op', '('):
+                idx[0] += 1
+                args = []
+                if peek() != ('op', ')'):
+                    while True:
+                        arg = parse_expr()
+                        if arg is None:
+                            return None
+                        args.append(arg)
+                        if peek() == ('op', ','):
+                            idx[0] += 1
+                        else:
+                            break
+                if peek() != ('op', ')'):
+                    return None
+                idx[0] += 1
+                return ('call', name, tuple(args))
+            return ('var', name)
+        if tok == ('op', '('):
+            idx[0] += 1
+            sub = parse_expr()
+            if sub is None or peek() != ('op', ')'):
+                return None
+            idx[0] += 1
+            return sub
+        return None
+
+    ast = parse_expr()
+    if ast is None or idx[0] != len(tokens):
+        return None
+    return ast
+
+
+def _glsl_ast_key(node):
+    kind = node[0]
+    if kind == 'num':
+        return f'{node[1]:.12g}'
+    if kind == 'var':
+        return node[1]
+    if kind == 'neg':
+        return f'(-{_glsl_ast_key(node[1])})'
+    if kind == 'call':
+        return f"{node[1]}({','.join(_glsl_ast_key(a) for a in node[2])})"
+    if kind == 'bin':
+        return f'({_glsl_ast_key(node[2])}{node[1]}{_glsl_ast_key(node[3])})'
+    return ''
+
+
+def _eval_glsl_affine(node):
+    """Represent a scalar AST as (k, base_node, b) == k * base_node + b (base_node=None for constants)."""
+    kind = node[0]
+    if kind == 'num':
+        return (0.0, None, node[1])
+    if kind in ('var', 'call'):
+        return (1.0, node, 0.0)
+    if kind == 'neg':
+        sub = _eval_glsl_affine(node[1])
+        if sub is None:
+            return None
+        return (-sub[0], sub[1], -sub[2])
+    if kind == 'bin':
+        op, lhs, rhs = node[1], node[2], node[3]
+        al = _eval_glsl_affine(lhs)
+        ar = _eval_glsl_affine(rhs)
+        if al is None or ar is None:
+            return None
+        kl, bl_node, cl = al
+        kr, br_node, cr = ar
+        if op in ('+', '-'):
+            if op == '-':
+                kr, cr = -kr, -cr
+            if bl_node is None and br_node is None:
+                return (0.0, None, cl + cr)
+            if bl_node is None:
+                return (kr, br_node, cl + cr)
+            if br_node is None:
+                return (kl, bl_node, cl + cr)
+            if _glsl_ast_key(bl_node) == _glsl_ast_key(br_node):
+                k = kl + kr
+                return (0.0, None, cl + cr) if k == 0.0 else (k, bl_node, cl + cr)
+            return None
+        if op == '*':
+            if bl_node is None:
+                if cl == 0.0:
+                    return (0.0, None, 0.0)
+                return (cl * kr, br_node, cl * cr)
+            if br_node is None:
+                if cr == 0.0:
+                    return (0.0, None, 0.0)
+                return (kl * cr, bl_node, cl * cr)
+            return (1.0, node, 0.0)
+        if op == '/':
+            if br_node is None and cr != 0.0:
+                return (kl / cr, bl_node, cl / cr)
+            return (1.0, node, 0.0)
+    return None
+
+
+def _interval_add(a, b):
+    lo = -math.inf if (a[0] == -math.inf or b[0] == -math.inf) else (a[0] + b[0])
+    hi = math.inf if (a[1] == math.inf or b[1] == math.inf) else (a[1] + b[1])
+    return (lo, hi)
+
+
+def _interval_mul_end(x, y):
+    if x == 0.0 or y == 0.0:
+        return 0.0
+    return x * y
+
+
+def _interval_mul(a, b):
+    if a == (0.0, 0.0) or b == (0.0, 0.0):
+        return (0.0, 0.0)
+    prods = (
+        _interval_mul_end(a[0], b[0]),
+        _interval_mul_end(a[0], b[1]),
+        _interval_mul_end(a[1], b[0]),
+        _interval_mul_end(a[1], b[1]),
+    )
+    return (min(prods), max(prods))
+
+
+def _eval_glsl_interval(node, env):
+    """Evaluate a sound numeric interval [lo, hi] for a scalar GLSL expression."""
+    unknown = (-math.inf, math.inf)
+    kind = node[0]
+    if kind == 'num':
+        return (node[1], node[1])
+    if kind == 'var':
+        return env.get(node[1], unknown)
+    if kind == 'neg':
+        lo, hi = _eval_glsl_interval(node[1], env)
+        return (-hi, -lo)
+    if kind == 'bin':
+        op, lhs, rhs = node[1], node[2], node[3]
+        il = _eval_glsl_interval(lhs, env)
+        ir = _eval_glsl_interval(rhs, env)
+        if op == '+':
+            return _interval_add(il, ir)
+        if op == '-':
+            return _interval_add(il, (-ir[1], -ir[0]))
+        if op == '*':
+            return _interval_mul(il, ir)
+        if op == '/':
+            if ir[0] > 0.0:
+                inv = (0.0 if math.isinf(ir[1]) else 1.0 / ir[1], 1.0 / ir[0])
+                return _interval_mul(il, inv)
+            if ir[1] < 0.0:
+                inv = (1.0 / ir[1], 0.0 if math.isinf(ir[0]) else 1.0 / ir[0])
+                return _interval_mul(il, inv)
+            return unknown
+    if kind == 'call':
+        fn, args = node[1], node[2]
+        if fn in ('smoothstep', 'step', 'fract'):
+            return (0.0, 1.0)
+        if fn in ('sin', 'cos'):
+            return (-1.0, 1.0)
+        if fn == 'abs' and len(args) == 1:
+            lo, hi = _eval_glsl_interval(args[0], env)
+            if lo >= 0.0:
+                return (lo, hi)
+            if hi <= 0.0:
+                return (-hi, -lo)
+            return (0.0, max(-lo, hi))
+        if fn in ('length', 'exp', 'sqrt') and len(args) == 1:
+            return (0.0, math.inf)
+        if fn == 'min' and len(args) == 2:
+            a = _eval_glsl_interval(args[0], env)
+            b = _eval_glsl_interval(args[1], env)
+            return (min(a[0], b[0]), min(a[1], b[1]))
+        if fn == 'max' and len(args) == 2:
+            a = _eval_glsl_interval(args[0], env)
+            b = _eval_glsl_interval(args[1], env)
+            return (max(a[0], b[0]), max(a[1], b[1]))
+        if fn == 'clamp' and len(args) == 3:
+            x = _eval_glsl_interval(args[0], env)
+            a = _eval_glsl_interval(args[1], env)
+            b = _eval_glsl_interval(args[2], env)
+            if math.isfinite(a[0]) and math.isfinite(b[1]) and a[0] <= b[1]:
+                lo = min(max(x[0], a[0]), b[1])
+                hi = max(min(x[1], b[1]), a[0])
+                return (min(lo, hi), max(lo, hi))
+            return unknown
+        if fn == 'mix' and len(args) == 3:
+            a = _eval_glsl_interval(args[0], env)
+            b = _eval_glsl_interval(args[1], env)
+            t = _eval_glsl_interval(args[2], env)
+            if t[0] >= 0.0 and t[1] <= 1.0:
+                return (min(a[0], b[0]), max(a[1], b[1]))
+            return unknown
+        if fn == 'pow' and len(args) == 2:
+            a = _eval_glsl_interval(args[0], env)
+            b = _eval_glsl_interval(args[1], env)
+            if a[0] >= 0.0 and b[0] > 0.0:
+                if a[1] <= 1.0 and math.isfinite(b[1]):
+                    lo = (a[0] ** b[1]) if a[0] > 0.0 else 0.0
+                    hi = (a[1] ** b[0]) if a[1] > 0.0 else 0.0
+                    return (lo, hi)
+                return (0.0, math.inf)
+            return unknown
+    return unknown
+
+
+def _collect_glsl_float_intervals(clean_src):
+    """Collect sound numeric intervals for SSA-unique scalar float declarations in a GLSL stage."""
+    assign_counts = {}
+    for m in re.finditer(r'\b([A-Za-z_]\w*)\s*(?:[+\-*/]?=)(?!=)', clean_src):
+        name = m.group(1)
+        assign_counts[name] = assign_counts.get(name, 0) + 1
+    for m in re.finditer(r'\b([A-Za-z_]\w*)\s*(?:\+\+|--)|(?:\+\+|--)\s*([A-Za-z_]\w*)', clean_src):
+        name = m.group(1) or m.group(2)
+        assign_counts[name] = assign_counts.get(name, 0) + 2
+    for m in re.finditer(r'(?m)^\s*(?:flat\s+)?(?:in|out|uniform)\s+\w+\s+([A-Za-z_]\w*)\s*;', clean_src):
+        name = m.group(1)
+        assign_counts[name] = assign_counts.get(name, 0) + 2
+    for m in re.finditer(r'\b(?:void|float|int|bool|vec[234]|mat[234])\s+[A-Za-z_]\w*\s*\(([^)]*)\)\s*\{', clean_src):
+        for pm in re.finditer(r'\b(?:(?:in|out|inout|const)\s+)*\w+\s+([A-Za-z_]\w*)\s*(?:,|$)', m.group(1)):
+            name = pm.group(1)
+            assign_counts[name] = assign_counts.get(name, 0) + 2
+
+    decls = []
+    for m in re.finditer(r'(?m)^\s*(?:const\s+)?float\s+([A-Za-z_]\w*)\s*=\s*([^;]+);', clean_src):
+        name, expr_str = m.group(1), m.group(2).strip()
+        if assign_counts.get(name, 0) == 1:
+            ast = _parse_glsl_expr(expr_str)
+            if ast is not None:
+                decls.append((name, ast))
+
+    env = {}
+    for _ in range(2):
+        for name, ast in decls:
+            iv = _eval_glsl_interval(ast, env)
+            if iv != (-math.inf, math.inf):
+                env[name] = iv
+    return env
+
+
+def _is_inverted_smoothstep_edges(ast0, ast1, env):
+    """Return True if edge0 >= edge1 is statically proven for smoothstep(edge0, edge1, x)."""
+    lo0, _ = _eval_glsl_interval(ast0, env)
+    _, hi1 = _eval_glsl_interval(ast1, env)
+    if math.isfinite(lo0) and math.isfinite(hi1) and lo0 >= hi1:
+        return True
+
+    aff0 = _eval_glsl_affine(ast0)
+    aff1 = _eval_glsl_affine(ast1)
+    if aff0 is not None and aff1 is not None:
+        k0, base0, b0 = aff0
+        k1, base1, b1 = aff1
+        if base0 is not None and base1 is not None and _glsl_ast_key(base0) == _glsl_ast_key(base1):
+            if k0 == k1 and b0 >= b1:
+                return True
+            if k0 > k1 and b0 >= b1 and (k1 >= 0.0 or k0 > 0.0):
+                _, base_hi = _eval_glsl_interval(base0, env)
+                if not (math.isfinite(base_hi) and base_hi < 0.0):
+                    return True
+
+    if ast1[0] == 'call' and ast1[1] == 'max' and len(ast1[2]) == 2:
+        a_arg, b_arg = ast1[2]
+        if _is_inverted_smoothstep_edges(ast0, a_arg, env) and _is_inverted_smoothstep_edges(ast0, b_arg, env):
+            return True
+        if aff0 is not None and aff0[1] is not None and aff0[0] >= 0.0:
+            _, base_hi = _eval_glsl_interval(aff0[1], env)
+            if not (math.isfinite(base_hi) and base_hi < 0.0):
+                for const_cand, peer_cand in ((a_arg, b_arg), (b_arg, a_arg)):
+                    aff_c = _eval_glsl_affine(const_cand)
+                    if aff_c is not None and aff_c[1] is None and aff0[2] >= aff_c[2]:
+                        if _is_inverted_smoothstep_edges(ast0, peer_cand, env):
+                            return True
+    return False
+
+
+def _extract_smoothstep_calls(clean_src):
+    """Yield (lineno, edge0_str, edge1_str, snippet) for every smoothstep(e0, e1, x) call."""
+    n = len(clean_src)
+    for m in re.finditer(r'\bsmoothstep\s*\(', clean_src):
+        prefix = clean_src[max(0, m.start() - 16) : m.start()]
+        if re.search(r'\b(?:float|vec[234])\s+$', prefix):
+            continue
+        open_idx = m.end() - 1
+        depth = 1
+        pos = m.end()
+        arg_start = pos
+        args = []
+        while pos < n and depth > 0:
+            ch = clean_src[pos]
+            if ch == '(':
+                depth += 1
+            elif ch == ')':
+                depth -= 1
+                if depth == 0:
+                    args.append(clean_src[arg_start:pos].strip())
+            elif ch == ',' and depth == 1:
+                args.append(clean_src[arg_start:pos].strip())
+                arg_start = pos + 1
+            pos += 1
+        if depth == 0 and len(args) == 3:
+            lineno = clean_src.count('\n', 0, m.start()) + 1
+            snippet = ' '.join(clean_src[m.start():pos].split())
+            yield lineno, args[0], args[1], snippet
+
+
+def find_inverted_smoothstep_calls(src):
+    """Return [(lineno, snippet)] for GLSL smoothstep(edge0, edge1, x) calls with edge0 >= edge1 (GLSL 1.50 §8.3 UB)."""
+    clean_src = strip_glsl_comments(src)
+    env = _collect_glsl_float_intervals(clean_src)
+    issues = []
+    for lineno, edge0_s, edge1_s, snippet in _extract_smoothstep_calls(clean_src):
+        ast0 = _parse_glsl_expr(edge0_s)
+        ast1 = _parse_glsl_expr(edge1_s)
+        if ast0 is not None and ast1 is not None and _is_inverted_smoothstep_edges(ast0, ast1, env):
+            issues.append((lineno, snippet))
+    return issues
+
+
 def extract_lang_placeholders(text):
     """Extract Minecraft/printf format specifiers (ignoring escaped '%%' and literal '20% Text') from a localization string."""
     cleaned = text.replace('%%', '')
@@ -1036,6 +1461,8 @@ def _verify_shaders(rep, z, names):
                 shader_errors.append(f"{shader}{stage_ext}:{lineno}: parenthesized ternary nested in expression (unsafe for Veil GLSL recompiler)")
             for lineno, _ in find_unguarded_atan2_calls(stage_src):
                 shader_errors.append(f"{shader}{stage_ext}:{lineno}: unguarded 2-arg atan(y, x) (undefined at (0, 0))")
+            for lineno, snippet in find_inverted_smoothstep_calls(stage_src):
+                shader_errors.append(f"{shader}{stage_ext}:{lineno}: inverted smoothstep(edge0 >= edge1) (GLSL 1.50 UB): {snippet}")
 
         if glsl_validator:
             for stage_flag, stage_ext, stage_src in (('vert', '.vsh', vsh), ('frag', '.fsh', fsh)):
@@ -1053,7 +1480,7 @@ def _verify_shaders(rep, z, names):
     compiler_note = f", glslangValidator compiled {compiled_count} stages" if glsl_validator else ""
     rep.check(
         not missing_shaders and not shader_errors,
-        f"GLSL 150 Shaders: All {len(CORE_SHADER_NAMES)} pipelines ({len(CORE_SHADER_NAMES) * 3} files) verified (#version 150, declarations, Veil AST, atan2 guards{compiler_note})",
+        f"GLSL 150 Shaders: All {len(CORE_SHADER_NAMES)} pipelines ({len(CORE_SHADER_NAMES) * 3} files) verified (#version 150, declarations, Veil AST, atan2 guards, smoothstep bounds{compiler_note})",
         f"Shader errors: missing={missing_shaders[:5]}, issues={shader_errors[:5]}",
     )
 
@@ -1452,19 +1879,26 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
             f"Forge 1.20.1 post-processor camera view matrix not adapted: {bad_post_cam}",
         )
 
-        # Verify MC 1.20.1 IViewRotMat shader adaptations for volumetric pyroclasts and blast domes
+        # Verify MC 1.20.1 IViewRotMat shader adaptations for volumetric pyroclasts, blast domes, and defense barrier
         bad_iview_shaders = []
         for sname in FORGE_IVIEWROT_SHADERS:
             jp = f'assets/{MOD_ID}/shaders/core/{sname}.json'
             vp = f'assets/{MOD_ID}/shaders/core/{sname}.vsh'
+            fp = f'assets/{MOD_ID}/shaders/core/{sname}.fsh'
             jtxt = z.read(jp).decode('utf-8') if jp in names else ''
             vtxt = z.read(vp).decode('utf-8') if vp in names else ''
-            if '"IViewRotMat"' not in jtxt or 'uniform mat3 IViewRotMat;' not in vtxt:
-                bad_iview_shaders.append(sname)
-            elif sname in FORGE_IVIEWROT_PYROCLAST_SHADERS and 'IViewRotMat * eyePos.xyz' not in vtxt:
-                bad_iview_shaders.append(f"{sname}:vsh")
-            elif sname in FORGE_IVIEWROT_DOME_SHADERS and 'transpose(IViewRotMat) * Normal' not in vtxt:
-                bad_iview_shaders.append(f"{sname}:vsh")
+            ftxt = z.read(fp).decode('utf-8') if fp in names else ''
+            if '"IViewRotMat"' not in jtxt:
+                bad_iview_shaders.append(f"{sname}:json")
+            elif sname in FORGE_IVIEWROT_PYROCLAST_SHADERS:
+                if 'uniform mat3 IViewRotMat;' not in vtxt or 'IViewRotMat * eyePos.xyz' not in vtxt:
+                    bad_iview_shaders.append(f"{sname}:vsh")
+            elif sname in FORGE_IVIEWROT_DOME_SHADERS:
+                if 'uniform mat3 IViewRotMat;' not in vtxt or 'transpose(IViewRotMat) * Normal' not in vtxt:
+                    bad_iview_shaders.append(f"{sname}:vsh")
+            elif sname in FORGE_IVIEWROT_BARRIER_SHADERS:
+                if 'uniform mat3 IViewRotMat;' not in ftxt or 'IViewRotMat * (worldPos - BarrierOrigin.xyz)' not in ftxt:
+                    bad_iview_shaders.append(f"{sname}:fsh")
         rep.check(
             not bad_iview_shaders,
             f"Forge 1.20.1 core shader view-space adaptation: All {len(FORGE_IVIEWROT_SHADERS)} shaders use IViewRotMat",

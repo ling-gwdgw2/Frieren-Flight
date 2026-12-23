@@ -3,8 +3,8 @@
     "subtitle": "subtitles.zoltraak_cinematic.zoltraak_charge",
     "sounds": [
       {
-        "name": "minecraft:block.beacon.activate",
-        "type": "event"
+        "name": "zoltraak_cinematic:zoltraak_charge",
+        "attenuation_distance": 48
       }
     ]
   },
@@ -13,6 +13,10 @@
     "sounds": [
       {
         "name": "zoltraak_cinematic:zoltraak_fire",
+        "attenuation_distance": 56
+      },
+      {
+        "name": "zoltraak_cinematic:zoltraak_fire_2",
         "attenuation_distance": 56
       }
     ]
@@ -116,10 +120,8 @@
     "subtitle": "subtitles.zoltraak_cinematic.singularity_charge",
     "sounds": [
       {
-        "name": "minecraft:entity.warden.sonic_charge",
-        "type": "event",
-        "pitch": 0.8,
-        "attenuation_distance": 64
+        "name": "zoltraak_cinematic:singularity_charge",
+        "attenuation_distance": 80
       }
     ]
   },
@@ -127,10 +129,8 @@
     "subtitle": "subtitles.zoltraak_cinematic.singularity_active",
     "sounds": [
       {
-        "name": "minecraft:block.respawn_anchor.ambient",
-        "type": "event",
-        "pitch": 0.65,
-        "attenuation_distance": 64
+        "name": "zoltraak_cinematic:singularity_active",
+        "attenuation_distance": 80
       }
     ]
   },
@@ -147,10 +147,8 @@
     "subtitle": "subtitles.zoltraak_cinematic.explosion_charge",
     "sounds": [
       {
-        "name": "minecraft:block.respawn_anchor.charge",
-        "type": "event",
-        "pitch": 0.85,
-        "attenuation_distance": 64
+        "name": "zoltraak_cinematic:explosion_charge",
+        "attenuation_distance": 72
       }
     ]
   },
@@ -158,8 +156,7 @@
     "subtitle": "subtitles.zoltraak_cinematic.explosion_launch",
     "sounds": [
       {
-        "name": "minecraft:block.beacon.activate",
-        "type": "event",
+        "name": "zoltraak_cinematic:explosion_launch",
         "attenuation_distance": 80
       }
     ]
@@ -168,8 +165,7 @@
     "subtitle": "subtitles.zoltraak_cinematic.explosion_pillar",
     "sounds": [
       {
-        "name": "minecraft:item.trident.thunder",
-        "type": "event",
+        "name": "zoltraak_cinematic:explosion_pillar",
         "attenuation_distance": 96
       }
     ]

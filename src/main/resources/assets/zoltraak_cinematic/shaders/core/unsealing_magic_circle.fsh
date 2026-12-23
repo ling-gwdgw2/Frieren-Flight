@@ -7,36 +7,67 @@ uniform float GameTime;
 
 in vec2 uv;
 in vec4 vertexColor;
-in vec3 viewPosition;
 
 out vec4 fragColor;
 
-void main() {
-    vec2 p = uv * 2.0 - 1.0;
-    float r = length(p);
-    vec2 dir = r > 0.001 ? p / r : vec2(0.0);
-    float theta = 0.0;
-    if (dot(p, p) > 1.0e-8) {
-        theta = atan(p.y, p.x);
-    }
-    float t = GameTime * 2.5;
+const float TWO_PI = 6.283185307;
 
-    // 1. Heat shimmer UV warp
+void main() {
+    float sec = mod(GameTime * 1200.0, 240.0);
+    float t = sec * 1.0;
+
+    // Cylindrical rune ring passes v in [2.0, 3.0] so U wraps seamlessly with 2*PI-periodic harmonics
+    bool isCylinder = (uv.y > 1.5);
+    vec2 baseUv = isCylinder ? vec2(uv.x, uv.y - 2.0) : uv;
+
+    // 1. Heat shimmer UV warp (2*PI-periodic horizontally for seamless cylinder wrap; clamped for flat disc)
     vec2 heatDistort = vec2(
-        sin(uv.y * 22.0 + t * 4.2 + uv.x * 8.0),
-        cos(uv.x * 22.0 - t * 3.6 + uv.y * 8.0)
+        sin(baseUv.y * 22.0 + t * 3.8 + baseUv.x * TWO_PI * 2.0),
+        cos(baseUv.x * TWO_PI * 4.0 - t * 3.2 + baseUv.y * 8.0)
     ) * 0.0055;
-    vec2 uvDistorted = uv + heatDistort;
+
+    float distOffset = 0.0009;
+    vec2 uvDistorted;
+    vec2 uv_r;
+    vec2 uv_b;
+    float flameTongue;
+    float pulse;
+
+    if (isCylinder) {
+        uvDistorted = vec2(fract(baseUv.x + heatDistort.x), clamp(baseUv.y + heatDistort.y, 0.0, 1.0));
+        uv_r = vec2(fract(uvDistorted.x - distOffset), uvDistorted.y);
+        uv_b = vec2(fract(uvDistorted.x + distOffset), uvDistorted.y);
+
+        float azim = baseUv.x * TWO_PI;
+        float starBase = abs(cos(azim * 4.0));
+        float starFlare = starBase * starBase * starBase;
+        flameTongue = starFlare * sin(baseUv.y * 12.0 - t * 4.5) * 0.28;
+        pulse = 0.88 + 0.12 * sin(t * 2.8 + azim * 2.0);
+    } else {
+        vec2 p = baseUv * 2.0 - 1.0;
+        float r = length(p);
+        vec2 dir = r > 0.001 ? p / r : vec2(0.0);
+        float theta = 0.0;
+        if (dot(p, p) > 1.0e-8) {
+            theta = atan(p.y, p.x);
+        }
+
+        uvDistorted = clamp(baseUv + heatDistort, vec2(0.0), vec2(1.0));
+        uv_r = clamp(uvDistorted - dir * distOffset, vec2(0.0), vec2(1.0));
+        uv_b = clamp(uvDistorted + dir * distOffset, vec2(0.0), vec2(1.0));
+
+        // 8-point star flame wave
+        float starBase = abs(cos(theta * 4.0));
+        float starFlare = starBase * starBase * starBase;
+        flameTongue = starFlare * sin(r * 18.0 - t * 4.5) * 0.28;
+
+        // Shimmer pulse across runes
+        pulse = 0.88 + 0.12 * sin(t * 2.8 + r * 10.0);
+    }
 
     // 2. Crisp unshifted rune luminance with tight subtle RGB edge fringe
-    float distOffset = 0.0009;
-    vec2 uv_r = uvDistorted - dir * distOffset;
-    vec2 uv_g = uvDistorted;
-    vec2 uv_b = uvDistorted + dir * distOffset;
-
     vec4 centerTex = texture(Sampler0, uvDistorted);
     float rawR = texture(Sampler0, uv_r).r;
-    float rawG = texture(Sampler0, uv_g).g;
     float rawB = texture(Sampler0, uv_b).b;
     float rawA = centerTex.a;
 
@@ -46,13 +77,6 @@ void main() {
         discard;
     }
 
-    // 3. 8-point star flame wave
-    float starFlare = pow(abs(cos(theta * 4.0)), 3.0);
-    float flameTongue = starFlare * sin(r * 18.0 - t * 5.5) * 0.28;
-
-    // 4. Shimmer pulse across runes
-    float pulse = 0.88 + 0.12 * sin(t * 3.2 + r * 10.0);
-
     // 5. Fire colors: crimson -> gold -> white core
     vec3 emberRed = vec3(1.0, 0.28, 0.06);
     vec3 goldenAmber = vec3(1.0, 0.76, 0.22);
@@ -60,6 +84,8 @@ void main() {
 
     vec3 runeColor = mix(emberRed, goldenAmber, smoothstep(0.15, 0.70, luma));
     runeColor = mix(runeColor, whiteHot, smoothstep(0.70, 0.98, luma));
+    float edgeFringe = clamp((rawR - rawB) * rawA, -1.0, 1.0);
+    runeColor = max(vec3(0.0), runeColor + vec3(0.10, 0.02, -0.03) * edgeFringe);
 
     // Apply tint and pulse
     vec3 color = runeColor * (1.0 + max(0.0, flameTongue)) * pulse * vertexColor.rgb * ColorModulator.rgb;

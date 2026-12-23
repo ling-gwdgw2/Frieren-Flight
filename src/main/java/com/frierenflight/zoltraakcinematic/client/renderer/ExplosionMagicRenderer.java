@@ -336,7 +336,7 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                 if (pyroFade > 0.006F) {
                     double boundR = visualR * (1.18 + 0.44 * Math.pow(pyroP, 0.42));
                     Vec3 pyroCenter = relTarget.add(0.0, boundR * 0.42, 0.0);
-                    boolean camInside = relCam.distanceTo(pyroCenter) <= boundR + 0.65;
+                    boolean camInside = relCam.distanceTo(pyroCenter) <= boundR + 0.25;
                     VertexConsumer pyroVc = buffers.getBuffer(ZoltraakRenderTypes.EXPLOSION_PYROCLAST);
                     emitVolumetricMushroomSphere(
                             pyroVc, mat, pyroCenter, boundR, 18, 28,
@@ -385,7 +385,7 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                     double flashR = visualR * (1.42 + 1.75 * smoothstep(safeDt / 14.0F));
                     emitHorizDiscQuad(bloomVc, mat, relTarget.add(0.0, 0.14, 0.0), flashR, 0.0, 0.96F, 0.10F, 0.98F, flashFade * (shadersActive ? 0.68F : 0.88F));
                     double airR = flashR * 0.68;
-                    emitBillboardQuad(bloomVc, mat, relTarget.add(0.0, airR * 0.92, 0.0), camRight, camUp, flashR * 0.95, airR, 0.92F, 0.10F, 0.98F, flashFade * (shadersActive ? 0.64F : 0.82F));
+                    emitBillboardQuad(bloomVc, mat, relTarget.add(0.0, airR * 0.92, 0.0), camRight, camUp, flashR * 0.95, airR, 0.96F, 0.10F, 0.98F, flashFade * (shadersActive ? 0.64F : 0.82F));
                 }
 
                 // Wide Golden-Amber Ground Light Disc (visualR * 2.25) + Base Crater Fire Skirt Blend
@@ -1098,7 +1098,13 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
         Vec3 axis = end.subtract(start);
         if (axis.lengthSqr() < 1.0E-5) return;
         Vec3 side = axis.cross(relCam.subtract(start));
-        side = side.lengthSqr() < 1.0E-5 ? new Vec3(1.0, 0.0, 0.0) : side.normalize().scale(halfW);
+        if (side.lengthSqr() < 1.0E-5) {
+            side = Math.abs(axis.x) > 0.9 * axis.length()
+                    ? new Vec3(0.0, halfW, 0.0)
+                    : new Vec3(halfW, 0.0, 0.0);
+        } else {
+            side = side.normalize().scale(halfW);
+        }
 
         Vec3 s0 = start.subtract(side);
         Vec3 s1 = start.add(side);
@@ -1439,14 +1445,14 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                 double th1 = sf1 * Math.PI * 2.0;
                 double th2 = sf2 * Math.PI * 2.0;
 
+                emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi1, th1, sf1, tf1, cr, cg, cb, ca);
+                emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi1, th2, sf2, tf1, cr, cg, cb, ca);
+                emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi2, th2, sf2, tf2, cr, cg, cb, ca);
                 if (ri < rings - 1) {
                     emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi1, th1, sf1, tf1, cr, cg, cb, ca);
-                    emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi1, th2, sf2, tf1, cr, cg, cb, ca);
                     emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi2, th2, sf2, tf2, cr, cg, cb, ca);
+                    emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi2, th1, sf1, tf2, cr, cg, cb, ca);
                 }
-                emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi1, th1, sf1, tf1, cr, cg, cb, ca);
-                emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi2, th2, sf2, tf2, cr, cg, cb, ca);
-                emitPyroVertex(vc, mat, center, radius, xzFlare, yStretch, lobeAmp, timeSec, phi2, th1, sf1, tf2, cr, cg, cb, ca);
             }
         }
     }
@@ -1477,7 +1483,7 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
         double lobeWave = Math.sin(th * 3.0 + timeSec * 1.4) * 0.50
                 + Math.cos(th * 5.0 - phi * 2.5 - timeSec * 1.9) * 0.35
                 + Math.sin(th * 7.0 + phi * 3.0 + timeSec * 1.1) * 0.15;
-        double radScale = 1.0 + lobeAmp * lobeWave * Math.max(0.15, cp);
+        double radScale = 1.0 + lobeAmp * lobeWave * Math.max(0.0, cp);
 
         float nx = (float) (cp * st);
         float ny = (float) sp;
@@ -1508,6 +1514,9 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
     }
 
     public static float smoothstep(float edge0, float edge1, float x) {
+        if (edge0 > edge1) {
+            return 1.0F - smoothstep((x - edge1) / Math.max(1.0E-5F, edge0 - edge1));
+        }
         return smoothstep((x - edge0) / Math.max(1.0E-5F, edge1 - edge0));
     }
 }

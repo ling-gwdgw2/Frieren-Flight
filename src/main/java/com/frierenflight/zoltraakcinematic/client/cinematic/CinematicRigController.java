@@ -52,6 +52,25 @@ public final class CinematicRigController {
         return Mth.lerp(lastWeight, vanillaFov, lastFovDeg);
     }
 
+    /**
+     * Evaluates the active track's weight and target FOV directly for {@code partialTick} so
+     * FOV blending is zero-lag regardless of whether ComputeFov runs before or after Camera#setup.
+     */
+    public static float blendFov(float vanillaFov, float partialTick) {
+        if (!isPlaying()) {
+            return vanillaFov;
+        }
+        float weight = activeTrack.computeWeight(partialTick);
+        if (weight <= 0.001f) {
+            return vanillaFov;
+        }
+        CameraTransform target = activeTrack.evaluateTransform(partialTick);
+        if (target == null) {
+            return vanillaFov;
+        }
+        return Mth.lerp(weight, vanillaFov, target.fovDeg());
+    }
+
     /** Submits a new camera track according to priority arbitration rules. */
     public static void submit(CameraTrack track) {
         if (!isEnabled() || track == null) {
@@ -62,6 +81,8 @@ public final class CinematicRigController {
                 activeTrack = track;
                 queuedTrack = null;
                 lastWeight = 0.0f;
+                lastRollDeg = 0.0f;
+                lastFovDeg = 70.0f;
             } else if (track.priority() == activeTrack.priority()) {
                 return;
             } else if (queuedTrack == null || track.priority() > queuedTrack.priority()) {
@@ -71,6 +92,8 @@ public final class CinematicRigController {
         }
         activeTrack = track;
         lastWeight = 0.0f;
+        lastRollDeg = 0.0f;
+        lastFovDeg = 70.0f;
     }
 
     public static void cancelActive() {
@@ -84,6 +107,7 @@ public final class CinematicRigController {
         queuedTrack = null;
         lastWeight = 0.0f;
         lastRollDeg = 0.0f;
+        lastFovDeg = 70.0f;
     }
 
     public static void tick() {
@@ -102,18 +126,21 @@ public final class CinematicRigController {
             if (activeTrack.isComplete()) {
                 activeTrack = queuedTrack;
                 queuedTrack = null;
-                if (activeTrack == null) {
-                    lastWeight = 0.0f;
-                    lastRollDeg = 0.0f;
-                }
+                lastWeight = 0.0f;
+                lastRollDeg = 0.0f;
+                lastFovDeg = 70.0f;
             }
         } else if (queuedTrack != null) {
             activeTrack = queuedTrack;
             queuedTrack = null;
+            lastWeight = 0.0f;
+            lastRollDeg = 0.0f;
+            lastFovDeg = 70.0f;
             activeTrack.advanceTick();
         } else {
             lastWeight = 0.0f;
             lastRollDeg = 0.0f;
+            lastFovDeg = 70.0f;
         }
     }
 
@@ -121,6 +148,10 @@ public final class CinematicRigController {
     public static CameraTransform evaluateFrame(Vec3 playerCamPos, float playerYaw, float playerPitch, float partialTick) {
         if (!isEnabled() || activeTrack == null || activeTrack.isComplete()) {
             lastWeight = Math.max(0.0f, lastWeight - 0.1f);
+            if (lastWeight <= 0.001f) {
+                lastWeight = 0.0f;
+                lastRollDeg = 0.0f;
+            }
             return null;
         }
 
@@ -133,15 +164,18 @@ public final class CinematicRigController {
         float weight = activeTrack.computeWeight(partialTick);
         lastWeight = weight;
         if (weight <= 0.001f) {
+            lastRollDeg = 0.0f;
             return null;
         }
 
         CameraTransform target = activeTrack.evaluateTransform(partialTick);
         if (target == null) {
+            lastWeight = 0.0f;
+            lastRollDeg = 0.0f;
             return null;
         }
 
-        Vec3 safePos = CameraObstacleSolver.solve(mc, target.position(), target.focalPoint());
+        Vec3 safePos = CameraObstacleSolver.solve(mc, target.position(), target.focalPoint(), partialTick);
         target = target.withPosition(safePos);
 
         lastRollDeg = target.rollDeg();

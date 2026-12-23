@@ -8,6 +8,7 @@ in float age;
 in float energy;
 in float span;
 in float halfWidth;
+in float fpReduce;
 
 out vec4 fragColor;
 
@@ -38,11 +39,15 @@ void main() {
     float distTip  = (1.0 - x) * span;
     float distY    = y * halfWidth;
 
-    // 1. Rounded elliptical base cap at magic circle origin & clearance zone
+    // 1. Rounded elliptical base cap at magic circle origin & first-person muzzle clearance
     float rLinear = clamp(distY / max(halfWidth, 0.01), 0.0, 1.0);
     float baseCapLen = 0.34 * halfWidth;
     float dxBase = max(0.0, baseCapLen - distBase) / max(baseCapLen, 0.001);
-    float r = clamp(sqrt(rLinear * rLinear + dxBase * dxBase * 0.13), 0.0, 1.0);
+    float fpClearSpan = min(2.2, max(0.35, span * 0.45));
+    float fpDistRamp = smoothstep(0.0, fpClearSpan, distBase);
+    float fpRadialPinch = mix(1.0, mix(1.55, 1.0, fpDistRamp), fpReduce);
+    float fpNearAlpha = mix(1.0, mix(0.15, 1.0, fpDistRamp), fpReduce);
+    float r = clamp(sqrt(rLinear * rLinear + dxBase * dxBase * 0.13) * fpRadialPinch, 0.0, 1.0);
     float baseFade = smoothstep(0.0, 0.04, distBase + (1.0 - rLinear) * 0.05);
     float circleClearance = smoothstep(0.20, 1.25, distBase);
 
@@ -53,28 +58,43 @@ void main() {
     float domeDistance = sqrt(dxDome * dxDome + dyDome * dyDome);
     float headCap = 1.0 - smoothstep(capRadius * 0.72, capRadius, domeDistance);
 
-    // 3. Sheared high-frequency anime energy fibers (angled brushstroke bristles)
+    // 3. Sheared high-frequency anime energy fibers (angled brushstroke bristles) & decay filament pinch
+    float decayPinch = 1.0 - smoothstep(0.0, 0.45, energy);
+    float rPinched = r * mix(1.0, 1.48, decayPinch);
+    float rCoronaBase = mix(r, rPinched, 0.52);
+
     float shear = distBase * 11.0 - rLinear * halfWidth * 4.2 - age * 24.0;
     float fiberA = noise2D(vec2(shear, rLinear * 22.0));
     float fiberB = noise2D(vec2(shear * 2.4 + 7.3, rLinear * 46.0));
     float streakLong = noise2D(vec2(distBase * 2.6 - age * 18.0, rLinear * 16.0));
     float wisp = fiberA * 0.50 + fiberB * 0.35 + streakLong * 0.15;
-    float rCoreWisp = max(0.0, r - (wisp - 0.5) * 0.042 * smoothstep(0.24, 0.38, r));
-    float rCoronaWisp = max(0.0, r - (wisp - 0.48) * 0.115 * smoothstep(0.30, 0.52, r));
+    float rCoreWisp = max(0.0, rPinched - (wisp - 0.5) * (0.042 + 0.022 * decayPinch) * smoothstep(0.24, 0.38, rPinched));
+    float rCoronaWisp = max(0.0, rCoronaBase - (wisp - 0.48) * (0.115 + 0.045 * decayPinch) * smoothstep(0.30, 0.52, rCoronaBase));
 
     // 4. Frieren anime radial profile (dominant white core + fibrous royal-cobalt/indigo sheath)
     float core = 1.0 - smoothstep(0.33, 0.385, rCoreWisp);
-    float rim = exp(-pow((rCoreWisp - 0.38) / 0.065, 2.0));
+    float dRim = (rCoreWisp - 0.38) / 0.065;
+    float rim = exp(-dRim * dRim);
 
-    float coronaEnv = exp(-pow(max(0.0, rCoronaWisp - 0.36) / 0.21, 1.75));
-    float bristles = pow(clamp(wisp * 1.18, 0.0, 1.0), 1.85) * smoothstep(0.32, 0.40, r) * exp(-max(0.0, r - 0.38) * 4.6);
+    float coronaEnv = exp(-pow(max((rCoronaWisp - 0.36) / 0.21, 1.0e-5), 1.75));
+    float bristlePower = mix(1.85, 1.50, decayPinch);
+    float bristles = pow(clamp(wisp * 1.18, 1.0e-5, 1.0), bristlePower)
+                   * smoothstep(0.30, 0.39, rCoronaBase)
+                   * exp(-max(0.0, rCoronaBase - 0.38) * 4.6)
+                   * (1.0 + decayPinch * 0.85);
     float corona = clamp(coronaEnv * (0.72 + 0.45 * wisp) + bristles * 0.55, 0.0, 1.0);
 
+    // Subtle chromatic / plasma edge scintillation along sheared anime bristles
+    float scintNoise = noise2D(vec2(shear * 3.1 - age * 14.0, rLinear * 58.0 + 3.7));
+    float scint = pow(clamp(scintNoise, 1.0e-5, 1.0), 3.1) * (bristles * 1.20 + rim * 0.42) * circleClearance;
+
     // 5. Anime color composition (outside-in: ultramarine indigo -> royal cobalt -> ice rim -> white core)
-    vec3 deepIndigo  = vec3(0.14, 0.20, 0.62);
-    vec3 royalCobalt = vec3(0.26, 0.44, 0.98);
-    vec3 iceRim      = vec3(0.62, 0.86, 1.00);
-    vec3 whiteCore   = vec3(1.00, 1.00, 1.00);
+    vec3 deepIndigo   = vec3(0.14, 0.20, 0.62);
+    vec3 royalCobalt  = vec3(0.26, 0.44, 0.98);
+    vec3 iceRim       = vec3(0.62, 0.86, 1.00);
+    vec3 electricCyan = vec3(0.45, 0.96, 1.00);
+    vec3 prismViolet  = vec3(0.68, 0.62, 1.00);
+    vec3 whiteCore    = vec3(1.00, 1.00, 1.00);
 
     // Near the magic circle, keep any outer glow clean sky-ice blue so it never darkens the runes
     vec3 outerBase = mix(iceRim, deepIndigo, circleClearance);
@@ -82,13 +102,15 @@ void main() {
 
     vec3 color = mix(outerBase, outerMid, clamp(corona * 1.15 + bristles * 0.60, 0.0, 1.0));
     color = mix(color, iceRim, clamp(rim * 0.95 + bristles * 0.45, 0.0, 1.0));
+    color += mix(electricCyan, prismViolet, smoothstep(0.35, 0.75, fiberB)) * scint * (0.42 + 0.38 * decayPinch);
     color = mix(color, whiteCore, clamp(core, 0.0, 1.0));
 
     // 6. Soft outer feathering strictly bounded to corona (no detached dark sky trough)
     float outerCoronaAlpha = corona * 0.84 * mix(0.25, 1.0, circleClearance);
     float edgeCut = 1.0 - smoothstep(0.68, 0.86, r);
-    float rawAlpha = max(core * 0.99, max(rim * 0.90, outerCoronaAlpha));
-    float alpha = clamp(rawAlpha * energy * baseFade * headCap * edgeCut * ColorModulator.a, 0.0, 1.0);
+    float decayBreakup = mix(1.0, clamp(core * 1.15 + bristles * 1.25 + wisp * 0.45, 0.0, 1.0), decayPinch * 0.68);
+    float rawAlpha = max(core * 0.99, max(rim * 0.90, outerCoronaAlpha)) * decayBreakup;
+    float alpha = clamp(rawAlpha * energy * baseFade * fpNearAlpha * headCap * edgeCut * ColorModulator.a, 0.0, 1.0);
 
     if (alpha < 0.003) discard;
 

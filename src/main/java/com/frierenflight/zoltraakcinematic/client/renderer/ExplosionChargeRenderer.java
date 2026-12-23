@@ -156,6 +156,9 @@ public final class ExplosionChargeRenderer {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             return;
         }
+        if (ShaderCompatibility.isShadowPass()) {
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
 
@@ -261,7 +264,6 @@ public final class ExplosionChargeRenderer {
         }
 
         if (ShaderCompatibility.useFullDetailPass()) {
-            if (ShaderCompatibility.isShadowPass()) return;
             deferredPose = new PoseStack();
             deferredPose.last().pose().set(event.getPoseStack().last().pose());
             deferredPose.last().normal().set(event.getPoseStack().last().normal());
@@ -468,7 +470,7 @@ public final class ExplosionChargeRenderer {
                         double coreR = radius * (0.14 + 0.24 * coreP);
                         ExplosionMagicRenderer.emitBillboardQuad(
                                 vortexVc, mat, apexCenter, camRight, camUp, coreR, coreR,
-                                0.82F + 0.14F * coreP, 0.10F, 0.98F, skyAlpha * coreP * (shadersActive ? 0.68F : 0.88F)
+                                0.84F + 0.12F * coreP, 0.10F, 0.98F, skyAlpha * coreP * (shadersActive ? 0.68F : 0.88F)
                         );
                     }
                     // Jagged crackling mana lightning arcs snapping between the 8 stacked sky rings during late chant
@@ -1049,7 +1051,7 @@ public final class ExplosionChargeRenderer {
             Vec3 center, Vec3 right, Vec3 up, double radius, int colorVariant, float alpha
     ) {
         float palTint = switch (colorVariant) {
-            case 0 -> 0.92F; // Neon green
+            case 0 -> 0.37F; // Neon green (isolated slot [0.32, 0.42))
             case 1 -> 0.08F; // Hot magenta-pink
             case 2 -> 0.26F; // Electric cyan
             case 3 -> 0.84F; // Warm gold
@@ -1163,7 +1165,7 @@ public final class ExplosionChargeRenderer {
             Vec3 tang = pts[Math.min(segs, i + 1)].subtract(pts[Math.max(0, i - 1)]);
             Vec3 side = tang.cross(pts[i].scale(-1.0));
             side = side.lengthSqr() < 1.0E-5 ? fallbackRight : side.normalize();
-            double packetShape = Math.pow(localU, 0.72) * ExplosionMagicRenderer.smoothstep(1.0F, 0.84F, (float) localU);
+            double packetShape = Math.pow(localU, 0.72) * (1.0F - ExplosionMagicRenderer.smoothstep(0.84F, 1.0F, (float) localU));
             double orbPinch = uEnd > 0.90 ? (1.0 - 0.55 * ExplosionMagicRenderer.smoothstep(0.90F, 1.0F, (float) Mth.lerp(localU, uStart, uEnd))) : 1.0;
             edges[i] = side.scale(width * (0.20 + 0.95 * packetShape) * orbPinch);
         }

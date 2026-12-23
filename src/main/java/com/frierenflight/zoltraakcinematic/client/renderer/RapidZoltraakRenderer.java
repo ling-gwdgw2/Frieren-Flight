@@ -79,11 +79,11 @@ public final class RapidZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                // 1:1 Anime Continuous Laser Beam Length (Up to 28m continuous beam connecting circle to target)
                float targetNeedleLen = 28.0F * (e.scale() / 0.6F);
 
-               // On impact, the beam collapses smoothly into the impact point
+               // On impact, keep the beam gracefully elongated while it pinches & breaks into plasma beads over 11 ticks
                if (e.impact()) {
                   float dt = Math.max(0.0F, raw - e.impactAge());
-                  float collapse = Mth.clamp(1.0F - (dt / 6.0F), 0.0F, 1.0F);
-                  targetNeedleLen = Math.max(0.10F, targetNeedleLen * collapse);
+                  float collapse = Mth.clamp(1.0F - (dt / 11.0F) * 0.65F, 0.35F, 1.0F);
+                  targetNeedleLen = Math.max(1.20F, targetNeedleLen * collapse);
                }
 
                float effectiveNeedleLen = Math.min(totalPathLen, targetNeedleLen);
@@ -121,8 +121,8 @@ public final class RapidZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                   for (int i = 0; i < rawCount; i++) rawDists[i] = needleDistances.get(i);
                   float actualNeedleLen = Math.max(0.001F, rawDists[rawCount - 1]);
 
-                  // Evenly resample 7 aerodynamic points along the curve for perfectly smooth 3D ribboning
-                  int SAMPLES = 7;
+                  // Evenly resample 12 aerodynamic points along curved wide-wing homing arcs for silky-smooth 3D ribbons
+                  int SAMPLES = 12;
                   Vec3[] pts = new Vec3[SAMPLES];
                   float[] dists = new float[SAMPLES];
                   for (int s = 0; s < SAMPLES; s++) {
@@ -163,7 +163,8 @@ public final class RapidZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                   RenderType bulletType = e.black() ? ZoltraakRenderTypes.BLACK_RAPID_BULLET : ZoltraakRenderTypes.RAPID_BULLET;
                   VertexConsumer bulletMesh = buffers.getBuffer(bulletType);
                   float darkVal = e.black() ? 1.0F : 0.0F;
-                  float ageVal = raw / 255.0F;
+                  // Per-bolt phase seed combined with continuous GameTime in rapid_zoltraak_bullet.vsh (zero 20Hz stutter)
+                  float ageVal = (float) ((Math.abs(e.getId() * 37) % 256) / 255.0F);
 
                   for (int i = 0; i < SAMPLES - 1; i++) {
                      float uA = dists[i] / actualNeedleLen;
@@ -260,17 +261,16 @@ public final class RapidZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          if (this.renderSeal) {
             float circle = Mth.clamp(raw / 4.0F, 0.0F, 1.0F) * (1.0F - Mth.clamp((raw - 13.0F) / 10.0F, 0.0F, 1.0F));
             double radius = 1.15 * (0.3 + 0.7 * Mth.clamp(raw / 9.0F, 0.0F, 1.0F));
-            float formation = Mth.clamp(raw / 3.5F, 0.0F, 1.0F);
-            double rot = raw * 0.06;
+            float stageT = ProceduralMagicCircleEmitter.rapidStageT(raw);
+            double rot = e.black() ? -raw * 0.06 : raw * 0.06;
             Vec3 ru = u.scale(Math.cos(rot)).add(v.scale(Math.sin(rot))).scale(radius);
             Vec3 rv = v.scale(Math.cos(rot)).subtract(u.scale(Math.sin(rot))).scale(radius);
             RenderType circleType = e.black() ? ZoltraakRenderTypes.BLACK_CIRCLE : ZoltraakRenderTypes.ZOL_CIRCLE;
             VertexConsumer seal = buffers.getBuffer(circleType);
-            if (e.black()) {
-               quad(seal, m, dir.scale(-0.04), ru, rv, formation, 1.0F, 1.0F, circle * 0.95F);
-            } else {
-               quad(seal, m, dir.scale(-0.04), ru, rv, formation, 1.0F, 1.0F, circle * 0.85F);
-            }
+            ProceduralMagicCircleEmitter.emitUnified(
+               seal, m, dir.scale(-0.04), ru, rv, stageT, circle * (e.black() ? 0.95F : 0.85F),
+               ZoltraakRenderPass.FirstPersonCircleView.INACTIVE
+            );
             flush(buffers, circleType);
             if (!e.fired()) {
                double size = 0.12 + 0.28 * Mth.clamp(raw / 10.0F, 0.0F, 1.0F);

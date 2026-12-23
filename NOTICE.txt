@@ -88,10 +88,14 @@ Original Image & Audio Assets (Freely Permitted for Use As Desired):
     * qual_boss.png, qual_boss_glowmask.png, qual_sealing_stone.png
     * zoltraak_glow.png, zoltraak_magic_circle.png, zoltraak_white.png,
       noise_tile.png, defense.png, and all spell/item icons
-  - Synthesized Custom Beam & Explosion Audio (5 OGG Files under sounds/):
-    * zoltraak_fire.ogg, zoltraak_great_fire.ogg, zoltraak_impact.ogg,
-      explosion_detonate.ogg, astral_singularity_collapse.ogg
-    * (All other charge, launch, and boss sound events use vanilla Minecraft sound events.)
+  - Custom Beam, Singularity & Explosion Audio (12 OGG Files under sounds/):
+    * zoltraak_charge.ogg, zoltraak_great_fire.ogg, astral_singularity_collapse.ogg,
+      explosion_launch.ogg, explosion_pillar.ogg (original synthesized audio)
+    * zoltraak_fire.ogg, zoltraak_fire_2.ogg (derived from royalty-free Pixabay SFX by yodguard, Pixabay Content License)
+    * zoltraak_impact.ogg, explosion_detonate.ogg (derived from royalty-free Pixabay SFX by soundreality, Pixabay Content License)
+    * singularity_charge.ogg, explosion_charge.ogg (derived from royalty-free Pixabay SFX by audiopapkin, Pixabay Content License)
+    * singularity_active.ogg (derived from royalty-free Pixabay SFX by freesound_community, Pixabay Content License)
+    * (Qual boss sound events use vanilla Minecraft sound events.)
 
 
 3. ECOSYSTEM & HISTORICAL NOTE
