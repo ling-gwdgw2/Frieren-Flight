@@ -118,17 +118,18 @@ void main() {
         alpha = clamp(intensity * (0.85 - 0.35 * progress) * fade * ColorModulator.a, 0.0, 1.0);
 
         if (isBlack) {
-            vec3 ashVoid = vec3(0.02, 0.01, 0.045);
-            vec3 violetSurge = vec3(0.52, 0.15, 0.92);
-            vec3 brightRim = vec3(0.92, 0.68, 1.00);
-            color = mix(ashVoid, violetSurge, clamp(vaporClouds * 0.90 + waveBand * 0.55, 0.0, 1.0));
-            color = mix(color, brightRim, clamp(ridge * 0.85 + grazingEdge * 0.65, 0.0, 1.0));
+            vec3 ashVoid      = vec3(0.020, 0.008, 0.031); // #050208
+            vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
+            vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
+            vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
+            color = mix(ashVoid, mix(deepIndigo, elecViolet, clamp(vaporClouds, 0.0, 1.0)), clamp(vaporClouds * 0.90 + waveBand * 0.55, 0.0, 1.0));
+            color = mix(color, brightOrchid, clamp(ridge * 0.85 + grazingEdge * 0.65, 0.0, 1.0));
         } else {
-            vec3 mistSteel = vec3(0.30, 0.50, 0.78);
-            vec3 cyanSurge = vec3(0.42, 0.90, 1.00);
-            vec3 brightVapor = vec3(0.96, 0.99, 1.00);
-            color = mix(mistSteel, cyanSurge, clamp(vaporClouds * 0.88 + waveBand * 0.50, 0.0, 1.0));
-            color = mix(color, brightVapor, clamp(ridge * 0.80 + (1.0 - progress) * 0.35, 0.0, 1.0));
+            vec3 royalIndigo = vec3(0.192, 0.224, 0.518); // #313984
+            vec3 periwinkle  = vec3(0.388, 0.463, 0.773); // #6376C5
+            vec3 pureWhite   = vec3(1.000, 1.000, 1.000); // #FFFFFF
+            color = mix(royalIndigo, periwinkle, clamp(vaporClouds * 0.88 + waveBand * 0.50, 0.0, 1.0));
+            color = mix(color, pureWhite, clamp(ridge * 0.80 + (1.0 - progress) * 0.35, 0.0, 1.0));
         }
     } else if (shellKind > 0.3) {
         // Mode: Early ignition plasma flash containment dome (rapidly breaks into fiery tendrils)
@@ -139,19 +140,23 @@ void main() {
         alpha = clamp(intensity * fade * ColorModulator.a, 0.0, 1.0);
 
         if (isBlack) {
-            vec3 abyssVoid = vec3(0.012, 0.006, 0.028);
-            vec3 deepViolet = vec3(0.42, 0.09, 0.80);
-            vec3 neonMagenta = vec3(0.84, 0.34, 1.00);
-            vec3 whiteTear = vec3(1.00, 0.90, 1.00);
-            color = mix(abyssVoid, deepViolet, clamp(fresnelBroad * backMix + waveBand * 0.4, 0.0, 1.0));
-            color = mix(color, neonMagenta, clamp(silhouette * 0.85 + ridge * 1.10, 0.0, 1.0));
-            color = mix(color, whiteTear, clamp(fineArc * 1.20 + grazingEdge * 0.80, 0.0, 1.0));
+            vec3 abyssVoid    = vec3(0.020, 0.008, 0.031); // #050208
+            vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
+            vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
+            vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
+            vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
+            vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
+            color = mix(abyssVoid, deepIndigo, clamp(fresnelBroad * backMix + waveBand * 0.4, 0.0, 1.0));
+            color = mix(color, mix(elecViolet, brightOrchid, clamp(ridge, 0.0, 1.0)), clamp(silhouette * 0.88 + ridge * 1.10, 0.0, 1.0));
+            color = mix(color, mix(sparkCrimson * 1.35, sparkViolet, smoothstep(0.35, 0.80, surfNoise)), clamp(fineArc * 1.20 + grazingEdge * 0.82, 0.0, 1.0));
         } else {
-            vec3 deepCobalt = vec3(0.08, 0.28, 0.88);
-            vec3 electricCyan = vec3(0.24, 0.88, 1.00);
-            vec3 whiteArc = vec3(0.98, 1.00, 1.00);
-            color = mix(deepCobalt, electricCyan, clamp(silhouette * 0.90 + waveBand * 0.5, 0.0, 1.0));
-            color = mix(color, whiteArc, clamp(plasmaVeins * 0.90 + grazingEdge * 0.85, 0.0, 1.0));
+            vec3 royalIndigo = vec3(0.192, 0.224, 0.518); // #313984
+            vec3 periwinkle  = vec3(0.388, 0.463, 0.773); // #6376C5
+            vec3 iceRim      = vec3(0.675, 0.784, 0.902); // #ACC8E6
+            vec3 pureWhite   = vec3(1.000, 1.000, 1.000); // #FFFFFF
+            color = mix(royalIndigo, periwinkle, clamp(silhouette * 0.88 + waveBand * 0.45, 0.0, 1.0));
+            color = mix(color, iceRim, clamp(ridge * 0.85, 0.0, 1.0));
+            color = mix(color, pureWhite, clamp(plasmaVeins * 0.90 + grazingEdge * 0.85, 0.0, 1.0));
         }
     } else {
         // Mode: Outer supersonic shockwave dome (clear center, razor-sharp Fresnel rim & shock veins)
@@ -162,17 +167,21 @@ void main() {
         alpha = clamp(intensity * fade * ColorModulator.a, 0.0, 1.0);
 
         if (isBlack) {
-            vec3 voidShadow = vec3(0.02, 0.01, 0.045);
-            vec3 violetPulse = vec3(0.52, 0.16, 0.92);
-            vec3 lavenderRim = vec3(0.92, 0.68, 1.00);
-            color = mix(voidShadow, violetPulse, clamp(silhouette * 0.90 + shellRipple, 0.0, 1.0));
-            color = mix(color, lavenderRim, clamp(tendrils * 1.15 + grazingEdge * 0.90 + baseContactRim * 0.75, 0.0, 1.0));
+            vec3 voidShadow   = vec3(0.020, 0.008, 0.031); // #050208
+            vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
+            vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
+            vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
+            vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
+            color = mix(voidShadow, mix(deepMagenta, elecViolet, clamp(silhouette, 0.0, 1.0)), clamp(silhouette * 0.92 + shellRipple, 0.0, 1.0));
+            color = mix(color, mix(brightOrchid, sparkViolet, smoothstep(0.45, 0.92, grazingEdge + baseContactRim)), clamp(tendrils * 1.15 + grazingEdge * 0.90 + baseContactRim * 0.75, 0.0, 1.0));
         } else {
-            vec3 indigoEdge = vec3(0.12, 0.34, 0.94);
-            vec3 electricCyan = vec3(0.32, 0.88, 1.00);
-            vec3 whiteArc = vec3(0.96, 0.99, 1.00);
-            color = mix(indigoEdge, electricCyan, clamp(silhouette * 0.88 + shellRipple, 0.0, 1.0));
-            color = mix(color, whiteArc, clamp(tendrils * 1.10 + grazingEdge * 0.90 + baseContactRim * 0.72, 0.0, 1.0));
+            vec3 royalIndigo = vec3(0.192, 0.224, 0.518); // #313984
+            vec3 periwinkle  = vec3(0.388, 0.463, 0.773); // #6376C5
+            vec3 iceRim      = vec3(0.675, 0.784, 0.902); // #ACC8E6
+            vec3 pureWhite   = vec3(1.000, 1.000, 1.000); // #FFFFFF
+            color = mix(royalIndigo, periwinkle, clamp(silhouette * 0.88 + shellRipple, 0.0, 1.0));
+            color = mix(color, iceRim, clamp(tendrils * 0.72 + baseContactRim * 0.55, 0.0, 1.0));
+            color = mix(color, pureWhite, clamp(tendrils * 0.95 + grazingEdge * 0.90 + baseContactRim * 0.72, 0.0, 1.0));
         }
     }
 

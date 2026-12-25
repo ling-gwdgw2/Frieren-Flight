@@ -97,7 +97,11 @@ public final class GargantuaPostProcessor {
     }
 
     public static void renderDeferredIrisPass() {
-        if (!ShaderCompatibility.useFullDetailPass() || ShaderCompatibility.isShadowPass() || irisRenderedThisFrame) {
+        if (ShaderCompatibility.isShadowPass() || irisRenderedThisFrame) {
+            return;
+        }
+        // In Vanilla, wait for AFTER_LEVEL (NORMAL) fallback if AFTER_ENTITIES never captured a projection
+        if (!ShaderCompatibility.useFullDetailPass() && !hasCapturedIrisProjection) {
             return;
         }
         hasPendingIrisPostPass = false;
@@ -157,12 +161,9 @@ public final class GargantuaPostProcessor {
             return;
         }
 
-        // Capture world projection & partialTick inside LevelRenderer.renderLevel BEFORE GameRendererMixin
-        // invokes ZoltraakRenderPass.finish() (Shift.AFTER), because Stage.AFTER_LEVEL fires after Shift.AFTER!
+        // Capture world projection & partialTick at AFTER_ENTITIES (both Vanilla & Iris/Oculus) so
+        // ZoltraakRenderPass.finish() (AFTER_LEVEL HIGHEST) can composite Gargantua BEFORE deferred spells.
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
-            if (!ShaderCompatibility.useFullDetailPass()) {
-                return;
-            }
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null) {
                 hasPendingIrisPostPass = false;
@@ -200,7 +201,7 @@ public final class GargantuaPostProcessor {
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             Matrix4f projection = event.getProjectionMatrix() != null ? event.getProjectionMatrix() : RenderSystem.getProjectionMatrix();
 
-            if (ShaderCompatibility.useFullDetailPass() && irisRenderedThisFrame) {
+            if (irisRenderedThisFrame) {
                 hasPendingIrisPostPass = false;
                 return;
             }

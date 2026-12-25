@@ -263,7 +263,7 @@ public final class ExplosionChargeRenderer {
             return;
         }
 
-        if (ShaderCompatibility.useFullDetailPass()) {
+        if (ZoltraakRenderPass.shouldDefer()) {
             deferredPose = new PoseStack();
             deferredPose.last().pose().set(event.getPoseStack().last().pose());
             deferredPose.last().normal().set(event.getPoseStack().last().normal());

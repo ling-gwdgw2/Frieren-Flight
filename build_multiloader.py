@@ -46,6 +46,7 @@ CORE_SHADER_NAMES = [
     'unsealing_magic_circle',
     'zoltraak_blast_dome',
     'zoltraak_impact',
+    'zoltraak_impact_frame',
     'zoltraak_pyroclast',
 ]
 
@@ -370,11 +371,32 @@ def adapt_common_source_for_forge(filename, code):
     # In MC 1.20.1, Camera.rotation() faces +Z (180 deg Y-flipped vs 1.21.1's -Z forward) and omits roll,
     # whereas RenderSystem.getInverseViewRotationMatrix() holds the exact inverse view rotation (V_rot^T)
     # computed by GameRenderer.renderLevel including roll/shake.
-    if 'GargantuaPostProcessor.java' in filename or 'ExplosionPostProcessor.java' in filename:
+    if (
+        'GargantuaPostProcessor.java' in filename
+        or 'ExplosionPostProcessor.java' in filename
+        or 'ZoltraakImpactPostProcessor.java' in filename
+    ):
         code = re.sub(
             r'new\s+Matrix4f\(\)\.rotation\(\s*new\s+(?:org\.joml\.)?Quaternionf\(\s*camera\.rotation\(\)\s*\)\.conjugate\(\)\s*\)',
             'new Matrix4f(new org.joml.Matrix3f(RenderSystem.getInverseViewRotationMatrix()).transpose())',
             code,
+        )
+        # MC 1.20.1 fullscreen post-process shaders omit "blend" (opaque=true), which sets
+        # BlendMode.lastApplied = opaque and would otherwise cause the next non-opaque shader's
+        # BlendMode.apply() to clobber RenderType TransparencyStateShard (e.g. ADD -> 1-srcalpha).
+        code = code.replace(
+            'RenderSystem.defaultBlendFunc();',
+            'new com.mojang.blaze3d.shaders.BlendMode(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA, org.lwjgl.opengl.GL14.GL_FUNC_ADD).apply();\n'
+            '            if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();\n'
+            '            RenderSystem.defaultBlendFunc();',
+        )
+    if 'ZoltraakRenderPass.java' in filename:
+        # Ensure MC 1.20.1 BlendMode.lastApplied matches vanilla (add, srcalpha, 1-srcalpha)
+        # before replaying deferred translucent/additive spell RenderTypes after Oculus/Gargantua.
+        code = code.replace(
+            'replaying = true;',
+            'new com.mojang.blaze3d.shaders.BlendMode(org.lwjgl.opengl.GL11.GL_SRC_ALPHA, org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA, org.lwjgl.opengl.GL14.GL_FUNC_ADD).apply();\n'
+            '               replaying = true;',
         )
     if 'GargantuaPostProcessor.java' in filename:
         code = code.replace(
@@ -412,6 +434,14 @@ FORGE_IVIEWROT_SHADERS = (
     FORGE_IVIEWROT_PYROCLAST_SHADERS
     + FORGE_IVIEWROT_DOME_SHADERS
     + FORGE_IVIEWROT_BARRIER_SHADERS
+)
+POST_PROCESS_SHADERS = (
+    'gargantua',
+    'gargantua_bloom_down',
+    'gargantua_bloom_up',
+    'gargantua_composite',
+    'explosion_post',
+    'zoltraak_impact_frame',
 )
 
 
@@ -1866,6 +1896,7 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
         for cls_name in (
             'com/frierenflight/zoltraakcinematic/client/renderer/GargantuaPostProcessor.class',
             'com/frierenflight/zoltraakcinematic/client/renderer/ExplosionPostProcessor.class',
+            'com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakImpactPostProcessor.class',
         ):
             if cls_name not in names:
                 bad_post_cam.append(f"{cls_name}:missing")
@@ -1875,7 +1906,7 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
                 bad_post_cam.append(os.path.basename(cls_name))
         rep.check(
             not bad_post_cam,
-            "Forge 1.20.1 camera view matrix: GargantuaPostProcessor & ExplosionPostProcessor use RenderSystem.getInverseViewRotationMatrix()",
+            "Forge 1.20.1 camera view matrix: Gargantua, Explosion & ZoltraakImpact PostProcessors use RenderSystem.getInverseViewRotationMatrix()",
             f"Forge 1.20.1 post-processor camera view matrix not adapted: {bad_post_cam}",
         )
 
@@ -1903,6 +1934,43 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
             not bad_iview_shaders,
             f"Forge 1.20.1 core shader view-space adaptation: All {len(FORGE_IVIEWROT_SHADERS)} shaders use IViewRotMat",
             f"Forge 1.20.1 IViewRotMat shader adaptation failed: {bad_iview_shaders}",
+        )
+
+        # Verify MC 1.20.1 BlendMode safety: all non-post geometry shaders must match vanilla
+        # (add, srcalpha, 1-srcalpha) so ShaderInstance.apply()->BlendMode.apply() is a no-op and
+        # never clobbers RenderType TransparencyStateShard (e.g. TRANSLUCENT Void Black -> ADD).
+        expected_geom_blend = {'func': 'add', 'srcrgb': 'srcalpha', 'dstrgb': '1-srcalpha'}
+        bad_blend_shaders = []
+        for sname in CORE_SHADER_NAMES:
+            jp = f'assets/{MOD_ID}/shaders/core/{sname}.json'
+            if jp not in names:
+                continue
+            jdata = json.loads(z.read(jp).decode('utf-8'))
+            blend = jdata.get('blend')
+            if sname in POST_PROCESS_SHADERS:
+                if blend is not None:
+                    bad_blend_shaders.append(f"{sname}:expected_opaque_post(got={blend})")
+            elif blend != expected_geom_blend:
+                bad_blend_shaders.append(f"{sname}:got={blend}")
+        rep.check(
+            not bad_blend_shaders,
+            f"Forge 1.20.1 BlendMode shader parity: All {len(CORE_SHADER_NAMES) - len(POST_PROCESS_SHADERS)} geometry shaders use 1-srcalpha and {len(POST_PROCESS_SHADERS)} post shaders stay opaque",
+            f"Forge 1.20.1 BlendMode shader mismatch (will clobber RenderType blend): {bad_blend_shaders[:5]}",
+        )
+
+        bad_blend_reset = []
+        for cls_name in (
+            'com/frierenflight/zoltraakcinematic/client/renderer/GargantuaPostProcessor.class',
+            'com/frierenflight/zoltraakcinematic/client/renderer/ExplosionPostProcessor.class',
+            'com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakImpactPostProcessor.class',
+            'com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakRenderPass.class',
+        ):
+            if cls_name not in names or b'com/mojang/blaze3d/shaders/BlendMode' not in z.read(cls_name):
+                bad_blend_reset.append(os.path.basename(cls_name))
+        rep.check(
+            not bad_blend_reset,
+            "Forge 1.20.1 BlendMode cache reset: All 3 PostProcessors & ZoltraakRenderPass reset BlendMode.lastApplied",
+            f"Forge 1.20.1 BlendMode cache reset missing in: {bad_blend_reset}",
         )
 
         # Verify NeoForge 1.21.1 mixin classes never leak into the Forge 1.20.1 JAR

@@ -62,6 +62,16 @@ public final class GargantuaPreviewRenderer {
 
     private GargantuaPreviewRenderer() {}
 
+    public record ActiveCastingLight(Vec3 targetWorld, float progress) {}
+
+    public static ActiveCastingLight getActiveCastingLight() {
+        if (!wasCastingGargantua || fadeTicks <= 0 || smoothedTargetPos == null) {
+            return null;
+        }
+        float progress = Mth.clamp(ClientMagicData.getCastCompletionPercent(), 0.0f, 1.0f);
+        return new ActiveCastingLight(smoothedTargetPos, Math.max(0.15f, progress));
+    }
+
     public static void clientTick() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
@@ -306,6 +316,7 @@ public final class GargantuaPreviewRenderer {
 
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
+        if (ShaderCompatibility.isShadowPass()) return;
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || fadeTicks <= 0 || suppressedAfterCast) {
@@ -322,9 +333,7 @@ public final class GargantuaPreviewRenderer {
         Camera camera = event.getCamera();
         PoseStack poseStack = event.getPoseStack();
 
-        if (ShaderCompatibility.useFullDetailPass()) {
-            if (ShaderCompatibility.isShadowPass()) return;
-
+        if (ZoltraakRenderPass.shouldDefer()) {
             updateSmoothedTarget(mc, partialTick);
             deferredPose = new PoseStack();
             deferredPose.last().pose().set(poseStack.last().pose());

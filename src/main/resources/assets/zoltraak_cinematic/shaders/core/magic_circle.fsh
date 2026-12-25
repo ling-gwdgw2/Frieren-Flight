@@ -99,22 +99,26 @@ float sdTriangleIsosceles(vec2 p, vec2 q) {
     return -sqrt(max(d.x, 0.0)) * sign(d.y);
 }
 
-// High-contrast crisp anti-aliased SDF stroke
+// High-contrast crisp anti-aliased SDF stroke (razor-sharp Studio MADHOUSE anime pen linework)
 float aaStroke(float d, float halfW, float pxW) {
-    float w = max(halfW, pxW * 0.70);
-    float aa = max(pxW * 0.88, 0.0022);
-    float fade = clamp(halfW / max(w, 1.0e-5), 0.38, 1.0);
+    float boldW = halfW * 1.22;
+    float w = max(boldW, pxW * 0.78);
+    float aa = max(pxW * 0.78, 0.0018);
+    float fade = clamp(boldW / max(w, 1.0e-5), 0.48, 1.0);
     return (1.0 - smoothstep(max(0.0, w - aa * 0.45), w + aa, abs(d))) * fade;
 }
 
-// Crisp neon double-outline crest with tight electric blue border (preserves clean negative space)
+// Tight localized stroke glow hugging ONLY the SDF line (zero hazy disc fill in negative space!)
+float strokeHalo(float d, float spread) {
+    return exp(-abs(d) / max(spread, 0.006));
+}
+
+// Crisp neon double-outline crest with tight electric cyan-blue border (preserves crystal-clear negative space)
 vec2 doubleCrestStroke(float d, float gap, float w, float pxW) {
     float outerL = aaStroke(d, w, pxW);
-    float innerL = aaStroke(d + gap, w * 0.82, pxW);
-    float insideMask = 1.0 - smoothstep(-pxW, pxW, d);
-    float rimGlow = exp(-abs(d) * 42.0) * 0.56 + exp(-abs(d + gap) * 46.0) * 0.36;
-    float fillMist = insideMask * exp(-max(-d, 0.0) * 24.0) * 0.22;
-    return vec2(max(outerL, innerL * 0.94), rimGlow + fillMist);
+    float innerL = aaStroke(d + gap, w * 0.88, pxW);
+    float rimGlow = exp(-abs(d) * 68.0) * 0.70 + exp(-abs(d + gap) * 74.0) * 0.46;
+    return vec2(max(outerL, innerL * 0.96), rimGlow);
 }
 
 // Exact SDF to a circular arc of radius ra centered at origin, symmetric around +Y with half-aperture (sinA, cosA)
@@ -210,10 +214,10 @@ float celestialRuneGlyph(vec2 cellUv, float glyphId, float pxW) {
     }
 
     float cellPx = pxW * 15.0;
-    float strokeW = max(pxW * 4.2, 0.082);
-    float aa = max(cellPx * 0.65, 0.042);
+    float strokeW = max(pxW * 4.8, 0.105);
+    float aa = max(cellPx * 0.62, 0.040);
     float crispGlyph = 1.0 - smoothstep(max(0.01, strokeW - aa * 0.55), strokeW + aa, d);
-    float distAtten = 1.0 - smoothstep(0.018, 0.034, pxW) * 0.32;
+    float distAtten = 1.0 - smoothstep(0.018, 0.036, pxW) * 0.25;
     return crispGlyph * distAtten;
 }
 
@@ -278,12 +282,13 @@ void evalLayer0(
     float tickAA = clamp(0.08 / tickW, 0.22, 1.0);
     float vernier = smoothstep(0.86 - tickW, 0.86 + tickW, cos((ang - sec * (7.0 * OMEGA_240)) * 36.0)) * dialBand * tickAA * sweepMask * 0.48;
 
-    // Tight electric rim glow (keeps negative space crystal clear)
-    float ringAura = exp(-sq((r - 0.962) / 0.042)) * 0.26 * frameMask + exp(-sq((r - 0.824) / 0.036)) * 0.20 * frameMask;
+    // Tight electric cyan rim glow strictly hugging the 4 ring lines (zero frosted ring saucer!)
+    float ringAura = (strokeHalo(r - 0.978, 0.012) * 0.58 + strokeHalo(r - 0.948, 0.011) * 0.42
+                    + strokeHalo(r - 0.834, 0.012) * 0.52 + strokeHalo(r - 0.814, 0.010) * 0.34) * frameMask;
 
     float layerLines = max(max(outerRings, outerRunes), vernier);
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
-    glowHalo += (ringAura + outerRings * 0.34 + outerRunes * 0.20) * (1.0 - dissolve * 0.5);
+    glowHalo += (ringAura + outerRings * 0.48 + outerRunes * 0.62) * (1.0 - dissolve * 0.5);
     sparkEnergy += sweepSpark;
 }
 
@@ -326,12 +331,13 @@ void evalLayer1(
         float dia2 = aaStroke((abs(ph.x) + abs(ph.y)) - 0.052, 0.0040, pxW);
         float diaDot = 1.0 - smoothstep(0.014, 0.024 + pxW, hr);
         hubLines = max(max(hubOuter, max(hubMid, hubGear)), max(max(dia1, dia2), diaDot));
-        hubGlow = exp(-sq(hr / 0.12)) * 0.36 * hubScale;
+        hubGlow = (strokeHalo(hr - 0.148, 0.013) * 0.55 + strokeHalo((abs(ph.x) + abs(ph.y)) - 0.088, 0.011) * 0.42) * hubScale;
     }
 
     // 2. 6 Curved-Waist Radial Spokes (terminating cleanly at r = 0.556 right beneath Layer 2 crests)
     float spokeReach = snapPop(clamp((stageT - 0.01) / 0.15, 0.0, 1.0));
     float spokeLines = 0.0;
+    float spokeGlow = 0.0;
     if (spokeReach > 0.005 && r > 0.14 && r < 0.62) {
         float spokeA = mod(ang, TAU / 6.0) - PI / 6.0;
         vec2 pSpoke = vec2(cos(spokeA), sin(spokeA)) * r;
@@ -339,10 +345,11 @@ void evalLayer1(
         if (pSpoke.x > 0.145 && pSpoke.x < maxX + 0.03) {
             float waistT = (pSpoke.x - 0.352) / 0.204;
             float halfW = 0.024 + 0.040 * sq(waistT);
-            float sideEdge = aaStroke(abs(pSpoke.y) - halfW, 0.0042, pxW);
+            float sideEdge = aaStroke(abs(pSpoke.y) - halfW, 0.0046, pxW);
             float capMask = smoothstep(0.148, 0.165, pSpoke.x) * (1.0 - smoothstep(maxX - 0.015, maxX + 0.01, pSpoke.x));
-            float tipBar = aaStroke(pSpoke.x - maxX, 0.0042, pxW) * (1.0 - smoothstep(halfW - pxW, halfW + pxW, abs(pSpoke.y)));
+            float tipBar = aaStroke(pSpoke.x - maxX, 0.0046, pxW) * (1.0 - smoothstep(halfW - pxW, halfW + pxW, abs(pSpoke.y)));
             spokeLines = max(sideEdge * capMask, tipBar) * smoothstep(0.0, 0.15, spokeReach);
+            spokeGlow = strokeHalo(abs(pSpoke.y) - halfW, 0.011) * capMask * 0.42 * smoothstep(0.0, 0.15, spokeReach);
         }
     }
 
@@ -382,14 +389,14 @@ void evalLayer1(
                 float mDia1 = aaStroke((abs(qRot.x) + abs(qRot.y)) - 0.068, 0.0042, pxW);
                 float mDia2 = aaStroke((abs(qRot.x) + abs(qRot.y)) - 0.036, 0.0036, pxW);
                 innerMed = max(max(mOuter, max(mTeeth, mRingIn)), max(mDia1, mDia2));
-                medGlow += exp(-sq((qr - 0.138) / 0.036)) * 0.34 * medProg;
+                medGlow += (strokeHalo(qr - 0.138, 0.013) * 0.56 + strokeHalo(qr - 0.184, 0.011) * 0.32 * cradleMask) * medProg;
             } else {
                 float oRing1 = aaStroke(qr - 0.136, 0.0058, pxW);
                 float oRing2 = aaStroke(qr - 0.114, 0.0036, pxW) * 0.85;
                 float notchZone = smoothstep(0.096 - pxW, 0.104 + pxW, qr) * (1.0 - smoothstep(0.116 - pxW, 0.124 + pxW, qr));
                 float oNotches = smoothstep(0.35, 0.72, cos(qa * 12.0)) * notchZone * 0.82;
                 innerMed = max(max(oRing1, oRing2), oNotches);
-                medGlow += exp(-sq((qr - 0.130) / 0.036)) * 0.38 * medProg;
+                medGlow += (strokeHalo(qr - 0.130, 0.013) * 0.60 + strokeHalo(qr - 0.184, 0.011) * 0.32 * cradleMask) * medProg;
             }
 
             float medLive = 1.0 - smoothstep(hash11(sectorId * 5.7) * 0.65, hash11(sectorId * 5.7) * 0.65 + 0.35, dissolve);
@@ -401,6 +408,7 @@ void evalLayer1(
     // Locked to Layer 1 so tips align strictly with the 6 medallions and cusps meet seamlessly at +/-30 deg (r = 0.506)
     float starScale = clamp(snapPop(clamp((stageT - 0.04) / 0.18, 0.0, 1.0)), 0.0, 1.015);
     float starFrame = 0.0;
+    float starHalo = 0.0;
     float innerPockets = 0.0;
     if (starScale > 0.01 && r < 0.825) {
         vec2 ps = p / starScale;
@@ -415,7 +423,8 @@ void evalLayer1(
             float archOuterD = abs(archOuterRad - 0.5248);
             float archInnerD = abs(archOuterRad - 0.5040);
             float innerRingClip = 1.0 - smoothstep(0.806, 0.814, r);
-            starFrame = max(aaStroke(archOuterD, 0.0052, pxW), aaStroke(archInnerD, 0.0032, pxW) * 0.76) * innerRingClip;
+            starFrame = max(aaStroke(archOuterD, 0.0054, pxW), aaStroke(archInnerD, 0.0036, pxW) * 0.88) * innerRingClip;
+            starHalo = (strokeHalo(archOuterD, 0.013) * 0.54 + strokeHalo(archInnerD, 0.010) * 0.30) * innerRingClip;
 
             // Inner scalloped arcane runes strictly outside the gothic star arch & Layer 2 crests (r = 0.736..0.802)
             float pocketReveal = smoothstep(0.14, 0.38, stageT);
@@ -428,23 +437,17 @@ void evalLayer1(
                 float gId2 = floor(cF2);
                 vec2 cUv2 = vec2(fract(cF2) * 2.0 - 1.0, ((rs - 0.736) / 0.066) * 2.0 - 1.0);
                 float gLive2 = 1.0 - smoothstep(hash11(gId2 * 11.1) * 0.75, hash11(gId2 * 11.1) * 0.75 + 0.25, dissolve);
-                innerPockets = celestialRuneGlyph(cUv2 * vec2(1.04, 1.06), gId2 + 36.0, pxW) * pocketMask * pocketReveal * gLive2 * 0.86;
+                innerPockets = celestialRuneGlyph(cUv2 * vec2(1.04, 1.06), gId2 + 36.0, pxW) * pocketMask * pocketReveal * gLive2 * 0.94;
             }
         }
     }
 
-    // 5. Whisper-clean Negative Space aura (very subtle outer rim glow only — never clouds inner lines!)
-    float mistReveal = smoothstep(0.10, 0.45, stageT) * (1.0 - dissolve);
-    if (mistReveal > 0.005 && r < 0.94) {
-        float mistAng = sec * (8.0 * OMEGA_240);
-        vec2 flowUv = vec2(cos(ang), sin(ang)) * (r * 3.2) + vec2(cos(mistAng), sin(mistAng)) * 1.15;
-        float wisp = smoothstep(0.50, 0.86, fbm2(flowUv)) * smoothstep(0.18, 0.52, r) * (1.0 - smoothstep(0.76, 0.94, r));
-        mistEnergy += wisp * (0.10 + 0.08 * overdrive) * mistReveal;
-    }
+    // 5. Crystal-clear Negative Space (matches Studio MADHOUSE Frieren anime: zero cloudy saucer fill!)
+    mistEnergy += 0.0;
 
-    float layerLines = max(max(hubLines, spokeLines * 0.92), max(medLines, max(starFrame, innerPockets)));
+    float layerLines = max(max(hubLines, spokeLines), max(medLines, max(starFrame, innerPockets)));
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
-    glowHalo += (hubGlow + medGlow + spokeLines * 0.16 + starFrame * 0.28 + innerPockets * 0.16) * (1.0 - dissolve * 0.5);
+    glowHalo += (hubGlow + medGlow + spokeGlow + spokeLines * 0.42 + starHalo + starFrame * 0.44 + innerPockets * 0.58) * (1.0 - dissolve * 0.5);
 }
 
 // Layer 2 (Front Lock): Bold 2 Trapezoids + 4 Triangles snapping into place early (0.12..0.30),
@@ -567,29 +570,38 @@ void main() {
     float radialCenterFade = mix(centerKeep, 1.0, smoothstep(0.16, 0.74, r));
     float firstPersonMask = radialCenterFade * innerCut;
 
-    // Unreal Engine Signature: Over-Bright Flash on spawn (0.00..0.28) -> Crisp Settle (0.45+)
+    // Studio MADHOUSE Anime Magic Circle (Normal Blend, matches Frieren Ep. 3 top-down frame):
+    //   100% transparent negative space (zero milky saucer disc!)
+    //   Bold Pure White-Cyan vector linework (#F8FFFF)
+    //   Tight, saturated Electric Sky-Cyan -> Cobalt-Cyan stroke glow (#1F6BB8 -> #3EC8F8 -> #B8F6FF)
     float flashNorm = clamp(stageT / 0.24, 0.0, 2.0);
-    float overBright = 1.0 + 1.55 * exp(-sq(flashNorm));
-    float preFireSurge = 1.0 + 0.32 * exp(-sq((stageT - 0.75) / 0.06));
+    float overBright = 1.0 + 0.85 * exp(-sq(flashNorm));
+    float preFireSurge = 1.0 + 0.22 * exp(-sq((stageT - 0.75) / 0.06));
+    float shimmer = 0.97 + 0.03 * sin(sec * (99.0 * OMEGA_240) + r * 5.0);
 
-    // Subtle crisp harmonic shimmer (exact 99 periods per 240s)
-    float shimmer = 0.96 + 0.04 * sin(sec * (99.0 * OMEGA_240) + r * 5.0);
+    vec3 deepCyanBlue = vec3(0.118, 0.365, 0.640); // #1E5DA3 outer stroke fringe (matches #285C83/#325990)
+    vec3 skyCyanGlow  = vec3(0.240, 0.765, 0.960); // #3DC3F5 vivid tight neon cyan glow
+    vec3 iceCyanRim   = vec3(0.680, 0.945, 1.000); // #ADF1FF bright inner shoulder (#9FD9E5/#D8FCFC)
+    vec3 pureWhite    = vec3(0.985, 1.000, 1.000); // #FBFFFF crisp glowing white line core
 
-    // High-contrast Frieren Sky-Ice Palette: Pure White Vector Cores + Tight Electric Sky-Blue Halo
-    vec3 deepCobalt  = vec3(0.12, 0.48, 0.96);
-    vec3 electricSky = vec3(0.34, 0.80, 1.00);
-    vec3 whiteHot    = vec3(0.98, 1.00, 1.00);
+    float haloClamped = clamp(glowHalo, 0.0, 1.0);
+    float lineCore = clamp(coreLine, 0.0, 1.0);
+    float sparkBoost = clamp(sparkEnergy, 0.0, 1.0);
 
-    vec3 finalColor = deepCobalt * mistEnergy;
-    finalColor += electricSky * glowHalo * 1.10 * shimmer;
-    finalColor += mix(electricSky, whiteHot, smoothstep(0.18, 0.65, coreLine)) * coreLine * 1.24 * shimmer;
-    finalColor += whiteHot * sparkEnergy * 1.25;
-    finalColor = mix(finalColor, whiteHot * max(coreLine, glowHalo * 0.85), clamp((overBright - 1.0) * 0.38, 0.0, 0.55)) * overBright * preFireSurge;
+    // Per-stroke gradient strictly localized to linework (zero broad clouded disc)
+    vec3 strokeGlowCol = mix(deepCyanBlue, skyCyanGlow, smoothstep(0.08, 0.52, haloClamped));
+    strokeGlowCol = mix(strokeGlowCol, iceCyanRim, smoothstep(0.48, 0.88, haloClamped));
+
+    vec3 finalColor = mix(strokeGlowCol, pureWhite, smoothstep(0.22, 0.72, lineCore));
+    finalColor = mix(finalColor, pureWhite, clamp(sparkBoost * 0.85 + (overBright - 1.0) * 0.45, 0.0, 0.92));
+    finalColor *= shimmer * clamp(overBright * preFireSurge, 1.0, 1.45);
 
     float circleCut = 1.0 - smoothstep(0.990 - pxW, min(1.014, 0.990 + pxW), r);
-    float totalAlpha = (coreLine * 0.99 + glowHalo * 0.56 + mistEnergy * 0.40 + sparkEnergy * 0.90) * firstPersonMask;
+    // Strict negative space cutoff: only crisp lines & their tight stroke halos write alpha
+    float tightHaloAlpha = smoothstep(0.06, 0.78, haloClamped) * 0.82;
+    float totalAlpha = max(lineCore * 0.995, max(tightHaloAlpha, sparkBoost * 0.92)) * firstPersonMask;
     totalAlpha *= circleCut * vColor.a * ColorModulator.a;
-    if (totalAlpha < 0.008) discard;
+    if (totalAlpha < 0.012) discard;
 
     fragColor = vec4(finalColor * ColorModulator.rgb, clamp(totalAlpha, 0.0, 1.0));
 }

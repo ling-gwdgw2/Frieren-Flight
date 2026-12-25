@@ -9,6 +9,9 @@ public interface IZoltraakVisualEntity {
    boolean black();
    float age(float partial);
    float rawAge(float partial);
+   default int chargeTicks() {
+      return mode().charge;
+   }
    Vec3 visualOrigin(float partial);
    Vec3 visualDirection(float partial);
    Vec3 getPosition(float partial);

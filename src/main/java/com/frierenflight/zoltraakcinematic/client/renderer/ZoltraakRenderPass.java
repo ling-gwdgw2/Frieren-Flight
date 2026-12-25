@@ -6,6 +6,7 @@ import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
 import com.frierenflight.zoltraakcinematic.entity.IZoltraakVisualEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakMode;
+import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -41,10 +42,21 @@ public final class ZoltraakRenderPass {
    private static final Map<Integer, ZoltraakRenderPass.Draw> DRAWS = new LinkedHashMap<>();
    private static final BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(262144));
    private static boolean replaying;
+   private static boolean inLevelRender;
    private static float activeIrisBloomScale = 1.0F;
 
    public static boolean isReplaying() {
       return replaying;
+   }
+
+   /**
+    * Returns {@code true} during main world rendering (both Vanilla and Iris/Oculus) so all
+    * translucent/additive spell VFX defer to {@code AFTER_LEVEL} — after water, translucent blocks,
+    * particles, clouds, weather, and Fabulous! Graphics transparency compositing — while keeping
+    * off-world GUI entity previews rendering immediately.
+    */
+   public static boolean shouldDefer() {
+      return !replaying && inLevelRender && !ShaderCompatibility.isShadowPass();
    }
 
    public static float getSpellBloomScale(IZoltraakVisualEntity visual) {
@@ -115,6 +127,7 @@ public final class ZoltraakRenderPass {
    }
 
    public static void begin() {
+      inLevelRender = false;
       DRAWS.clear();
       ZoltraakBarrageArrayRenderer.clearDeferred();
       QualSealingStoneRenderer.clearDeferred();
@@ -125,13 +138,14 @@ public final class ZoltraakRenderPass {
       ExplosionChargeRenderer.clearDeferred();
       GargantuaPostProcessor.clearDeferredIrisPass();
       ExplosionPostProcessor.clearDeferredIrisPass();
+      ZoltraakImpactPostProcessor.clearDeferredIrisPass();
    }
 
    @SuppressWarnings("unchecked")
    public static <T extends Entity & IZoltraakVisualEntity> boolean defer(
       EntityRenderer<T> renderer, T entity, float yaw, float partial, PoseStack pose, int light
    ) {
-      if (replaying || !ShaderCompatibility.useFullDetailPass()) {
+      if (replaying) {
          return false;
       }
 
@@ -139,7 +153,12 @@ public final class ZoltraakRenderPass {
          return true;
       }
 
-      // Record draw transforms; Iris glow pass runs at AFTER_WEATHER after sky and water.
+      if (!inLevelRender) {
+         return false;
+      }
+
+      // Record draw transforms; Iris Phase 1 runs at AFTER_WEATHER (shaderpacks only) and full-detail
+      // replay runs at AFTER_LEVEL (both Vanilla & Iris/Oculus) after water, clouds, weather & Fabulous!.
       PoseStack copy = new PoseStack();
       copy.last().pose().set(pose.last().pose());
       copy.last().normal().set(pose.last().normal());
@@ -153,6 +172,12 @@ public final class ZoltraakRenderPass {
    }
 
    public static void onRenderLevelStage(RenderLevelStageEvent event) {
+      if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+         if (!ShaderCompatibility.isShadowPass()) {
+            inLevelRender = true;
+         }
+         return;
+      }
       if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER) {
          return;
       }
@@ -309,6 +334,8 @@ public final class ZoltraakRenderPass {
       Vec3 dir, Vec3 u, Vec3 v, Vec3 side, Vec3 camRight, Vec3 camUp,
       Vec3 origin, MultiBufferSource.BufferSource buffers
    ) {
+      float rawAge = entity.rawAge(partial);
+      float chargeTicks = (float) entity.chargeTicks();
       float t = entity.age(partial);
       if (t < 0.0F) return;
 
@@ -320,35 +347,45 @@ public final class ZoltraakRenderPass {
       FirstPersonCircleView fpCircle = FirstPersonCircleView.resolve(entity);
 
       boolean black = entity.black();
-      float circleAlpha = ease(t / 4.0F) * (1.0F - ease((shot - 8.0F) / 12.0F));
-      double radius = (black ? 1.85 : 1.65) * entity.scale() * (0.2 + 0.8 * ease(t / 11.0F));
+      float circleAlpha = SpellMath.animeResidualCircleAlpha(rawAge, shot);
+      double radius = (black ? 1.85 : 1.65) * entity.scale() * SpellMath.animeCircleSnapScale(rawAge, chargeTicks);
       if (first && entity.mode() == ZoltraakMode.SINGLE) {
          radius *= fpCircle.radiusScale();
       }
       Vec3 primaryCenter = dir.scale(first && entity.mode() == ZoltraakMode.SINGLE ? fpCircle.offsetForward() : 0.03);
+      float tremor = SpellMath.animeAnticipationTremor(rawAge, chargeTicks);
+      Vec3 circleCenter = primaryCenter;
+      if (tremor > 0.001F && !fpCircle.reduceVisuals()) {
+         double jitU = (Math.sin(rawAge * 29.0) * 0.022 + Math.cos(rawAge * 47.0) * 0.014) * tremor * entity.scale();
+         double jitV = (Math.cos(rawAge * 33.0) * 0.022 + Math.sin(rawAge * 53.0) * 0.014) * tremor * entity.scale();
+         circleCenter = primaryCenter.add(u.scale(jitU)).add(v.scale(jitV));
+      }
+      double snapRot = SpellMath.animeCircleSnapRotation(rawAge) / 0.38;
 
-      float cr = black ? 0.78F : 0.54F;
-      float cg = black ? 0.28F : 0.84F;
-      float cb = 1.00F;
+      // MADHOUSE Iris Phase 1 Bloom Colors: Ice Cyan (#AEE2FF) vs Electric Violet (#8A2BE2 -> #C86DD7)
+      float cr = black ? 0.784F : 0.682F;
+      float cg = black ? 0.427F : 0.886F;
+      float cb = black ? 0.843F : 1.000F;
 
       if (circleAlpha > 0.015F) {
-         float stageT = ProceduralMagicCircleEmitter.singleStageT(t, shot);
+         float stageT = ProceduralMagicCircleEmitter.singleStageT(rawAge, chargeTicks, shot);
          ProceduralMagicCircleEmitter.emitIris3DProxy(
-            buffers, mat, primaryCenter, dir, u, v,
-            radius, t * 0.045, stageT, circleAlpha, black,
+            buffers, mat, circleCenter, dir, u, v,
+            radius, snapRot, stageT, circleAlpha, black,
             first && entity.mode() == ZoltraakMode.SINGLE, false, false, fpCircle
          );
       }
 
       float charge = ease(t / 14.0F);
-      float energy = entity.fired() && shot >= 0.0F ? (1.0F - ease((shot - 7.0F) / 11.0F)) : 0.0F;
-      float muzzle = shot < 0.0F ? charge * 0.55F : Math.max((float) Math.exp(-Math.max(0.0F, shot) * 0.24), energy * 0.85F);
+      float widthScale = entity.fired() && shot >= 0.0F ? SpellMath.animeBeamWidthScale(shot) : 0.0F;
+      float energy = entity.fired() && shot >= 0.0F ? SpellMath.animeBeamEnergy(shot) : 0.0F;
+      float muzzle = shot < 0.0F ? charge * (0.55F + 0.25F * tremor) : Math.max((float) Math.exp(-Math.max(0.0F, shot) * 0.28), energy * 0.85F);
 
       double head = (entity.fired() && shot >= 0.0F) ? Math.min(fpCircle.maxBeamReach(entity.length()), entity.beamFront(partial)) : 0.0;
       double beamStartOffset = fpCircle.reduceVisuals()
          ? (black ? Math.min(0.24, head * 0.35) : 0.0)
          : ((black && first) ? 0.45 : (black ? 0.10 : 0.0));
-      boolean hasBeam = entity.fired() && shot >= 0.0F && head > beamStartOffset + 0.08 && energy > 0.01F;
+      boolean hasBeam = entity.fired() && shot >= 0.0F && head > beamStartOffset + 0.08 && energy > 0.01F && widthScale > 0.005F;
       float irisMuzzleScale = entity.mode() == ZoltraakMode.SINGLE ? fpCircle.irisMuzzleAlphaScale() : 1.0F;
       boolean hasMuzzle = muzzle > 0.02F && irisMuzzleScale > 0.005F;
       float impactDt = t - entity.impactAge();
@@ -362,47 +399,71 @@ public final class ZoltraakRenderPass {
          double mSizeScale = entity.mode() == ZoltraakMode.SINGLE
             ? fpCircle.irisMuzzleSizeScale()
             : (first ? 0.78 : 1.0);
-         double mSize = (0.55 + charge * 0.85 + (shot >= 0.0F ? 1.35 * Math.exp(-shot * 0.22) : 0.0)) * mSizeScale * entity.scale();
+         double pinch = shot < 0.0F ? (1.0 - 0.30 * tremor) : 1.0;
+         double mSize = (0.55 + charge * 0.85 + (shot >= 0.0F ? 1.35 * Math.exp(-shot * 0.22) : 0.0)) * mSizeScale * entity.scale() * pinch;
+         Vec3 focalPos = shot < 0.0F ? circleCenter : primaryCenter;
          float mg = irisFadeGuard(muzzle);
          float ma = Mth.clamp(muzzle * irisMuzzleScale * (black && shot >= 0.0F ? 0.52F : 0.74F), 0.0F, 0.78F);
          if (black) {
-            emitFeatheredStarBurst(quadVc, mat, primaryCenter, camRight, camUp, mSize * 1.25, 0.56F * mg, 0.14F * mg, 0.96F * mg, ma * 0.72F);
-            emitFeatheredStarBurst(quadVc, mat, primaryCenter, camRight, camUp, mSize * 0.52, 0.78F * mg, 0.28F * mg, 1.00F * mg, ma * 0.82F);
+            emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 1.25, 0.541F * mg, 0.169F * mg, 0.886F * mg, ma * 0.74F);
+            emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 0.52, 0.784F * mg, 0.427F * mg, 0.843F * mg, ma * 0.84F);
          } else {
-            emitFeatheredStarBurst(quadVc, mat, primaryCenter, camRight, camUp, mSize * 0.48, 0.36F * mg, 0.60F * mg, 1.00F * mg, ma * 0.54F);
-            emitFeatheredStarBurst(quadVc, mat, primaryCenter, camRight, camUp, mSize * 0.28, 0.88F * mg, 0.96F * mg, 1.00F * mg, ma * 0.76F);
+            emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 0.58, 0.302F * mg, 0.651F * mg, 1.000F * mg, ma * 0.48F);
+            emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 0.32, 0.839F * mg, 0.941F * mg, 1.000F * mg, ma * 0.78F);
+         }
+
+         // Iris Phase 1 HDR bloom halos on swirling inward mana dust motes during charge-up
+         if (shot < 0.0F && irisMuzzleScale > 0.02F && !fpCircle.reduceVisuals()) {
+            double spinSign = black ? 1.0 : -1.0;
+            for (int k = 0; k < 16; k++) {
+               double speed = 0.058 + (k % 5) * 0.014 + tremor * 0.028;
+               double p = (rawAge * speed + k * 0.6180339887) % 1.0;
+               double inv = 1.0 - p;
+               double rMax = (1.55 + (k % 7) * 0.27) * entity.scale();
+               double zMax = (((k * 17) % 11) / 10.0 - 0.45) * 1.95 * entity.scale();
+               double ang = k * 2.3999632 - spinSign * p * (1.15 + (k % 3) * 0.32);
+               Vec3 motePos = circleCenter
+                  .add(u.scale(Math.cos(ang) * rMax * inv * inv))
+                  .add(v.scale(Math.sin(ang) * rMax * inv * inv))
+                  .add(dir.scale(zMax * inv * Math.sqrt(inv)));
+               float env = (float) Math.sin(p * Math.PI);
+               float moteA = Mth.clamp(env * charge * 0.46F * irisMuzzleScale, 0.0F, 0.54F);
+               if (moteA > 0.015F) {
+                  emitFeatheredStarBurst(quadVc, mat, motePos, camRight, camUp, (0.14 + (k % 3) * 0.06) * entity.scale(), cr * mg, cg * mg, cb * mg, moteA);
+               }
+            }
          }
       }
 
       if (hasBeam) {
          Vec3 beamStart = primaryCenter.add(dir.scale(beamStartOffset));
          Vec3 beamEnd = primaryCenter.add(dir.scale(head));
-         double beamHalfWidth = (first ? 1.15 : (black ? 1.45 : 1.60)) * entity.scale();
+         double beamHalfWidth = (first ? 1.15 : (black ? 1.55 : 1.60)) * entity.scale() * Math.max(0.18F, widthScale);
          float eg = irisFadeGuard(energy);
 
          if (black) {
-            // Hollow abyssal center flanked by blazing violet plasma sheaths so Complementary blooms purple around the dark beam
-            float sheathOuterA = Mth.clamp(energy * 0.74F, 0.0F, 0.84F);
-            float sheathInnerA = Mth.clamp(energy * 0.86F, 0.0F, 0.92F);
-            float voidCoreA = Mth.clamp(energy * 0.12F, 0.0F, 0.16F);
+            // Hollow Void Black center (#050208) flanked by luminous Electric Violet (#A040FF) & Bright Orchid (#E078FF)
+            float sheathOuterA = Mth.clamp(energy * 0.82F, 0.0F, 0.90F);
+            float sheathInnerA = Mth.clamp(energy * 0.96F, 0.0F, 0.98F);
+            float voidCoreA = Mth.clamp(energy * 0.05F, 0.0F, 0.07F);
             double outerCoreRatio = fpCircle.reduceVisuals() ? 0.36 : 0.42;
-            double outerHaloRatio = fpCircle.reduceVisuals() ? 1.55 : 2.85;
+            double outerHaloRatio = fpCircle.reduceVisuals() ? 1.65 : 3.00;
             double innerCoreRatio = fpCircle.reduceVisuals() ? 0.32 : 0.38;
-            double innerHaloRatio = fpCircle.reduceVisuals() ? 0.96 : 1.55;
+            double innerHaloRatio = fpCircle.reduceVisuals() ? 1.05 : 1.72;
             emitTaperedIrisBeamSegment(
                quadVc, mat, beamStart, beamEnd, side, fpCircle,
                beamHalfWidth * outerCoreRatio, beamHalfWidth * outerHaloRatio,
-               0.06F * eg, 0.01F * eg, 0.14F * eg, voidCoreA,
-               0.58F * eg, 0.12F * eg, 0.96F * eg, sheathOuterA
+               0.020F * eg, 0.008F * eg, 0.031F * eg, voidCoreA,
+               0.540F * eg, 0.140F * eg, 0.720F * eg, sheathOuterA
             );
             emitTaperedIrisBeamSegment(
                quadVc, mat, beamStart, beamEnd, side, fpCircle,
                beamHalfWidth * innerCoreRatio, beamHalfWidth * innerHaloRatio,
-               0.08F * eg, 0.02F * eg, 0.18F * eg, voidCoreA,
-               0.78F * eg, 0.24F * eg, 1.00F * eg, sheathInnerA
+               0.020F * eg, 0.008F * eg, 0.031F * eg, voidCoreA,
+               0.820F * eg, 0.340F * eg, 1.000F * eg, sheathInnerA
             );
          } else {
-            emitIrisAnimeBeam(quadVc, mat, beamStart, beamEnd, side, fpCircle, beamHalfWidth, energy, eg, 0.28, 0.46, 0.72, 1.00F);
+            emitIrisAnimeBeam(quadVc, mat, beamStart, beamEnd, side, fpCircle, beamHalfWidth, energy, eg, 0.28, 0.46, 0.78, 1.00F);
          }
       }
 
@@ -469,9 +530,9 @@ public final class ZoltraakRenderPass {
       if (t < 0.0F || fade <= 0.01F) return;
 
       boolean black = entity.black();
-      float cr = black ? 0.78F : 0.40F;
-      float cg = black ? 0.28F : 0.94F;
-      float cb = 1.00F;
+      float cr = black ? 0.784F : 0.682F;
+      float cg = black ? 0.427F : 0.886F;
+      float cb = black ? 0.843F : 1.000F;
 
       float sealAlpha = ease(t / 3.0F) * fade;
       if (sealAlpha > 0.015F) {
@@ -502,21 +563,21 @@ public final class ZoltraakRenderPass {
          double rimHalfW = 22.5 * inflate * 0.65;
          float bg = irisFadeGuard(beamPower);
          if (black) {
-            float voidCoreA = Mth.clamp(beamPower * 0.14F, 0.0F, 0.18F);
+            float voidCoreA = Mth.clamp(beamPower * 0.06F, 0.0F, 0.09F);
             emitFeatheredBeamSegment(
                quadVc, mat, a, b, side,
-               rimHalfW * 0.44, rimHalfW * 1.58,
-               0.06F * bg, 0.01F * bg, 0.14F * bg, voidCoreA,
-               0.58F * bg, 0.12F * bg, 0.96F * bg, Mth.clamp(beamPower * 0.64F, 0.0F, 0.70F)
+               rimHalfW * 0.44, rimHalfW * 1.62,
+               0.020F * bg, 0.008F * bg, 0.031F * bg, voidCoreA,
+               0.361F * bg, 0.086F * bg, 0.306F * bg, Mth.clamp(beamPower * 0.62F, 0.0F, 0.68F)
             );
             emitFeatheredBeamSegment(
                quadVc, mat, a, b, side,
-               rimHalfW * 0.36, rimHalfW * 0.98,
-               0.08F * bg, 0.02F * bg, 0.18F * bg, voidCoreA,
-               0.78F * bg, 0.24F * bg, 1.00F * bg, Mth.clamp(beamPower * 0.74F, 0.0F, 0.80F)
+               rimHalfW * 0.36, rimHalfW * 1.02,
+               0.020F * bg, 0.008F * bg, 0.031F * bg, voidCoreA,
+               0.541F * bg, 0.169F * bg, 0.886F * bg, Mth.clamp(beamPower * 0.76F, 0.0F, 0.84F)
             );
          } else {
-            emitIrisAnimeBeam(quadVc, mat, a, b, side, rimHalfW, beamPower, bg, 0.22, 0.42, 0.72, 0.96F);
+            emitIrisAnimeBeam(quadVc, mat, a, b, side, rimHalfW, beamPower, bg, 0.22, 0.42, 0.78, 0.96F);
          }
       }
 
@@ -559,9 +620,9 @@ public final class ZoltraakRenderPass {
       if (raw < 0.0F) return;
 
       boolean black = entity.black();
-      float cr = black ? 0.78F : 0.40F;
-      float cg = black ? 0.28F : 0.94F;
-      float cb = 1.00F;
+      float cr = black ? 0.784F : 0.682F;
+      float cg = black ? 0.427F : 0.886F;
+      float cb = black ? 0.843F : 1.000F;
 
       if (!(entity instanceof ZoltraakBarrageProjectileEntity)) {
          float circle = Mth.clamp(raw / 4.0F, 0.0F, 1.0F) * (1.0F - Mth.clamp((raw - 13.0F) / 10.0F, 0.0F, 1.0F));
@@ -635,24 +696,61 @@ public final class ZoltraakRenderPass {
       }
 
       Vec3 relCam = camPos.subtract(origin);
-      float decayPinch = fade < 0.72F ? Mth.lerp(Mth.clamp((0.72F - fade) / 0.72F, 0.0F, 1.0F), 1.0F, 0.38F) : 1.0F;
-      double baseWidth = (black ? 0.22 : 0.20) * Math.sqrt(fade) * decayPinch * (entity.scale() / 0.6F);
+      float launchSmear = 1.0F + 0.35F * (float) Math.exp(-raw * 2.2F);
+      float decayPinch = entity.impact()
+         ? (float) Math.exp(-Math.max(0.0F, raw - entity.impactAge()) * 0.28F)
+         : (float) Math.sqrt(fade);
+      double baseWidth = (black ? 0.22 : 0.20) * launchSmear * Mth.clamp(decayPinch, 0.12F, 1.0F) * (entity.scale() / 0.6F);
       float rg = irisFadeGuard(fade);
       float coreA = Mth.clamp(fade * 0.78F, 0.0F, 0.82F);
       float haloA = Mth.clamp(fade * 0.48F, 0.0F, 0.54F);
 
+      // Continuous mitered side vectors matching RapidZoltraakRenderer (zero curved-joint twists or notches)
+      Vec3[] sideUnits = new Vec3[samples];
+      for (int i = 0; i < samples; i++) {
+         Vec3 tangent;
+         if (i == 0) {
+            tangent = pts[1].subtract(pts[0]);
+         } else if (i == samples - 1) {
+            tangent = pts[samples - 1].subtract(pts[samples - 2]);
+         } else {
+            tangent = pts[i + 1].subtract(pts[i - 1]);
+         }
+         tangent = tangent.lengthSqr() < 1.0E-5 ? dir : tangent.normalize();
+         Vec3 side = tangent.cross(relCam.subtract(pts[i]));
+         side = side.lengthSqr() < 1.0E-5 ? u : side.normalize();
+         if (i > 0 && side.dot(sideUnits[i - 1]) < 0.0) {
+            side = side.scale(-1.0);
+         }
+         sideUnits[i] = side;
+      }
+
       VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
       for (int i = 0; i < samples - 1; i++) {
-         Vec3 segDir = pts[i + 1].subtract(pts[i]);
-         if (segDir.lengthSqr() < 1.0E-6) continue;
-         Vec3 segSide = segDir.cross(relCam.subtract(pts[i]));
-         segSide = segSide.lengthSqr() < 1.0E-5 ? u : segSide.normalize();
-         emitFeatheredBeamSegment(
-            quadVc, mat, pts[i], pts[i + 1], segSide,
-            baseWidth * 0.75, baseWidth * 2.80,
-            (black ? 0.90F : 0.76F) * rg, (black ? 0.52F : 0.98F) * rg, 1.00F * rg, coreA,
-            cr * rg, cg * rg, cb * rg, haloA
-         );
+         if (pts[i + 1].subtract(pts[i]).lengthSqr() < 1.0E-6) continue;
+         if (black) {
+            // Hollow Void Black center (#050208) flanked by Electric Violet (#8A2BE2) & Deep Magenta (#5C164E) bloom
+            emitMiteredFeatheredBeamSegment(
+               quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
+               baseWidth * 0.55, baseWidth * 2.85,
+               0.020F * rg, 0.008F * rg, 0.031F * rg, coreA * 0.08F,
+               0.541F * rg, 0.169F * rg, 0.886F * rg, haloA * 1.15F
+            );
+         } else {
+            // Pure White Core (#FFFFFF) + Periwinkle-Cobalt (#6376C5) -> Deep Ultramarine-Indigo (#414CA5)
+            emitMiteredFeatheredBeamSegment(
+               quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
+               0.0, baseWidth * 2.90,
+               0.255F * rg, 0.298F * rg, 0.647F * rg, haloA * 0.82F,
+               0.192F * rg, 0.224F * rg, 0.518F * rg, 0.0F
+            );
+            emitMiteredFeatheredBeamSegment(
+               quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
+               baseWidth * 0.65, baseWidth * 1.65,
+               1.000F * rg, 1.000F * rg, 1.000F * rg, coreA,
+               0.388F * rg, 0.463F * rg, 0.773F * rg, haloA
+            );
+         }
       }
 
       if (entity.impact()) {
@@ -681,12 +779,12 @@ public final class ZoltraakRenderPass {
       float spawnFlashBoost = 1.0F + 0.75F * (float) Math.exp(-(flashNorm * flashNorm));
       float guard = irisFadeGuard(alpha);
 
-      float cr = (black ? 0.78F : 0.42F) * guard;
-      float cg = (black ? 0.28F : 0.88F) * guard;
-      float cb = 1.00F * guard;
-      float haloR = (black ? 0.60F : 0.20F) * guard;
-      float haloG = (black ? 0.16F : 0.56F) * guard;
-      float haloB = 1.00F * guard;
+      float cr = (black ? 0.784F : 0.682F) * guard;
+      float cg = (black ? 0.427F : 0.886F) * guard;
+      float cb = (black ? 0.843F : 1.000F) * guard;
+      float haloR = (black ? 0.541F : 0.302F) * guard;
+      float haloG = (black ? 0.169F : 0.651F) * guard;
+      float haloB = (black ? 0.886F : 1.000F) * guard;
 
       VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
 
@@ -789,21 +887,23 @@ public final class ZoltraakRenderPass {
       double halfWidth, float power, float guard,
       double coreRatio, double innerHaloRatio, double outerTentRatio, float intensityScale
    ) {
-      float outerTentA = Mth.clamp(power * 0.38F * intensityScale, 0.0F, 0.46F);
-      float coreA = Mth.clamp(power * 0.78F * intensityScale, 0.0F, 0.86F);
-      float innerHaloA = Mth.clamp(power * 0.42F * intensityScale, 0.0F, 0.50F);
+      // Luminous Iris Phase 1 HDR Emissive Proxy so shaderpacks (Complementary/BSL/Photon/Solas) trigger
+      // genuine bloom & water reflections without washing out Phase 2's deep royal-indigo core color
+      float outerTentA = Mth.clamp(power * 0.62F * intensityScale, 0.0F, 0.72F);
+      float coreA = Mth.clamp(power * 0.96F * intensityScale, 0.0F, 0.98F);
+      float innerHaloA = Mth.clamp(power * 0.74F * intensityScale, 0.0F, 0.82F);
 
       emitTaperedIrisBeamSegment(
          quadVc, mat, a, b, side, fpCircle,
-         0.0, halfWidth * outerTentRatio,
-         0.24F * guard, 0.38F * guard, 0.98F * guard, outerTentA,
-         0.24F * guard, 0.38F * guard, 0.98F * guard, 0.0F
+         0.0, halfWidth * outerTentRatio * 1.18,
+         0.380F * guard, 0.560F * guard, 1.000F * guard, outerTentA,
+         0.240F * guard, 0.360F * guard, 0.880F * guard, 0.0F
       );
       emitTaperedIrisBeamSegment(
          quadVc, mat, a, b, side, fpCircle,
-         halfWidth * coreRatio, halfWidth * innerHaloRatio,
-         0.96F * guard, 0.98F * guard, 1.00F * guard, coreA,
-         0.36F * guard, 0.60F * guard, 1.00F * guard, innerHaloA
+         halfWidth * coreRatio, halfWidth * innerHaloRatio * 1.12,
+         1.000F * guard, 1.000F * guard, 1.000F * guard, coreA,
+         0.620F * guard, 0.840F * guard, 1.000F * guard, innerHaloA
       );
    }
 
@@ -978,6 +1078,45 @@ public final class ZoltraakRenderPass {
          addColorVertex(vc, mat, ax + hsaX, ay + hsaY, az + hsaZ, 0.0F, 0.0F, 0.0F, 0.0F);
          addColorVertex(vc, mat, bx + hsbX, by + hsbY, bz + hsbZ, 0.0F, 0.0F, 0.0F, 0.0F);
          addColorVertex(vc, mat, bx, by, bz, coreRB, coreGB, coreBB, coreAB);
+      }
+   }
+
+   private static void emitMiteredFeatheredBeamSegment(
+      VertexConsumer vc, Matrix4f mat, Vec3 a, Vec3 b, Vec3 sideUnitA, Vec3 sideUnitB,
+      double coreHalfWidth, double haloHalfWidth,
+      float coreR, float coreG, float coreB, float coreA,
+      float haloR, float haloG, float haloB, float haloA
+   ) {
+      double hsaX = sideUnitA.x * haloHalfWidth, hsaY = sideUnitA.y * haloHalfWidth, hsaZ = sideUnitA.z * haloHalfWidth;
+      double hsbX = sideUnitB.x * haloHalfWidth, hsbY = sideUnitB.y * haloHalfWidth, hsbZ = sideUnitB.z * haloHalfWidth;
+      if (coreHalfWidth > 1.0E-5 && (haloHalfWidth - coreHalfWidth) > 1.0E-5) {
+         double csaX = sideUnitA.x * coreHalfWidth, csaY = sideUnitA.y * coreHalfWidth, csaZ = sideUnitA.z * coreHalfWidth;
+         double csbX = sideUnitB.x * coreHalfWidth, csbY = sideUnitB.y * coreHalfWidth, csbZ = sideUnitB.z * coreHalfWidth;
+         // Left outer feather (-halo -> -core)
+         addColorVertex(vc, mat, a.x - hsaX, a.y - hsaY, a.z - hsaZ, 0.0F, 0.0F, 0.0F, 0.0F);
+         addColorVertex(vc, mat, a.x - csaX, a.y - csaY, a.z - csaZ, haloR, haloG, haloB, haloA);
+         addColorVertex(vc, mat, b.x - csbX, b.y - csbY, b.z - csbZ, haloR, haloG, haloB, haloA);
+         addColorVertex(vc, mat, b.x - hsbX, b.y - hsbY, b.z - hsbZ, 0.0F, 0.0F, 0.0F, 0.0F);
+         // Core ribbon (-core -> +core)
+         addColorVertex(vc, mat, a.x - csaX, a.y - csaY, a.z - csaZ, coreR, coreG, coreB, coreA);
+         addColorVertex(vc, mat, a.x + csaX, a.y + csaY, a.z + csaZ, coreR, coreG, coreB, coreA);
+         addColorVertex(vc, mat, b.x + csbX, b.y + csbY, b.z + csbZ, coreR, coreG, coreB, coreA);
+         addColorVertex(vc, mat, b.x - csbX, b.y - csbY, b.z - csbZ, coreR, coreG, coreB, coreA);
+         // Right outer feather (+core -> +halo)
+         addColorVertex(vc, mat, a.x + csaX, a.y + csaY, a.z + csaZ, haloR, haloG, haloB, haloA);
+         addColorVertex(vc, mat, a.x + hsaX, a.y + hsaY, a.z + hsaZ, 0.0F, 0.0F, 0.0F, 0.0F);
+         addColorVertex(vc, mat, b.x + hsbX, b.y + hsbY, b.z + hsbZ, 0.0F, 0.0F, 0.0F, 0.0F);
+         addColorVertex(vc, mat, b.x + csbX, b.y + csbY, b.z + csbZ, haloR, haloG, haloB, haloA);
+      } else {
+         addColorVertex(vc, mat, a.x - hsaX, a.y - hsaY, a.z - hsaZ, 0.0F, 0.0F, 0.0F, 0.0F);
+         addColorVertex(vc, mat, a.x, a.y, a.z, coreR, coreG, coreB, coreA);
+         addColorVertex(vc, mat, b.x, b.y, b.z, coreR, coreG, coreB, coreA);
+         addColorVertex(vc, mat, b.x - hsbX, b.y - hsbY, b.z - hsbZ, 0.0F, 0.0F, 0.0F, 0.0F);
+
+         addColorVertex(vc, mat, a.x, a.y, a.z, coreR, coreG, coreB, coreA);
+         addColorVertex(vc, mat, a.x + hsaX, a.y + hsaY, a.z + hsaZ, 0.0F, 0.0F, 0.0F, 0.0F);
+         addColorVertex(vc, mat, b.x + hsbX, b.y + hsbY, b.z + hsbZ, 0.0F, 0.0F, 0.0F, 0.0F);
+         addColorVertex(vc, mat, b.x, b.y, b.z, coreR, coreG, coreB, coreA);
       }
    }
 
@@ -1247,9 +1386,9 @@ public final class ZoltraakRenderPass {
       if (rad > 0.01 && haloAlpha > 0.004F) {
          Vec3 uUnit = ru.scale(1.0 / rad);
          Vec3 vUnit = rv.lengthSqr() > 1.0E-8 ? rv.normalize() : uUnit;
-         float haloR = (black ? 0.62F : 0.24F) * guard;
-         float haloG = (black ? 0.16F : 0.52F) * guard;
-         float haloB = 1.00F * guard;
+         float haloR = (black ? 0.541F : 0.302F) * guard;
+         float haloG = (black ? 0.169F : 0.651F) * guard;
+         float haloB = (black ? 0.886F : 1.000F) * guard;
          double innerFactor = fpCircle.reduceVisuals() ? 0.88 : 0.84;
          double outerFactor = fpCircle.reduceVisuals() ? 1.12 : 1.18;
          VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
@@ -1283,94 +1422,21 @@ public final class ZoltraakRenderPass {
    }
 
    public static void finish() {
-      // Composite Iris-deferred Gargantua AFTER Volumetric Clouds/Fog & Iris final tonemapping,
-      // but BEFORE deferred spell renders so barriers/beams always layer cleanly on top of the black hole.
-      GargantuaPostProcessor.renderDeferredIrisPass();
+      try {
+         // Composite Gargantua AFTER water/clouds/weather/Fabulous & Iris final tonemapping,
+         // but BEFORE deferred spell renders so barriers/beams always layer cleanly on top of the black hole.
+         GargantuaPostProcessor.renderDeferredIrisPass();
 
-      boolean hasBarrageDeferred = ZoltraakBarrageArrayRenderer.hasDeferredDraw();
-      boolean hasSealingDeferred = QualSealingStoneRenderer.hasDeferredDraw();
-      boolean hasGargantuaPreviewDeferred = GargantuaPreviewRenderer.hasDeferredDraw();
-      boolean hasBarrierDeferred = DefenseBarrierRenderer.hasDeferredDraw();
-      boolean hasQualVfxDeferred = QualBossRenderer.hasDeferredDraw();
-      boolean hasExplosionChargeDeferred = ExplosionChargeRenderer.hasDeferredDraw();
-      boolean hasExplosionMagicDeferred = ExplosionMagicRenderer.hasDeferredDraw();
-      if (!DRAWS.isEmpty() || hasBarrageDeferred || hasSealingDeferred || hasGargantuaPreviewDeferred || hasBarrierDeferred || hasQualVfxDeferred || hasExplosionChargeDeferred || hasExplosionMagicDeferred) {
-         Minecraft mc = Minecraft.getInstance();
-         if (mc.level == null) {
-            DRAWS.clear();
-            ZoltraakBarrageArrayRenderer.clearDeferred();
-            QualSealingStoneRenderer.clearDeferred();
-            GargantuaPreviewRenderer.clearDeferred();
-            DefenseBarrierRenderer.clearDeferred();
-            QualBossRenderer.clearDeferred();
-            ExplosionMagicRenderer.clearDeferred();
-            ExplosionChargeRenderer.clearDeferred();
-         } else {
-            ShaderInstance previousShader = RenderSystem.getShader();
-            float[] color = (float[])RenderSystem.getShaderColor().clone();
-            RenderSystem.backupProjectionMatrix();
-            Matrix4fStack modelView = RenderSystem.getModelViewStack();
-            modelView.pushMatrix();
-
-            int prevReadFbo = GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-            int prevDrawFbo = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-            boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
-            boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
-            boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-            boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
-            int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
-            int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
-            int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
-            int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
-
-            try {
-               replaying = true;
-               int targetFbo = (prevDrawFbo != 0) ? prevDrawFbo : mc.getMainRenderTarget().frameBufferId;
-               GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, targetFbo);
-               RenderSystem.enableDepthTest();
-               RenderSystem.depthMask(false);
-               RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-
-               for (ZoltraakRenderPass.Draw draw : DRAWS.values()) {
-                  if (!draw.entity.isRemoved()) {
-                     modelView.set(draw.modelView);
-                     RenderSystem.applyModelViewMatrix();
-                     RenderSystem.setProjectionMatrix(draw.projection, VertexSorting.DISTANCE_TO_ORIGIN);
-                     draw.renderer.render(draw.entity, draw.yaw, draw.partial, draw.pose, BUFFERS, draw.light);
-                  }
-               }
-
-               if (hasBarrageDeferred) {
-                  ZoltraakBarrageArrayRenderer.renderDeferred(BUFFERS, modelView);
-               }
-
-               if (hasSealingDeferred) {
-                  QualSealingStoneRenderer.renderDeferred(BUFFERS, modelView);
-               }
-
-               if (hasGargantuaPreviewDeferred) {
-                  GargantuaPreviewRenderer.renderDeferred(BUFFERS, modelView);
-               }
-
-               if (hasBarrierDeferred) {
-                  DefenseBarrierRenderer.renderDeferred(BUFFERS, modelView);
-               }
-
-               if (hasQualVfxDeferred) {
-                  QualBossRenderer.renderDeferred(BUFFERS, modelView);
-               }
-
-               if (hasExplosionChargeDeferred) {
-                  ExplosionChargeRenderer.renderDeferred(BUFFERS, modelView);
-               }
-
-               if (hasExplosionMagicDeferred) {
-                  ExplosionMagicRenderer.renderDeferred(BUFFERS, modelView);
-               }
-
-               BUFFERS.endBatch();
-            } finally {
-               replaying = false;
+         boolean hasBarrageDeferred = ZoltraakBarrageArrayRenderer.hasDeferredDraw();
+         boolean hasSealingDeferred = QualSealingStoneRenderer.hasDeferredDraw();
+         boolean hasGargantuaPreviewDeferred = GargantuaPreviewRenderer.hasDeferredDraw();
+         boolean hasBarrierDeferred = DefenseBarrierRenderer.hasDeferredDraw();
+         boolean hasQualVfxDeferred = QualBossRenderer.hasDeferredDraw();
+         boolean hasExplosionChargeDeferred = ExplosionChargeRenderer.hasDeferredDraw();
+         boolean hasExplosionMagicDeferred = ExplosionMagicRenderer.hasDeferredDraw();
+         if (!DRAWS.isEmpty() || hasBarrageDeferred || hasSealingDeferred || hasGargantuaPreviewDeferred || hasBarrierDeferred || hasQualVfxDeferred || hasExplosionChargeDeferred || hasExplosionMagicDeferred) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null) {
                DRAWS.clear();
                ZoltraakBarrageArrayRenderer.clearDeferred();
                QualSealingStoneRenderer.clearDeferred();
@@ -1379,25 +1445,103 @@ public final class ZoltraakRenderPass {
                QualBossRenderer.clearDeferred();
                ExplosionMagicRenderer.clearDeferred();
                ExplosionChargeRenderer.clearDeferred();
-               GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
-               GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
-               modelView.popMatrix();
-               RenderSystem.applyModelViewMatrix();
-               RenderSystem.restoreProjectionMatrix();
-               RenderSystem.setShaderColor(color[0], color[1], color[2], color[3]);
-               RenderSystem.setShader(() -> previousShader);
-               if (prevDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
-               RenderSystem.depthMask(prevDepthMask);
-               if (prevCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
-               if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
-               RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
+            } else {
+               ShaderInstance previousShader = RenderSystem.getShader();
+               float[] color = (float[])RenderSystem.getShaderColor().clone();
+               RenderSystem.backupProjectionMatrix();
+               Matrix4fStack modelView = RenderSystem.getModelViewStack();
+               modelView.pushMatrix();
+
+               int prevReadFbo = GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+               int prevDrawFbo = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+               boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+               boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+               boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+               boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+               int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+               int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+               int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+               int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+
+               try {
+                  replaying = true;
+                  int targetFbo = (prevDrawFbo != 0) ? prevDrawFbo : mc.getMainRenderTarget().frameBufferId;
+                  GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, targetFbo);
+                  RenderSystem.enableDepthTest();
+                  RenderSystem.depthMask(false);
+                  RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+
+                  for (ZoltraakRenderPass.Draw draw : DRAWS.values()) {
+                     if (!draw.entity.isRemoved()) {
+                        modelView.set(draw.modelView);
+                        RenderSystem.applyModelViewMatrix();
+                        RenderSystem.setProjectionMatrix(draw.projection, VertexSorting.DISTANCE_TO_ORIGIN);
+                        draw.renderer.render(draw.entity, draw.yaw, draw.partial, draw.pose, BUFFERS, draw.light);
+                     }
+                  }
+
+                  if (hasBarrageDeferred) {
+                     ZoltraakBarrageArrayRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  if (hasSealingDeferred) {
+                     QualSealingStoneRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  if (hasGargantuaPreviewDeferred) {
+                     GargantuaPreviewRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  if (hasBarrierDeferred) {
+                     DefenseBarrierRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  if (hasQualVfxDeferred) {
+                     QualBossRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  if (hasExplosionChargeDeferred) {
+                     ExplosionChargeRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  if (hasExplosionMagicDeferred) {
+                     ExplosionMagicRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  BUFFERS.endBatch();
+               } finally {
+                  replaying = false;
+                  DRAWS.clear();
+                  ZoltraakBarrageArrayRenderer.clearDeferred();
+                  QualSealingStoneRenderer.clearDeferred();
+                  GargantuaPreviewRenderer.clearDeferred();
+                  DefenseBarrierRenderer.clearDeferred();
+                  QualBossRenderer.clearDeferred();
+                  ExplosionMagicRenderer.clearDeferred();
+                  ExplosionChargeRenderer.clearDeferred();
+                  GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                  GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+                  modelView.popMatrix();
+                  RenderSystem.applyModelViewMatrix();
+                  RenderSystem.restoreProjectionMatrix();
+                  RenderSystem.setShaderColor(color[0], color[1], color[2], color[3]);
+                  RenderSystem.setShader(() -> previousShader);
+                  if (prevDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
+                  RenderSystem.depthMask(prevDepthMask);
+                  if (prevCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+                  if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
+                  RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
+               }
             }
          }
-      }
 
-      // Run Explosion cinema post-processing AFTER Iris tonemapping + deferred Explosion VFX so
-      // terrain firelight, sky eclipse, shockwave refraction, god rays, and impact frames layer seamlessly.
-      ExplosionPostProcessor.renderDeferredIrisPass();
+         // Run Iris-deferred post-processors AFTER deferred spells (in Vanilla, their AFTER_LEVEL NORMAL
+         // listeners run immediately after this HIGHEST-priority finish() call).
+         ExplosionPostProcessor.renderDeferredIrisPass();
+         ZoltraakImpactPostProcessor.renderDeferredIrisPass();
+      } finally {
+         inLevelRender = false;
+      }
    }
 
    private ZoltraakRenderPass() {}

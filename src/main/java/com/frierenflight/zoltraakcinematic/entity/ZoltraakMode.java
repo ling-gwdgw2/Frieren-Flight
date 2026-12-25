@@ -5,7 +5,7 @@ import java.util.Locale;
 import net.minecraft.network.chat.Component;
 
 public enum ZoltraakMode {
-   SINGLE(14, 9, 1.5F, 1.0F, 1),
+   SINGLE(18, 9, 1.5F, 1.0F, 1),
    RAPID(10, 10, 1.0F, 0.25F, 6),
    LARGE(20, 80, 6.0F, 2.0F, 1);
 

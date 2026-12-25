@@ -94,11 +94,11 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
 
         if (entity.isInvisible()) return;
 
-        // Pass 2: Mathematical Procedural Shader VFX Pipeline
-        if (!ZoltraakRenderPass.isReplaying() && ShaderCompatibility.useFullDetailPass()) {
-            if (ShaderCompatibility.isShadowPass()) {
-                return;
-            }
+        // Pass 2: Mathematical Procedural Shader VFX Pipeline (deferred to AFTER_LEVEL in world rendering)
+        if (ShaderCompatibility.isShadowPass()) {
+            return;
+        }
+        if (ZoltraakRenderPass.shouldDefer()) {
             PoseStack copy = new PoseStack();
             copy.last().pose().set(poseStack.last().pose());
             copy.last().normal().set(poseStack.last().normal());

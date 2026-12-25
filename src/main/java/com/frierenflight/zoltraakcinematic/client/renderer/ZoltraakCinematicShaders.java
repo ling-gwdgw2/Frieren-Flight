@@ -25,6 +25,7 @@ public final class ZoltraakCinematicShaders {
    public static ShaderInstance unsealingFireColumn;
    public static ShaderInstance cinematicFlare;
    public static ShaderInstance zoltraakImpact;
+   public static ShaderInstance zoltraakImpactFrame;
    public static ShaderInstance zoltraakBlastDome;
    public static ShaderInstance zoltraakPyroclast;
    public static ShaderInstance barrageFx;
@@ -43,7 +44,7 @@ public final class ZoltraakCinematicShaders {
 
    @SubscribeEvent
    /**
-    * Registers all 28 custom Core GLSL 150 shaders for the Zoltraak Cinematic rendering pipeline.
+    * Registers all 29 custom Core GLSL 150 shaders for the Zoltraak Cinematic rendering pipeline.
     */
    public static void onRegisterShaders(RegisterShadersEvent e) {
       registerSafe(e, "cinematic_singularity_corona", s -> corona = s);
@@ -59,6 +60,7 @@ public final class ZoltraakCinematicShaders {
       registerSafe(e, "unsealing_fire_column", s -> unsealingFireColumn = s);
       registerSafe(e, "cinematic_flare", s -> cinematicFlare = s);
       registerSafe(e, "zoltraak_impact", s -> zoltraakImpact = s);
+      registerSafe(e, "zoltraak_impact_frame", DefaultVertexFormat.POSITION_TEX, s -> zoltraakImpactFrame = s);
       registerSafe(e, "zoltraak_blast_dome", DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL, s -> zoltraakBlastDome = s);
       registerSafe(e, "zoltraak_pyroclast", DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL, s -> zoltraakPyroclast = s);
       registerSafe(e, "barrage_fx", s -> barrageFx = s);

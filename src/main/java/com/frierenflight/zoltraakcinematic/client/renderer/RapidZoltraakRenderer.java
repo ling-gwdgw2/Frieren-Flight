@@ -132,10 +132,13 @@ public final class RapidZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                   }
 
                   Vec3[] primaryEdges = new Vec3[SAMPLES];
-                  Vec3[] perpEdges = new Vec3[SAMPLES];
 
-                  // 1:1 Anime Volumetric Laser Width: ~0.40m diameter for true anime energy presence
-                  double baseWidth = (e.black() ? 0.22 : 0.20) * Math.sqrt(fade) * (e.scale() / 0.6F);
+                  // 1:1 Anime Volumetric Laser Width: 135% launch smear burst -> crisp shaft -> Exponential Ease-Out Pinch on impact
+                  float launchSmear = 1.0F + 0.35F * (float) Math.exp(-raw * 2.2F);
+                  float decayPinch = e.impact()
+                     ? (float) Math.exp(-Math.max(0.0F, raw - e.impactAge()) * 0.28F)
+                     : (float) Math.sqrt(fade);
+                  double baseWidth = (e.black() ? 0.22 : 0.20) * launchSmear * Mth.clamp(decayPinch, 0.12F, 1.0F) * (e.scale() / 0.6F);
 
                   for (int i = 0; i < SAMPLES; i++) {
                      Vec3 tangent;
@@ -154,46 +157,69 @@ public final class RapidZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                         edge = edge.scale(-1.0);
                      }
                      primaryEdges[i] = edge.scale(baseWidth);
-
-                     // 3D Cross-plane perpendicular edge for solid volumetric cross-section
-                     Vec3 perp = tangent.cross(edge).normalize();
-                     perpEdges[i] = perp.scale(baseWidth * 0.88);
                   }
 
-                  RenderType bulletType = e.black() ? ZoltraakRenderTypes.BLACK_RAPID_BULLET : ZoltraakRenderTypes.RAPID_BULLET;
-                  VertexConsumer bulletMesh = buffers.getBuffer(bulletType);
                   float darkVal = e.black() ? 1.0F : 0.0F;
                   // Per-bolt phase seed combined with continuous GameTime in rapid_zoltraak_bullet.vsh (zero 20Hz stutter)
                   float ageVal = (float) ((Math.abs(e.getId() * 37) % 256) / 255.0F);
 
-                  for (int i = 0; i < SAMPLES - 1; i++) {
-                     float uA = dists[i] / actualNeedleLen;
-                     float uB = dists[i + 1] / actualNeedleLen;
+                  if (e.black()) {
+                     // Pass 1 (Normal Blend): Analytical Fresnel Void Black Core (#050208) devouring background light (passMode = 0.0)
+                     // Pure camera-facing billboard ribbon eliminates oblique cross-plane rim seams down the black core.
+                     VertexConsumer darkCoreMesh = buffers.getBuffer(ZoltraakRenderTypes.BLACK_RAPID_BULLET);
+                     for (int i = 0; i < SAMPLES - 1; i++) {
+                        float uA = dists[i] / actualNeedleLen;
+                        float uB = dists[i + 1] / actualNeedleLen;
 
-                     // Primary Billboard Ribbon
-                     vertex(bulletMesh, m, pts[i].subtract(primaryEdges[i]), uA, 0.0F, ageVal, darkVal, 1.0F, fade);
-                     vertex(bulletMesh, m, pts[i + 1].subtract(primaryEdges[i + 1]), uB, 0.0F, ageVal, darkVal, 1.0F, fade);
-                     vertex(bulletMesh, m, pts[i + 1].add(primaryEdges[i + 1]), uB, 1.0F, ageVal, darkVal, 1.0F, fade);
-                     vertex(bulletMesh, m, pts[i].add(primaryEdges[i]), uA, 1.0F, ageVal, darkVal, 1.0F, fade);
+                        vertex(darkCoreMesh, m, pts[i].subtract(primaryEdges[i]), uA, 0.0F, ageVal, 1.0F, 0.0F, fade);
+                        vertex(darkCoreMesh, m, pts[i + 1].subtract(primaryEdges[i + 1]), uB, 0.0F, ageVal, 1.0F, 0.0F, fade);
+                        vertex(darkCoreMesh, m, pts[i + 1].add(primaryEdges[i + 1]), uB, 1.0F, ageVal, 1.0F, 0.0F, fade);
+                        vertex(darkCoreMesh, m, pts[i].add(primaryEdges[i]), uA, 1.0F, ageVal, 1.0F, 0.0F, fade);
+                     }
+                     flush(buffers, ZoltraakRenderTypes.BLACK_RAPID_BULLET);
 
-                     // Perpendicular 3D Cross-Plane
-                     vertex(bulletMesh, m, pts[i].subtract(perpEdges[i]), uA, 0.0F, ageVal, darkVal, 1.0F, fade * 0.90F);
-                     vertex(bulletMesh, m, pts[i + 1].subtract(perpEdges[i + 1]), uB, 0.0F, ageVal, darkVal, 1.0F, fade * 0.90F);
-                     vertex(bulletMesh, m, pts[i + 1].add(perpEdges[i + 1]), uB, 1.0F, ageVal, darkVal, 1.0F, fade * 0.90F);
-                     vertex(bulletMesh, m, pts[i].add(perpEdges[i]), uA, 1.0F, ageVal, darkVal, 1.0F, fade * 0.90F);
+                     // Pass 2 (Additive Blend): Electric Violet Rim (#8A2BE2 -> #C86DD7) + Deep Indigo/Magenta Outer Aura (passMode = 1.0)
+                     VertexConsumer darkAuraMesh = buffers.getBuffer(ZoltraakRenderTypes.BLACK_RAPID_BULLET_AURA);
+                     for (int i = 0; i < SAMPLES - 1; i++) {
+                        float uA = dists[i] / actualNeedleLen;
+                        float uB = dists[i + 1] / actualNeedleLen;
+                        Vec3 pA = primaryEdges[i].scale(1.22);
+                        Vec3 pB = primaryEdges[i + 1].scale(1.22);
+
+                        vertex(darkAuraMesh, m, pts[i].subtract(pA), uA, 0.0F, ageVal, 1.0F, 1.0F, fade);
+                        vertex(darkAuraMesh, m, pts[i + 1].subtract(pB), uB, 0.0F, ageVal, 1.0F, 1.0F, fade);
+                        vertex(darkAuraMesh, m, pts[i + 1].add(pB), uB, 1.0F, ageVal, 1.0F, 1.0F, fade);
+                        vertex(darkAuraMesh, m, pts[i].add(pA), uA, 1.0F, ageVal, 1.0F, 1.0F, fade);
+                     }
+                     flush(buffers, ZoltraakRenderTypes.BLACK_RAPID_BULLET_AURA);
+                  } else {
+                     VertexConsumer bulletMesh = buffers.getBuffer(ZoltraakRenderTypes.RAPID_BULLET);
+                     for (int i = 0; i < SAMPLES - 1; i++) {
+                        float uA = dists[i] / actualNeedleLen;
+                        float uB = dists[i + 1] / actualNeedleLen;
+
+                        // Pure camera-facing billboard ribbon (Normal Blend, zero oblique indigo seam across white core)
+                        vertex(bulletMesh, m, pts[i].subtract(primaryEdges[i]), uA, 0.0F, ageVal, darkVal, 1.0F, fade);
+                        vertex(bulletMesh, m, pts[i + 1].subtract(primaryEdges[i + 1]), uB, 0.0F, ageVal, darkVal, 1.0F, fade);
+                        vertex(bulletMesh, m, pts[i + 1].add(primaryEdges[i + 1]), uB, 1.0F, ageVal, darkVal, 1.0F, fade);
+                        vertex(bulletMesh, m, pts[i].add(primaryEdges[i]), uA, 1.0F, ageVal, darkVal, 1.0F, fade);
+                     }
+                     flush(buffers, ZoltraakRenderTypes.RAPID_BULLET);
                   }
 
-                  flush(buffers, bulletType);
-
-                  // Tip glint for Fern's rapid shots
+                  // Tip glint for Fern's & Qual's rapid shots
                   Vec3 tip = pts[SAMPLES - 1];
                   boolean lensFlares = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled();
-                  if (!e.black() && lensFlares) {
-                     // 4-point cross star glint at beam head
+                  if (lensFlares) {
                      VertexConsumer glow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
                      double glintSize = 0.14 * Math.sqrt(fade) * (e.scale() / 0.6F);
-                     quad(glow, m, tip, right.scale(glintSize * 2.6), up.scale(glintSize * 0.20), 0.70F, 0.95F, 1.0F, fade * 0.90F);
-                     quad(glow, m, tip, right.scale(glintSize * 0.20), up.scale(glintSize * 2.6), 0.70F, 0.95F, 1.0F, fade * 0.90F);
+                     if (e.black()) {
+                        quad(glow, m, tip, right.scale(glintSize * 2.5), up.scale(glintSize * 0.20), 0.784F, 0.427F, 0.843F, fade * 0.85F);
+                        quad(glow, m, tip, right.scale(glintSize * 0.20), up.scale(glintSize * 2.5), 0.600F, 0.000F, 0.302F, fade * 0.72F);
+                     } else {
+                        quad(glow, m, tip, right.scale(glintSize * 2.6), up.scale(glintSize * 0.20), 0.682F, 0.886F, 1.000F, fade * 0.90F);
+                        quad(glow, m, tip, right.scale(glintSize * 0.20), up.scale(glintSize * 2.6), 1.000F, 0.992F, 0.941F, fade * 0.90F);
+                     }
                      flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
                   }
 
@@ -238,19 +264,28 @@ public final class RapidZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                         // 3. Initial hit flash glint
                         if (dt < 2.0F) {
                            float flashBurst = (1.0F - dt / 2.0F) * fade;
-                           RenderType glowType = e.black() ? ZoltraakRenderTypes.BLACK_GLOW : ZoltraakRenderTypes.ZOL_GLOW;
-                           VertexConsumer glow = buffers.getBuffer(glowType);
                            double flashSize = 0.50 * (e.scale() / 0.6F);
                            if (e.black()) {
-                              quad(glow, m, tip.add(norm.scale(0.04)), right.scale(flashSize), up.scale(flashSize), 0.008F, 0.006F, 0.014F, flashBurst * 0.8F);
-                           } else {
+                              VertexConsumer darkGlow = buffers.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
+                              quad(darkGlow, m, tip.add(norm.scale(0.03)), right.scale(flashSize * 0.70), up.scale(flashSize * 0.70), 0.020F, 0.008F, 0.031F, flashBurst * 0.85F);
+                              flush(buffers, ZoltraakRenderTypes.BLACK_GLOW);
+
+                              VertexConsumer addGlow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+                              quad(addGlow, m, tip.add(norm.scale(0.045)), right.scale(flashSize * 1.10), up.scale(flashSize * 1.10), 0.541F, 0.169F, 0.886F, flashBurst * 0.82F);
                               if (lensFlares) {
-                                 quad(glow, m, tip.add(norm.scale(0.04)), right.scale(flashSize * 1.6), up.scale(flashSize * 0.14), 0.75F, 0.95F, 1.0F, flashBurst);
-                                 quad(glow, m, tip.add(norm.scale(0.04)), right.scale(flashSize * 0.14), up.scale(flashSize * 1.6), 0.75F, 0.95F, 1.0F, flashBurst);
+                                 quad(addGlow, m, tip.add(norm.scale(0.05)), right.scale(flashSize * 1.6), up.scale(flashSize * 0.14), 0.784F, 0.427F, 0.843F, flashBurst * 0.92F);
+                                 quad(addGlow, m, tip.add(norm.scale(0.05)), right.scale(flashSize * 0.14), up.scale(flashSize * 1.6), 0.600F, 0.000F, 0.302F, flashBurst * 0.72F);
                               }
-                              quad(glow, m, tip.add(norm.scale(0.04)), right.scale(flashSize * 0.85), up.scale(flashSize * 0.85), 1.0F, 1.0F, 1.0F, flashBurst);
+                              flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
+                           } else {
+                              VertexConsumer glow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+                              if (lensFlares) {
+                                 quad(glow, m, tip.add(norm.scale(0.04)), right.scale(flashSize * 1.6), up.scale(flashSize * 0.14), 0.682F, 0.886F, 1.000F, flashBurst);
+                                 quad(glow, m, tip.add(norm.scale(0.04)), right.scale(flashSize * 0.14), up.scale(flashSize * 1.6), 1.000F, 0.992F, 0.941F, flashBurst);
+                              }
+                              quad(glow, m, tip.add(norm.scale(0.04)), right.scale(flashSize * 0.85), up.scale(flashSize * 0.85), 1.000F, 1.000F, 1.000F, flashBurst);
+                              flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
                            }
-                           flush(buffers, glowType);
                         }
                      }
                   }
@@ -276,11 +311,14 @@ public final class RapidZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                double size = 0.12 + 0.28 * Mth.clamp(raw / 10.0F, 0.0F, 1.0F);
                if (e.black()) {
                   VertexConsumer glow = buffers.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
-                  quad(glow, m, Vec3.ZERO, right.scale(size), up.scale(size), 0.008F, 0.006F, 0.014F, circle * 0.75F);
+                  quad(glow, m, Vec3.ZERO, right.scale(size), up.scale(size), 0.020F, 0.008F, 0.031F, circle * 0.80F);
                   flush(buffers, ZoltraakRenderTypes.BLACK_GLOW);
+                  VertexConsumer addGlow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+                  quad(addGlow, m, Vec3.ZERO, right.scale(size * 1.4), up.scale(size * 1.4), 0.541F, 0.169F, 0.886F, circle * 0.65F);
+                  flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
                } else {
                   VertexConsumer glow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
-                  quad(glow, m, Vec3.ZERO, right.scale(size), up.scale(size), 0.75F, 0.94F, 1.0F, circle);
+                  quad(glow, m, Vec3.ZERO, right.scale(size), up.scale(size), 0.682F, 0.886F, 1.000F, circle);
                   flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
                }
             }

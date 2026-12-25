@@ -69,9 +69,10 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          boolean black = e.black();
          RenderType glowType = black ? ZoltraakRenderTypes.BLACK_GLOW : ZoltraakRenderTypes.ZOL_GLOW;
          VertexConsumer haze = buffers.getBuffer(glowType);
-         float hazeR = black ? 0.54F : 0.72F;
-         float hazeG = black ? 0.18F : 0.83F;
-         float hazeB = black ? 0.88F : 1.0F;
+         // MADHOUSE Outer Aura Haze: Royal Periwinkle-Cobalt (#6376C5) vs Electric Violet (#8A2BE2)
+         float hazeR = black ? 0.541F : 0.388F;
+         float hazeG = black ? 0.169F : 0.463F;
+         float hazeB = black ? 0.886F : 0.773F;
 
          for (int k = 0; k < 14; k++) {
             double phase = (t * 0.009 + k * 0.618) % 1.0;
@@ -107,26 +108,50 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
                beamShader.safeGetUniform("BeamParams").set(t, beamSpan, (float) beamWidth, 1.0F);
             }
             VertexConsumer beam = buffers.getBuffer(type);
-            volumeBeam(beam, mat, dir, u, v, camera, tail, beamFront, beamWidth, t, bodyFade);
-            rimBeam(beam, mat, dir.scale(tail), dir.scale(beamFront), side, beamWidth, t, bodyFade);
-            flush(buffers, type);
+            if (black) {
+               // Pass 1 (Normal Blend): Outer shadow wrap (uv.y 0..1) + 3D Fresnel Void Core Cylinder (uv.y 2..3)
+               rimBeam(beam, mat, dir.scale(tail), dir.scale(beamFront), side, beamWidth, t, bodyFade, 0.0F);
+               volumeBeam(beam, mat, dir, u, v, camera, tail, beamFront, beamWidth, t, bodyFade);
+               flush(buffers, type);
+
+               // Pass 2 (Additive Blend): Blazing Electric Violet Rim + Wide Deep Indigo/Magenta Outer Aura (uv.y 4..5)
+               if (beamShader != null) {
+                  beamShader.safeGetUniform("BeamParams").set(t, beamSpan, (float) (beamWidth * 1.15), 1.0F);
+               }
+               VertexConsumer auraBeam = buffers.getBuffer(ZoltraakRenderTypes.GREAT_BLACK_AURA);
+               rimBeam(auraBeam, mat, dir.scale(tail), dir.scale(beamFront), side, beamWidth * 1.15, t, bodyFade, 4.0F);
+               flush(buffers, ZoltraakRenderTypes.GREAT_BLACK_AURA);
+            } else {
+               volumeBeam(beam, mat, dir, u, v, camera, tail, beamFront, beamWidth, t, bodyFade);
+               rimBeam(beam, mat, dir.scale(tail), dir.scale(beamFront), side, beamWidth, t, bodyFade, 0.0F);
+               flush(buffers, type);
+            }
          }
 
          if (release >= 0.0F && release < 10.0F) {
-            VertexConsumer burst = buffers.getBuffer(glowType);
             float power = (float)Math.exp(-release * 0.38);
             if (black) {
-               quad(burst, mat, dir.scale(0.1), u.scale(13.5), v.scale(13.5), 0.58F, 0.16F, 0.90F, power * 0.85F);
+               // Additive Electric Violet/Orchid/Crimson rays FIRST, then Void Black singularity (#050208) ON TOP
+               VertexConsumer burst = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+               quad(burst, mat, dir.scale(0.08), u.scale(14.5), v.scale(14.5), 0.541F, 0.169F, 0.886F, power * 0.82F);
                if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-                  quad(burst, mat, dir.scale(0.12), u.scale(19.5), v.scale(0.36), 0.86F, 0.42F, 1.0F, power * 0.90F);
+                  quad(burst, mat, dir.scale(0.10), u.scale(20.0), v.scale(0.38), 0.784F, 0.427F, 0.843F, power * 0.92F);
+                  quad(burst, mat, dir.scale(0.105), u.scale(0.32), v.scale(12.0), 0.600F, 0.000F, 0.302F, power * 0.68F);
                }
+               flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
+
+               VertexConsumer darkBurst = buffers.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
+               quad(darkBurst, mat, dir.scale(0.13), u.scale(6.8), v.scale(6.8), 0.020F, 0.008F, 0.031F, power * 0.92F);
+               flush(buffers, ZoltraakRenderTypes.BLACK_GLOW);
             } else {
-               quad(burst, mat, dir.scale(0.1), u.scale(13.5), v.scale(13.5), 0.86F, 0.96F, 1.0F, power * 0.9F);
+               VertexConsumer burst = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+               quad(burst, mat, dir.scale(0.09), u.scale(14.5), v.scale(14.5), 0.255F, 0.298F, 0.647F, power * 0.62F);
+               quad(burst, mat, dir.scale(0.11), u.scale(10.5), v.scale(10.5), 0.388F, 0.463F, 0.773F, power * 0.88F);
                if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-                  quad(burst, mat, dir.scale(0.12), u.scale(19.5), v.scale(0.36), 1.0F, 1.0F, 1.0F, power);
+                  quad(burst, mat, dir.scale(0.12), u.scale(19.5), v.scale(0.36), 0.960F, 0.985F, 1.000F, power);
                }
+               flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
             }
-            flush(buffers, glowType);
          }
 
          VertexConsumer lightBuffer = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
@@ -137,12 +162,13 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
             );
          }
          if (release >= 0.0F && release < 86.0F) {
-            float ringR1 = black ? 0.68F : 0.88F;
-            float ringG1 = black ? 0.24F : 1.0F;
-            float ringB1 = black ? 0.96F : 1.0F;
-            float ringR2 = black ? 0.90F : 1.0F;
-            float ringG2 = black ? 0.68F : 1.0F;
-            float ringB2 = 1.0F;
+            // Shockwave rings: MADHOUSE Ice Cyan (#AEE2FF) + Warm White-Gold (#FFFDF0) vs Electric Violet (#8A2BE2) + Bright Violet (#E0A3FF)
+            float ringR1 = black ? 0.541F : 0.682F;
+            float ringG1 = black ? 0.169F : 0.886F;
+            float ringB1 = black ? 0.886F : 1.000F;
+            float ringR2 = black ? 0.878F : 1.000F;
+            float ringG2 = black ? 0.639F : 0.992F;
+            float ringB2 = black ? 1.000F : 0.941F;
             for (int k = 0; k < 3; k++) {
                double z = (release * 2.5 - k * 12) % (e.length() + 12.0);
                if (!(z < 0.2) && !(z > front - 0.1) && !(z > e.length())) {
@@ -184,35 +210,44 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
             }
 
             lightBuffer = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
-            float ribR = black ? 0.64F : 0.35F;
-            float ribG = black ? 0.22F : 0.83F;
-            float ribB = black ? 0.94F : 1.0F;
 
+            // Dual-tone MADHOUSE impact sparks: #FFFDF0 + #B8E8FF (Human) vs #E0A3FF + #99004D (Demon)
             for (int k = 0; k < 84; k++) {
                double p = (t * 0.027 + k * 0.618) % 1.0;
                double a = k * 2.399;
                double r = (1.5 + p * 13.5) * spread;
                Vec3 at = center.add(radial(iu, iv, a, r)).add(normal.scale(p * 4.0));
+               boolean alt = (k % 3 == 0);
+               float ribR = black ? (alt ? 0.600F : 0.878F) : (alt ? 1.000F : 0.722F);
+               float ribG = black ? (alt ? 0.000F : 0.639F) : (alt ? 0.992F : 0.910F);
+               float ribB = black ? (alt ? 0.302F : 1.000F) : (alt ? 0.941F : 1.000F);
                ribbon(
                   lightBuffer, mat, at, at.add(radial(iu, iv, a, 0.225 + p * 1.2)), side, 0.027F, (float)Math.sin(p * Math.PI) * impactFade, ribR, ribG, ribB
                );
             }
 
             flush(buffers, ZoltraakRenderTypes.LIGHT);
-            VertexConsumer glow = buffers.getBuffer(glowType);
             float flash = (float)Math.exp(-impact * 0.15) * fade;
             if (black) {
-               quad(glow, mat, center, iu.scale(13.5), iv.scale(13.5), 0.56F, 0.14F, 0.92F, flash * 0.85F);
+               VertexConsumer darkGlow = buffers.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
+               quad(darkGlow, mat, center, iu.scale(8.5), iv.scale(8.5), 0.020F, 0.008F, 0.031F, flash * 0.75F);
+               flush(buffers, ZoltraakRenderTypes.BLACK_GLOW);
+
+               VertexConsumer glow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+               quad(glow, mat, center.add(normal.scale(0.05)), iu.scale(14.0), iv.scale(14.0), 0.541F, 0.169F, 0.886F, flash * 0.86F);
                if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-                  quad(glow, mat, center, iu.scale(18.0), iv.scale(0.33), 0.88F, 0.52F, 1.0F, flash * 0.95F);
+                  quad(glow, mat, center.add(normal.scale(0.08)), iu.scale(18.5), iv.scale(0.34), 0.784F, 0.427F, 0.843F, flash * 0.95F);
                }
+               flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
             } else {
-               quad(glow, mat, center, iu.scale(13.5), iv.scale(13.5), 0.3F, 0.75F, 1.0F, flash * 0.85F);
+               VertexConsumer glow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+               quad(glow, mat, center, iu.scale(14.0), iv.scale(14.0), 0.255F, 0.298F, 0.647F, flash * 0.78F);
+               quad(glow, mat, center.add(normal.scale(0.04)), iu.scale(9.0), iv.scale(9.0), 0.388F, 0.463F, 0.773F, flash * 0.88F);
                if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-                  quad(glow, mat, center, iu.scale(18.0), iv.scale(0.33), 0.8F, 1.0F, 1.0F, flash);
+                  quad(glow, mat, center.add(normal.scale(0.06)), iu.scale(18.0), iv.scale(0.33), 0.960F, 0.985F, 1.000F, flash);
                }
+               flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
             }
-            flush(buffers, glowType);
          }
 
          if (behindSeal) {
@@ -353,7 +388,7 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       }
    }
 
-   private static void rimBeam(VertexConsumer b, Matrix4f m, Vec3 a, Vec3 c, Vec3 side, double width, float t, float alpha) {
+   private static void rimBeam(VertexConsumer b, Matrix4f m, Vec3 a, Vec3 c, Vec3 side, double width, float t, float alpha, float vOffset) {
       Vec3 axis = c.subtract(a).normalize();
       float length = (float)a.distanceTo(c);
       float extent = (float)(width / Math.max(0.025, length));
@@ -362,10 +397,10 @@ public final class GreatZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       float widthNorm = Mth.clamp((float)width / 32.0F, 0.0F, 1.0F);
       Vec3 w = side.scale(width);
       Vec3 end = c.add(axis.scale(width));
-      vertex(b, m, a.subtract(w), 0.0F, 0.0F, ageNorm, spanNorm, widthNorm, alpha);
-      vertex(b, m, end.subtract(w), 1.0F + extent, 0.0F, ageNorm, spanNorm, widthNorm, alpha);
-      vertex(b, m, end.add(w), 1.0F + extent, 1.0F, ageNorm, spanNorm, widthNorm, alpha);
-      vertex(b, m, a.add(w), 0.0F, 1.0F, ageNorm, spanNorm, widthNorm, alpha);
+      vertex(b, m, a.subtract(w), 0.0F, vOffset, ageNorm, spanNorm, widthNorm, alpha);
+      vertex(b, m, end.subtract(w), 1.0F + extent, vOffset, ageNorm, spanNorm, widthNorm, alpha);
+      vertex(b, m, end.add(w), 1.0F + extent, vOffset + 1.0F, ageNorm, spanNorm, widthNorm, alpha);
+      vertex(b, m, a.add(w), 0.0F, vOffset + 1.0F, ageNorm, spanNorm, widthNorm, alpha);
    }
 
    private static void seal(MultiBufferSource buffers, Matrix4f m, Vec3 dir, Vec3 u, Vec3 v, double radius, double baseRot, float stageT, float alpha, boolean black, boolean viewedFromBehind) {

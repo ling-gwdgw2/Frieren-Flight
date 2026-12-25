@@ -1,0 +1,132 @@
+{
+  "vertex": "zoltraak_cinematic:zoltraak_impact_frame",
+  "fragment": "zoltraak_cinematic:zoltraak_impact_frame",
+  "samplers": [
+    {
+      "name": "SceneSampler"
+    },
+    {
+      "name": "DepthSampler"
+    }
+  ],
+  "attributes": [
+    "Position",
+    "UV0"
+  ],
+  "uniforms": [
+    {
+      "name": "InverseProjectionMat",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]
+    },
+    {
+      "name": "BeamStart",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -10, 0]
+    },
+    {
+      "name": "BeamEnd",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -20, 0]
+    },
+    {
+      "name": "BlastPoint",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -20, 0]
+    },
+    {
+      "name": "LightStyle",
+      "type": "float",
+      "count": 4,
+      "values": [0, 1.5, 1.0, 1.0]
+    },
+    {
+      "name": "LightTiming",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, 0, 1.0]
+    },
+    {
+      "name": "AuxLight0Pos",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -10, 0]
+    },
+    {
+      "name": "AuxLight0Col",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, 0, 0]
+    },
+    {
+      "name": "AuxLight1Pos",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -10, 0]
+    },
+    {
+      "name": "AuxLight1Col",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, 0, 0]
+    },
+    {
+      "name": "AuxLight2Pos",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -10, 0]
+    },
+    {
+      "name": "AuxLight2Col",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, 0, 0]
+    },
+    {
+      "name": "AuxLight3Pos",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -10, 0]
+    },
+    {
+      "name": "AuxLight3Col",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, 0, 0]
+    },
+    {
+      "name": "AuxSegStart",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -10, 0]
+    },
+    {
+      "name": "AuxSegEnd",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, -20, 0]
+    },
+    {
+      "name": "AuxSegCol",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, 0, 0]
+    },
+    {
+      "name": "ImpactScreen",
+      "type": "float",
+      "count": 4,
+      "values": [0.5, 0.5, 0, 1.7777]
+    },
+    {
+      "name": "ImpactParams",
+      "type": "float",
+      "count": 4,
+      "values": [0, 0, 0, 0]
+    }
+  ]
+}

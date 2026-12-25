@@ -200,23 +200,24 @@ void main() {
 
             vec3 sampleRgb;
             if (isBlack) {
-                vec3 voidSoot = vec3(0.008, 0.005, 0.016);
-                vec3 darkPlum = vec3(0.12, 0.04, 0.22) * shadow + vec3(0.55, 0.14, 0.90) * internalLit * 0.65;
-                vec3 electricViolet = vec3(0.78, 0.22, 1.05) * (1.25 + 0.55 * flashBoost);
-                vec3 whiteVoid = vec3(1.22, 0.88, 1.52) * (1.20 + 0.65 * flashBoost);
+                vec3 voidSoot       = vec3(0.020, 0.008, 0.031); // #050208 Void Black
+                vec3 deepIndigoPlum = mix(vec3(0.180, 0.031, 0.329), vec3(0.361, 0.086, 0.306), clamp(billow, 0.0, 1.0)) * shadow
+                                    + vec3(0.541, 0.169, 0.886) * internalLit * 0.65;
+                vec3 electricViolet = mix(vec3(0.541, 0.169, 0.886), vec3(0.784, 0.427, 0.843), smoothstep(0.35, 0.95, heat)) * (1.28 + 0.55 * flashBoost);
+                vec3 sparkVoid      = mix(vec3(0.600, 0.000, 0.302) * 1.45, vec3(0.878, 0.639, 1.000), smoothstep(0.95, 1.50, heat)) * (1.25 + 0.65 * flashBoost);
 
-                vec3 smokeCol = mix(voidSoot, darkPlum, clamp(shadow * 0.72, 0.0, 1.0));
+                vec3 smokeCol = mix(voidSoot, deepIndigoPlum, clamp(shadow * 0.72, 0.0, 1.0));
                 sampleRgb = mix(smokeCol, electricViolet, smoothstep(0.22, 0.82, heat));
-                sampleRgb = mix(sampleRgb, whiteVoid, smoothstep(0.82, 1.58, heat));
+                sampleRgb = mix(sampleRgb, sparkVoid, smoothstep(0.82, 1.56, heat));
             } else {
-                vec3 charcoalAsh = vec3(0.05, 0.07, 0.11);
-                vec3 sunlitSmoke = vec3(0.32, 0.38, 0.50) * shadow + vec3(0.22, 0.75, 1.05) * internalLit * 0.72;
-                vec3 cyanPlasma = vec3(0.18, 0.84, 1.15) * (1.25 + 0.55 * flashBoost);
-                vec3 hotWhite = vec3(1.28, 1.38, 1.55) * (1.20 + 0.70 * flashBoost);
+                vec3 charcoalAsh = vec3(0.05, 0.07, 0.14);
+                vec3 sunlitSmoke = vec3(0.28, 0.34, 0.52) * shadow + vec3(0.255, 0.298, 0.647) * internalLit * 0.85;
+                vec3 icePlasma   = mix(vec3(0.388, 0.463, 0.773), vec3(0.675, 0.784, 0.902), smoothstep(0.35, 0.90, heat)) * (1.28 + 0.55 * flashBoost);
+                vec3 hotWhite    = vec3(1.30, 1.32, 1.36) * (1.18 + 0.68 * flashBoost); // HDR #FFFFFF
 
                 vec3 smokeCol = mix(charcoalAsh, sunlitSmoke, clamp(shadow * 0.75, 0.0, 1.0));
-                sampleRgb = mix(smokeCol, cyanPlasma, smoothstep(0.22, 0.80, heat));
-                sampleRgb = mix(sampleRgb, hotWhite, smoothstep(0.80, 1.52, heat));
+                sampleRgb = mix(smokeCol, icePlasma, smoothstep(0.22, 0.80, heat));
+                sampleRgb = mix(sampleRgb, hotWhite, smoothstep(0.80, 1.50, heat));
             }
 
             float nearLo = min(0.6, boundR * 0.15);

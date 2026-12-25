@@ -2,7 +2,7 @@
   "blend": {
     "func": "add",
     "srcrgb": "srcalpha",
-    "dstrgb": "1"
+    "dstrgb": "1-srcalpha"
   },
   "vertex": "zoltraak_cinematic:gargantua_disk_preview",
   "fragment": "zoltraak_cinematic:gargantua_disk_preview",

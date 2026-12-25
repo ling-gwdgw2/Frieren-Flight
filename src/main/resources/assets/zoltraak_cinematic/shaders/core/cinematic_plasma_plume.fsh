@@ -55,24 +55,30 @@ void main() {
     float spark = step(0.58, hash12(floor(uv / cell) + floor(age * 0.45))) *
                   smoothstep(0.65, 0.76, dist) * (1.0 - smoothstep(0.82, 0.98, dist));
 
-    // 5. Color theme (cyan or dark violet)
-    vec3 lightBody   = vec3(0.92, 0.98, 1.00);
-    vec3 cyanGlow    = vec3(0.15, 0.62, 1.00);
-    vec3 whiteHot    = vec3(0.85, 1.00, 1.00);
+    // 5. Measured Studio MADHOUSE Palette: Human (#FFFFFF / #6376C5->#414CA5->#313984) vs Demon (#050208 / #8A2BE2->#C86DD7 / #2E0854->#5C164E)
+    vec3 lightBody   = vec3(1.000, 1.000, 1.000); // #FFFFFF Pure White Core
+    vec3 cyanGlow    = vec3(0.388, 0.463, 0.773); // #6376C5 Periwinkle-Cobalt Rim
+    vec3 azureOuter  = vec3(0.192, 0.224, 0.518); // #313984 Deep Royal Indigo
+    vec3 goldSpark   = vec3(0.784, 0.859, 0.914); // #C8DBE9 Ice-Periwinkle Ridge
 
-    vec3 darkBody    = vec3(0.010, 0.006, 0.018);
-    vec3 violetGlow  = vec3(0.58, 0.18, 0.88);
-    vec3 lavenderHot = vec3(0.90, 0.84, 1.00);
+    vec3 darkBody    = vec3(0.020, 0.008, 0.031); // #050208 Void Black Core
+    vec3 indigoOuter = vec3(0.180, 0.031, 0.329); // #2E0854 Deep Indigo
+    vec3 violetGlow  = vec3(0.541, 0.169, 0.886); // #8A2BE2 Electric Violet
+    vec3 orchidRim   = vec3(0.784, 0.427, 0.843); // #C86DD7 Bright Orchid
+    vec3 sparkViolet = vec3(0.878, 0.639, 1.000); // #E0A3FF Bright Violet
+    vec3 sparkCrims  = vec3(0.600, 0.000, 0.302); // #99004D Crimson-Magenta
 
     vec3 bodyCol  = mix(lightBody, darkBody, dark);
-    vec3 glowCol  = mix(cyanGlow, violetGlow, dark);
-    vec3 ridgeCol = mix(whiteHot, lavenderHot, dark);
+    vec3 outerCol = mix(azureOuter, indigoOuter, dark);
+    vec3 glowCol  = mix(cyanGlow, mix(violetGlow, orchidRim, smoothstep(0.35, 0.85, crestGlow)), dark);
+    vec3 ridgeCol = mix(goldSpark, mix(sparkCrims * 1.40, sparkViolet, smoothstep(0.35, 0.78, wave)), dark);
 
-    vec3 color = mix(bodyCol, glowCol, crestGlow * edgeLight);
-    color = mix(color, ridgeCol, max(hotRidge, spark * 0.9) * edgeLight);
+    vec3 color = mix(outerCol, bodyCol, clamp(core, 0.0, 1.0));
+    color = mix(color, glowCol, clamp(crestGlow * edgeLight, 0.0, 1.0));
+    color = mix(color, ridgeCol, clamp(max(hotRidge, spark * 0.95) * edgeLight, 0.0, 1.0));
 
     // 6. Alpha Composition
-    float alpha = max(core * 0.95, max(crestGlow * 0.85, spark) * edgeLight) * energy;
+    float alpha = max(core * 0.97, max(crestGlow * 0.86, spark) * edgeLight) * energy;
     alpha *= mix(1.0, smoothstep(0.0, 0.15, x), attached) * ColorModulator.a;
     if (alpha < 0.003) discard;
 

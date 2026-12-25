@@ -93,11 +93,38 @@ void main() {
     float flareEnergy = (crossFlare + sparks) * edgeFade;
     float density = (ringEnergy + flareEnergy) * shimmer;
 
-    // Palette: Sky-Ice Pure White-Blue (Frieren) vs Vivid Royal-Violet / Electric-Magenta (Qual)
-    vec3 rimCol   = isDark ? vec3(0.58, 0.14, 0.98) : vec3(0.28, 0.78, 1.00);
-    vec3 crestCol = isDark ? vec3(0.92, 0.42, 1.00) : vec3(1.00, 1.00, 1.00);
-    float hotPeak = clamp((innerMuzzleRing + outerRimRing * 0.85 + razorRing + crossFlare + muzzlePop + sparks) * 0.72, 0.0, 1.0);
-    vec3 color = mix(rimCol, crestCol, hotPeak) * ColorModulator.rgb;
+    // Studio MADHOUSE Palette + Grayscale Color Ramp:
+    //   Human: #4DA6FF Soft Azure -> #AEE2FF/#D6F0FF Ice Cyan -> #FFFFFF HDR Core + #FFFDF0/#B8E8FF sparks
+    //   Demon: #2E0854/#5C164E Deep Indigo/Magenta -> #8A2BE2/#C86DD7 Electric Violet + #E0A3FF/#99004D sparks
+    float grayLum = clamp(density * 0.72, 0.0, 1.0);
+    vec3 color;
+    if (isDark) {
+        vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
+        vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
+        vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
+        vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
+        vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
+        vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
+
+        vec3 baseAura = mix(deepIndigo, deepMagenta, smoothstep(0.20, 0.75, r));
+        color = mix(baseAura, elecViolet, smoothstep(0.24, 0.56, grayLum));
+        color = mix(color, brightOrchid, smoothstep(0.54, 0.80, grayLum));
+        color = mix(color, sparkViolet, smoothstep(0.78, 0.96, grayLum));
+        color += mix(sparkCrimson * 1.40, sparkViolet, smoothstep(0.35, 0.85, sparks)) * sparks * 0.65;
+    } else {
+        vec3 outerAzure = vec3(0.302, 0.651, 1.000); // #4DA6FF
+        vec3 innerIce   = vec3(0.682, 0.886, 1.000); // #AEE2FF
+        vec3 innerSky   = vec3(0.839, 0.941, 1.000); // #D6F0FF
+        vec3 pureWhite  = vec3(1.000, 1.000, 1.000); // #FFFFFF
+        vec3 sparkGold  = vec3(1.000, 0.992, 0.941); // #FFFDF0
+        vec3 sparkSky   = vec3(0.722, 0.910, 1.000); // #B8E8FF
+
+        color = mix(outerAzure, innerIce, smoothstep(0.28, 0.56, grayLum));
+        color = mix(color, innerSky, smoothstep(0.56, 0.78, grayLum));
+        color = mix(color, pureWhite, smoothstep(0.76, 0.90, grayLum));
+        color += mix(sparkSky, sparkGold, smoothstep(0.30, 0.80, sparks + crossFlare)) * (sparks * 0.55 + crossFlare * 0.25);
+    }
+    color *= (1.0 + 0.32 * smoothstep(0.76, 0.98, grayLum)) * ColorModulator.rgb;
 
     float alpha = clamp(density * vertexColor.a * ColorModulator.a + samplerKeep, 0.0, 1.0);
     if (alpha <= 0.003) {

@@ -222,4 +222,48 @@ public final class SpellMathAndDamageTest {
         Vec3 crownDive = SpellMath.computeBarrageCircleWorldPos(eye, 0.0f, 60.0f, true, 13, 1.0f, 1.0f);
         assertTrue(crownDive.z > crownFlat.z + 2.0, "Airborne dive must tilt upper crown forward (+Z)");
     }
+
+    @UnitTest
+    public void animeMotionCurvesMatchMadhouseFourPhaseTimings() {
+        // Fair PvP / Boss-reaction 0.90s (18 ticks) default charge with auto-extending lifetime up to 30 ticks
+        assertEquals(18, ZoltraakMode.SINGLE.charge, "SINGLE default charge must be 18 ticks (0.90s)");
+        assertNear(14.0f, SpellMath.computeBeamVisualAge(ZoltraakMode.SINGLE, 18.0f, 18), 1.0e-4f, "Charge finishes at visual age 14");
+        assertNear(14.0f, SpellMath.computeBeamVisualAge(ZoltraakMode.SINGLE, 9.0f, 9), 1.0e-4f, "Custom 9-tick config charge also maps cleanly to 14");
+        assertEquals(46, SpellMath.beamMaxLifetimeForMode(ZoltraakMode.SINGLE, 18), "Default 18t charge fits 46t lifetime");
+        assertEquals(58, SpellMath.beamMaxLifetimeForMode(ZoltraakMode.SINGLE, 30), "Extended 30t config charge extends lifetime to 58t");
+
+        // Phase 1 Snap-In: ALWAYS fixed 0.20s (4.0 real ticks) regardless of chargeTicks!
+        assertNear(0.0f, SpellMath.animeCircleSnapScale(0.0f, 18.0f), 1.0e-5f, "Scale starts at 0%");
+        assertNear(1.10f, SpellMath.animeCircleSnapScale(2.3f, 18.0f), 1.0e-4f, "Scale overshoots to 110% at ~frame 3 (2.3t)");
+        assertNear(1.00f, SpellMath.animeCircleSnapScale(4.0f, 18.0f), 1.0e-4f, "Scale settles back to 100% by 0.20s (4.0t)");
+        assertNear(1.00f, SpellMath.animeCircleSnapScale(8.0f, 18.0f), 1.0e-4f, "Circle holds 100% visibility during early Anticipation");
+        float rotFirst4Frames = SpellMath.animeCircleSnapRotation(3.3f) - SpellMath.animeCircleSnapRotation(0.0f);
+        float rotHold5Ticks = SpellMath.animeCircleSnapRotation(12.0f) - SpellMath.animeCircleSnapRotation(7.0f);
+        assertTrue(rotFirst4Frames > rotHold5Ticks * 5.0f, "Snap-In counter-spin must brake sharply after first 4 frames");
+
+        // Phase 2 Anticipation & Hold: final 7 ticks (0.35s) compress 100% -> 95% + rising micro-shake dropping to 0 on fire
+        assertNear(0.95f, SpellMath.animeCircleSnapScale(17.999f, 18.0f), 1.0e-3f, "Circle compresses to 95% right before fire");
+        assertNear(0.0f, SpellMath.animeAnticipationTremor(6.0f, 18.0f), 1.0e-5f, "No tremor during early hold");
+        assertTrue(SpellMath.animeAnticipationTremor(17.5f, 18.0f) > 0.80f, "Tremor peaks right before discharge");
+        assertNear(0.0f, SpellMath.animeAnticipationTremor(18.0f, 18.0f), 1.0e-5f, "Tremor stops immediately upon fire");
+
+        // Phase 3 Smear Launch + Majestic Full-Power Hold (0..10.0t = 0.50s full beam!)
+        assertNear(1.50f, SpellMath.animeBeamWidthScale(0.0f), 1.0e-4f, "Beam erupts at 150% Smear thickness on Frame 1");
+        assertNear(1.00f, SpellMath.animeBeamWidthScale(2.5f), 1.0e-4f, "Beam locks to 100% for full-power sustain hold");
+        assertNear(1.00f, SpellMath.animeBeamWidthScale(9.9f), 1.0e-4f, "Beam holds full 100% presence through 0.50s");
+        assertNear(1.00f, SpellMath.animeBeamEnergy(9.9f), 1.0e-4f, "Beam keeps 100% brightness through full-power hold");
+
+        // Phase 4 Exponential Ease-Out Pinch (10.0..20.3t) & +6.5t (~8 frames) Residual Circle Glow after beam vanishes
+        float dropEarly = SpellMath.animeBeamWidthScale(10.0f) - SpellMath.animeBeamWidthScale(12.0f);
+        float dropLate = SpellMath.animeBeamWidthScale(14.0f) - SpellMath.animeBeamWidthScale(16.0f);
+        assertTrue(dropEarly > dropLate * 2.5f, "Exponential Ease-Out pinch must drop much faster initially than at the tail");
+        assertNear(0.0f, SpellMath.animeBeamWidthScale(20.3f), 1.0e-5f, "Beam width vanishes at shot=20.3");
+        assertNear(0.0f, SpellMath.animeBeamEnergy(20.3f), 1.0e-5f, "Beam energy vanishes at shot=20.3");
+        assertTrue(SpellMath.animeResidualCircleAlpha(38.3f, 20.3f) > 0.85f, "Residual circle must remain clearly visible when beam vanishes");
+        assertNear(0.0f, SpellMath.animeResidualCircleAlpha(45.0f, 27.0f), 1.0e-5f, "Residual circle finishes fading ~6.5 ticks after beam vanishes");
+
+        // Fern Barrage 2-3 frame compressed overshoot pop-in
+        assertNear(1.12f, SpellMath.barrageCircleSnapScale(0.55f, false), 1.0e-4f, "Barrage circle overshoots to 112% on open");
+        assertNear(1.00f, SpellMath.barrageCircleSnapScale(1.00f, false), 1.0e-4f, "Barrage circle settles at 100%");
+    }
 }

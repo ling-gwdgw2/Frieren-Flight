@@ -49,13 +49,16 @@ void main() {
     float bloom = (core * 1.1 + mantle + aura + streak + glintH + glintV) * 0.60 + texLuma * 0.50;
     bloom *= quadMask;
 
-    // 6. Color tint shifting to bright white at the center
+    // 6. Color tint shifting to bright white at the center (preserves dark Void Black #050208 singularity cores!)
     vec3 baseTint = vertexColor.rgb;
     vec3 whiteHot = vec3(1.0, 0.99, 0.96);
+    float tintLuma = dot(baseTint, vec3(0.299, 0.587, 0.114));
+    float hotShift = smoothstep(0.35, 0.95, bloom) * smoothstep(0.06, 0.24, tintLuma);
 
-    vec3 color = mix(baseTint, whiteHot, smoothstep(0.35, 0.95, bloom));
-    color += vec3(0.20, 0.05, 0.10) * streakRed;
-    color += vec3(0.05, 0.15, 0.30) * streakBlue;
+    vec3 color = mix(baseTint, whiteHot, hotShift);
+    float chromaMask = smoothstep(0.06, 0.20, tintLuma);
+    color += vec3(0.20, 0.05, 0.10) * streakRed * chromaMask;
+    color += vec3(0.05, 0.15, 0.30) * streakBlue * chromaMask;
 
     // 7. Final alpha and output
     float alpha = bloom * vertexColor.a * ColorModulator.a;

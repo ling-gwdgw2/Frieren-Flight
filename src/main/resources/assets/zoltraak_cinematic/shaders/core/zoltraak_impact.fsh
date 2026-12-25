@@ -99,22 +99,31 @@ void main() {
         float edgeFade = 1.0 - smoothstep(0.76, 1.0, r);
 
         if (isBlack) {
-            vec3 scorchVoid = vec3(0.015, 0.008, 0.032);
-            vec3 neonViolet = vec3(0.64, 0.16, 0.98);
-            vec3 shockMagenta = vec3(0.84, 0.38, 1.00);
-            vec3 craterWhite = vec3(0.96, 0.84, 1.00);
+            vec3 scorchVoid   = vec3(0.020, 0.008, 0.031); // #050208 Void Black
+            vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
+            vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
+            vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
+            vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
+            vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
+            vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
 
-            finalColor = mix(scorchVoid, neonViolet, clamp(fissureMask * 1.45 + waveRing2 * 0.7, 0.0, 1.0));
-            finalColor = mix(finalColor, shockMagenta, clamp(waveRing1 * 0.95, 0.0, 1.0));
-            finalColor = mix(finalColor, craterWhite, clamp(craterGlow * 1.15 + fissureMask * waveRing2, 0.0, 1.0));
-            finalAlpha = max(innerScorch * 0.85, max(waveRing1 * 0.88 + waveRing2 * 0.65, fissureMask * 0.92 + craterGlow * 0.85)) * edgeFade * fade;
+            vec3 outerAura = mix(deepIndigo, deepMagenta, smoothstep(0.25, 0.80, fNoise));
+            finalColor = mix(scorchVoid, outerAura, clamp(innerScorch * 0.45 + waveRing1 * 0.35, 0.0, 1.0));
+            finalColor = mix(finalColor, elecViolet, clamp(fissureMask * 1.45 + waveRing2 * 0.72, 0.0, 1.0));
+            finalColor = mix(finalColor, brightOrchid, clamp(waveRing1 * 0.95, 0.0, 1.0));
+            finalColor = mix(finalColor, sparkCrimson * 1.35, clamp(fissureMask * 0.48 * smoothstep(0.45, 0.85, fNoise), 0.0, 0.65));
+            finalColor = mix(finalColor, sparkViolet, clamp(craterGlow * 1.15 + fissureMask * waveRing2, 0.0, 1.0));
+            finalAlpha = max(innerScorch * 0.88, max(waveRing1 * 0.88 + waveRing2 * 0.65, fissureMask * 0.92 + craterGlow * 0.85)) * edgeFade * fade;
         } else {
-            vec3 cobaltBurn = vec3(0.08, 0.32, 0.88);
-            vec3 manaCyan = vec3(0.24, 0.86, 1.00);
-            vec3 whitePlasma = vec3(0.96, 0.99, 1.00);
+            vec3 royalIndigo = vec3(0.192, 0.224, 0.518); // #313984
+            vec3 periwinkle  = vec3(0.388, 0.463, 0.773); // #6376C5
+            vec3 iceRim      = vec3(0.675, 0.784, 0.902); // #ACC8E6
+            vec3 pureWhite   = vec3(1.000, 1.000, 1.000); // #FFFFFF
 
-            finalColor = mix(cobaltBurn, manaCyan, clamp(waveRing1 * 0.85 + fissureMask * 1.15, 0.0, 1.0));
-            finalColor = mix(finalColor, whitePlasma, clamp(craterGlow * 1.15 + waveRing2 * 0.85 + fissureMask * 0.70, 0.0, 1.0));
+            float graySurf = clamp(craterGlow * 0.95 + waveRing1 * 0.72 + waveRing2 * 0.82 + fissureMask * 0.78 + innerScorch * 0.28, 0.0, 1.0);
+            finalColor = mix(royalIndigo, periwinkle, smoothstep(0.24, 0.56, graySurf));
+            finalColor = mix(finalColor, iceRim, smoothstep(0.56, 0.78, graySurf));
+            finalColor = mix(finalColor, pureWhite, smoothstep(0.76, 0.92, graySurf));
             finalAlpha = (craterGlow * 0.95 + waveRing1 * 0.90 + waveRing2 * 0.70 + fissureMask * 0.82 + innerScorch * 0.35) * edgeFade * fade;
         }
     } else {
@@ -140,21 +149,27 @@ void main() {
                      * smoothstep(0.04, 0.22, r) * (1.0 - smoothstep(0.25, 0.88, r)) * (1.0 - progress);
 
         if (isBlack) {
-            vec3 sootCol = vec3(0.015, 0.008, 0.028);
-            vec3 neonPurple = vec3(0.55, 0.14, 0.92);
-            vec3 brightViolet = vec3(0.88, 0.58, 1.00);
+            vec3 sootCol      = vec3(0.020, 0.008, 0.031); // #050208
+            vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
+            vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
+            vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
+            vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
+            vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
 
-            vec3 soot = mix(sootCol, neonPurple, swirlRim * 0.65);
-            finalColor = mix(soot, brightViolet, clamp(coreFlash * 0.55 + embers, 0.0, 1.0));
-            finalAlpha = max(smokeShape * 0.85, coreFlash * 0.72 + embers * 0.85) * edgeMask * fade;
+            vec3 soot = mix(sootCol, mix(deepIndigo, elecViolet, swirlRim), swirlRim * 0.78);
+            finalColor = mix(soot, brightOrchid, clamp(coreFlash * 0.55, 0.0, 1.0));
+            finalColor = mix(finalColor, mix(sparkCrimson * 1.35, sparkViolet, smoothstep(0.30, 0.75, billow)), clamp(embers + coreFlash * 0.35, 0.0, 1.0));
+            finalAlpha = max(smokeShape * 0.86, coreFlash * 0.72 + embers * 0.88) * edgeMask * fade;
         } else {
-            vec3 deepMana = vec3(0.10, 0.36, 0.86);
-            vec3 manaCyan = vec3(0.28, 0.88, 1.00);
-            vec3 whiteCore = vec3(0.96, 0.99, 1.00);
+            vec3 royalIndigo = vec3(0.192, 0.224, 0.518); // #313984
+            vec3 periwinkle  = vec3(0.388, 0.463, 0.773); // #6376C5
+            vec3 iceRim      = vec3(0.675, 0.784, 0.902); // #ACC8E6
+            vec3 pureWhite   = vec3(1.000, 1.000, 1.000); // #FFFFFF
 
-            vec3 cloudCol = mix(deepMana, manaCyan, swirlRim * 0.85 + 0.15);
-            finalColor = mix(cloudCol, whiteCore, clamp(coreFlash * 0.70 + embers * 0.90, 0.0, 1.0));
-            finalAlpha = (smokeShape * 0.65 + coreFlash * 0.88 + embers * 0.92) * edgeMask * fade;
+            vec3 cloudCol = mix(royalIndigo, periwinkle, swirlRim * 0.85 + 0.15);
+            finalColor = mix(cloudCol, pureWhite, clamp(coreFlash * 0.78, 0.0, 1.0));
+            finalColor = mix(finalColor, mix(iceRim, pureWhite, smoothstep(0.30, 0.75, billow)), clamp(embers * 0.95, 0.0, 1.0));
+            finalAlpha = (smokeShape * 0.62 + coreFlash * 0.88 + embers * 0.94) * edgeMask * fade;
         }
     }
 

@@ -120,10 +120,10 @@ public final class DefenseBarrierRenderer extends EntityRenderer<DefenseBarrierE
             return;
         }
 
-        if (!ZoltraakRenderPass.isReplaying() && ShaderCompatibility.useFullDetailPass()) {
-            if (ShaderCompatibility.isShadowPass()) {
-                return;
-            }
+        if (ShaderCompatibility.isShadowPass()) {
+            return;
+        }
+        if (ZoltraakRenderPass.shouldDefer()) {
             PoseStack copy = new PoseStack();
             copy.last().pose().set(stack.last().pose());
             copy.last().normal().set(stack.last().normal());

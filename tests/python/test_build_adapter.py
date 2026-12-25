@@ -111,6 +111,13 @@ class TestAdaptCommonSourceForForge(unittest.TestCase):
         self.assertIn("tesselator.getBuilder();", post_out)
         self.assertIn("builder.end()", post_out)
 
+        impact_post_out = bm.adapt_common_source_for_forge(
+            "ZoltraakImpactPostProcessor.java",
+            "Matrix4f view = new Matrix4f().rotation(new Quaternionf(camera.rotation()).conjugate());\n",
+        )
+        self.assertIn("RenderSystem.getInverseViewRotationMatrix()", impact_post_out)
+        self.assertNotIn("camera.rotation()", impact_post_out)
+
         billboard_src = (
             "Vector3f a = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camera.rotation());\n"
             "Vector3f b = new Vector3f(1.0f, 0.0f, 0.0f).rotate(mc.getEntityRenderDispatcher().cameraOrientation());\n"
@@ -139,6 +146,17 @@ class TestAdaptCommonSourceForForge(unittest.TestCase):
 
         cmd_out = bm.adapt_common_source_for_forge("GargantuaCommands.java", "if (schoolHolder.isBound()) {}")
         self.assertEqual(cmd_out, "if (schoolHolder.isPresent()) {}")
+
+    def test_forge_blend_mode_cache_reset(self):
+        for fname in ("GargantuaPostProcessor.java", "ExplosionPostProcessor.java", "ZoltraakImpactPostProcessor.java"):
+            src = "if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();\n            RenderSystem.defaultBlendFunc();"
+            out = bm.adapt_common_source_for_forge(fname, src)
+            self.assertIn("com.mojang.blaze3d.shaders.BlendMode(", out)
+            self.assertIn("if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();\n            RenderSystem.defaultBlendFunc();", out)
+
+        rp_out = bm.adapt_common_source_for_forge("ZoltraakRenderPass.java", "replaying = true;")
+        self.assertIn("com.mojang.blaze3d.shaders.BlendMode(", rp_out)
+        self.assertIn("replaying = true;", rp_out)
 
 
 class TestResourceAndShaderAdaptations(unittest.TestCase):

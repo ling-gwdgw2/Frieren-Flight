@@ -13,6 +13,7 @@ out vec2 uv;
 out float age;
 out float energy;
 out float dark;
+out float passMode;
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
@@ -21,5 +22,6 @@ void main() {
     // Continuous sub-tick animation time wrapped every 480 ticks (exact 1/50 of 24000-tick cycle) + per-bolt seed
     age = mod(GameTime * 24000.0, 480.0) + Color.r * 16.0;
     dark = Color.g;
+    passMode = Color.b;
     energy = Color.a;
 }

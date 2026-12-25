@@ -2,60 +2,60 @@
 package com.frierenflight.zoltraakcinematic.client.renderer;
 
 /**
- * Color palettes for Zoltraak spells:
- * 1. DEMON_SLAYING (white core / cyan glow)
- * 2. HUMAN_KILLING (void black / dark violet)
+ * Measured Studio MADHOUSE Frieren Ep. 3 anime color palettes for Zoltraak spells:
+ * 1. DEMON_SLAYING (Human/Pure White: #FFFFFF core, #ACC8E6/#6376C5 periwinkle rim, #414CA5/#313984 deep royal ultramarine-indigo aura)
+ * 2. HUMAN_KILLING (Demon/Abyssal Black: #050208 void core, #8A2BE2->#C86DD7 electric violet rim, #2E0854->#5C164E deep indigo/magenta aura)
  */
 public enum ZoltraakColorTheme {
     DEMON_SLAYING(
-            // Core beam (bright white)
+            // Layer 1 Core (Pure White #FFFFFF)
             255, 255, 255, 255,
-            // Inner glow (electric cyan)
-            40, 220, 255, 240,
-            // Outer halo (deep blue)
-            10, 24, 110, 220,
-            // Spiral 1 (cyan)
-            30, 200, 255, 240,
-            // Spiral 2 (royal blue)
-            20, 50, 190, 200,
-            // Horizontal lens flare
-            220, 255, 255, 255,
-            // Radial starburst
-            200, 250, 255, 255,
-            // Shockwave halo ring
-            180, 240, 255, 240,
-            // Electric arcs and sparks
-            120, 220, 255, 240,
-            // Muzzle flash
-            240, 255, 255, 255,
-            // Charge core (deep blue)
-            10, 60, 180, 190,
+            // Layer 2 Inner Rim (Royal Periwinkle-Cobalt #6376C5)
+            99, 118, 197, 240,
+            // Layer 3 Outer Glow (Deep Royal Ultramarine-Indigo #313984)
+            49, 57, 132, 215,
+            // Spiral 1 (Ice Periwinkle #ACC8E6)
+            172, 200, 230, 240,
+            // Spiral 2 (Ultramarine #414CA5)
+            65, 76, 165, 210,
+            // Horizontal lens flare (Ice Periwinkle #C8DBE9)
+            200, 219, 233, 255,
+            // Radial starburst (Crisp Ice-White #F4F8FB)
+            244, 248, 251, 255,
+            // Shockwave halo ring (Electric Sky-Cyan #3DC3F5)
+            61, 195, 245, 240,
+            // Electric arcs and sparks (Periwinkle-Ice #809ED2)
+            128, 158, 210, 240,
+            // Muzzle flash (Crisp White #F8FAFC)
+            248, 250, 252, 255,
+            // Charge core (Electric Sky-Cyan #3DC3F5)
+            61, 195, 245, 200,
             // Disk ring tint (RGB)
             255, 255, 255
     ),
     HUMAN_KILLING(
-            // Core beam (void black)
-            3, 4, 8, 255,
-            // Inner glow (dark soot)
-            45, 35, 55, 230,
-            // Outer halo (dark violet)
-            28, 16, 38, 160,
-            // Spiral 1 (dark violet)
-            60, 35, 85, 240,
-            // Spiral 2 (muted violet)
-            40, 24, 60, 200,
-            // Horizontal lens flare
-            70, 42, 95, 255,
-            // Radial starburst
-            75, 48, 100, 255,
-            // Shockwave halo ring
-            55, 34, 75, 220,
-            // Electric arcs and sparks
-            70, 42, 95, 230,
-            // Muzzle flash
-            45, 28, 65, 255,
-            // Charge core (pure black)
-            2, 2, 4, 240,
+            // Layer 1 Core (Void Black #050208 - Normal Blend)
+            5, 2, 8, 255,
+            // Layer 2 Inner Rim (Electric Violet #8A2BE2)
+            138, 43, 226, 240,
+            // Layer 3 Outer Glow (Deep Indigo #2E0854)
+            46, 8, 84, 140,
+            // Spiral 1 (Electric Violet #8A2BE2)
+            138, 43, 226, 240,
+            // Spiral 2 (Deep Magenta #5C164E)
+            92, 22, 78, 210,
+            // Horizontal lens flare (Orchid Violet #C86DD7)
+            200, 109, 215, 255,
+            // Radial starburst (Bright Violet #E0A3FF)
+            224, 163, 255, 255,
+            // Shockwave halo ring (Electric Violet #8A2BE2)
+            138, 43, 226, 230,
+            // Electric arcs and sparks (Crimson-Magenta #99004D)
+            153, 0, 77, 235,
+            // Muzzle flash (Orchid Violet #C86DD7)
+            200, 109, 215, 255,
+            // Charge core (Void Black #050208)
+            5, 2, 8, 250,
             // Disk ring tint (neutral white)
             255, 255, 255
     );

@@ -98,19 +98,22 @@ float sdTriangleIsosceles(vec2 p, vec2 q) {
 }
 
 float aaStroke(float d, float halfW, float pxW) {
-    float w = max(halfW, pxW * 0.70);
-    float aa = max(pxW * 0.88, 0.0022);
-    float fade = clamp(halfW / max(w, 1.0e-5), 0.38, 1.0);
+    float boldW = halfW * 1.22;
+    float w = max(boldW, pxW * 0.78);
+    float aa = max(pxW * 0.78, 0.0018);
+    float fade = clamp(boldW / max(w, 1.0e-5), 0.48, 1.0);
     return (1.0 - smoothstep(max(0.0, w - aa * 0.45), w + aa, abs(d))) * fade;
+}
+
+float strokeHalo(float d, float spread) {
+    return exp(-abs(d) / max(spread, 0.006));
 }
 
 vec2 doubleCrestStroke(float d, float gap, float w, float pxW) {
     float outerL = aaStroke(d, w, pxW);
-    float innerL = aaStroke(d + gap, w * 0.82, pxW);
-    float insideMask = 1.0 - smoothstep(-pxW, pxW, d);
-    float rimGlow = exp(-abs(d) * 42.0) * 0.58 + exp(-abs(d + gap) * 46.0) * 0.38;
-    float fillMist = insideMask * exp(-max(-d, 0.0) * 24.0) * 0.24;
-    return vec2(max(outerL, innerL * 0.94), rimGlow + fillMist);
+    float innerL = aaStroke(d + gap, w * 0.88, pxW);
+    float rimGlow = exp(-abs(d) * 68.0) * 0.70 + exp(-abs(d + gap) * 74.0) * 0.46;
+    return vec2(max(outerL, innerL * 0.96), rimGlow);
 }
 
 // Exact SDF to a circular arc of radius ra centered at origin, symmetric around +Y with half-aperture (sinA, cosA)
@@ -194,10 +197,10 @@ float celestialRuneGlyph(vec2 cellUv, float glyphId, float pxW) {
     }
 
     float cellPx = pxW * 15.0;
-    float strokeW = max(pxW * 4.2, 0.082);
-    float aa = max(cellPx * 0.65, 0.042);
+    float strokeW = max(pxW * 4.8, 0.105);
+    float aa = max(cellPx * 0.62, 0.040);
     float crispGlyph = 1.0 - smoothstep(max(0.01, strokeW - aa * 0.55), strokeW + aa, d);
-    float distAtten = 1.0 - smoothstep(0.018, 0.034, pxW) * 0.32;
+    float distAtten = 1.0 - smoothstep(0.018, 0.036, pxW) * 0.25;
     return crispGlyph * distAtten;
 }
 
@@ -256,11 +259,12 @@ void evalLayer0(
     float tickAA = clamp(0.08 / tickW, 0.22, 1.0);
     float vernier = smoothstep(0.86 - tickW, 0.86 + tickW, cos((ang + sec * (8.0 * OMEGA_240)) * 36.0)) * dialBand * tickAA * sweepMask * 0.48;
 
-    float ringAura = exp(-sq((r - 0.962) / 0.044)) * 0.42 * frameMask + exp(-sq((r - 0.824) / 0.038)) * 0.34 * frameMask;
+    float ringAura = (strokeHalo(r - 0.978, 0.013) * 0.62 + strokeHalo(r - 0.948, 0.011) * 0.44
+                    + strokeHalo(r - 0.834, 0.012) * 0.54 + strokeHalo(r - 0.814, 0.010) * 0.36) * frameMask;
 
     float layerLines = max(max(outerRings, outerRunes), vernier);
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
-    glowHalo += (ringAura + outerRings * 0.48 + outerRunes * 0.34) * (1.0 - dissolve * 0.5);
+    glowHalo += (ringAura + outerRings * 0.48 + outerRunes * 0.62) * (1.0 - dissolve * 0.5);
     sparkEnergy += sweepSpark;
 }
 
@@ -302,7 +306,7 @@ void evalLayer1(
         float dia2 = aaStroke((abs(ph.x) + abs(ph.y)) - 0.052, 0.0038, pxW);
         float diaDot = 1.0 - smoothstep(0.014, 0.024 + pxW, hr);
         hubLines = max(max(hubOuter, max(hubMid, hubGear)), max(max(dia1, dia2), diaDot));
-        hubGlow = exp(-sq(hr / 0.12)) * 0.48 * hubScale;
+        hubGlow = exp(-sq(hr / 0.095)) * 0.44 * hubScale;
         voidShadow = max(voidShadow, (1.0 - smoothstep(0.09, 0.17, hr)) * 0.52 * hubScale * (1.0 - dissolve));
     }
 
@@ -357,14 +361,14 @@ void evalLayer1(
                 float mDia1 = aaStroke((abs(qRot.x) + abs(qRot.y)) - 0.068, 0.0040, pxW);
                 float mDia2 = aaStroke((abs(qRot.x) + abs(qRot.y)) - 0.036, 0.0034, pxW);
                 innerMed = max(max(mOuter, max(mTeeth, mRingIn)), max(mDia1, mDia2));
-                medGlow += exp(-sq((qr - 0.138) / 0.042)) * 0.52 * medProg;
+                medGlow += exp(-sq((qr - 0.138) / 0.028)) * 0.50 * medProg;
             } else {
                 float oRing1 = aaStroke(qr - 0.136, 0.0054, pxW);
                 float oRing2 = aaStroke(qr - 0.114, 0.0034, pxW) * 0.85;
                 float notchZone = smoothstep(0.096 - pxW, 0.104 + pxW, qr) * (1.0 - smoothstep(0.116 - pxW, 0.124 + pxW, qr));
                 float oNotches = smoothstep(0.35, 0.72, cos(qa * 12.0)) * notchZone * 0.82;
                 innerMed = max(max(oRing1, oRing2), oNotches);
-                medGlow += exp(-sq((qr - 0.130) / 0.042)) * 0.56 * medProg;
+                medGlow += exp(-sq((qr - 0.130) / 0.028)) * 0.54 * medProg;
             }
 
             float medLive = 1.0 - smoothstep(hash11(sectorId * 5.7) * 0.65, hash11(sectorId * 5.7) * 0.65 + 0.35, dissolve);
@@ -390,7 +394,7 @@ void evalLayer1(
             float archInnerD = abs(archOuterRad - 0.5040);
             float innerRingClip = 1.0 - smoothstep(0.806, 0.814, r);
             starFrame = max(aaStroke(archOuterD, 0.0050, pxW), aaStroke(archInnerD, 0.0030, pxW) * 0.76) * innerRingClip;
-            starHalo = (exp(-archOuterD * 44.0) * 0.44 + exp(-archInnerD * 52.0) * 0.26) * innerRingClip;
+            starHalo = (exp(-archOuterD * 62.0) * 0.46 + exp(-archInnerD * 72.0) * 0.26) * innerRingClip;
 
             float pocketReveal = smoothstep(0.14, 0.38, stageT);
             float outsideStar = smoothstep(0.532, 0.546, archOuterRad);
@@ -407,20 +411,12 @@ void evalLayer1(
         }
     }
 
-    // 5. Clean Abyssal Veil (subtle dark-violet backing keeps lines ultra-sharp against bright skies)
-    float mistReveal = smoothstep(0.10, 0.45, stageT) * (1.0 - dissolve);
-    if (mistReveal > 0.005 && r < 0.94) {
-        float mistAng = -sec * (9.0 * OMEGA_240);
-        vec2 flowUv = vec2(cos(ang), sin(ang)) * (r * 3.4) + vec2(cos(mistAng), sin(mistAng)) * 1.15;
-        float n = fbm2(flowUv);
-        float radialBand = smoothstep(0.16, 0.48, r) * (1.0 - smoothstep(0.76, 0.94, r));
-        mistEnergy += smoothstep(0.48, 0.84, n) * radialBand * (0.18 + 0.10 * overdrive) * mistReveal;
-        voidShadow = max(voidShadow, smoothstep(0.42, 0.78, n) * radialBand * 0.28 * mistReveal);
-    }
+    // 5. Crystal-clear Negative Space (no hazy disc clouding empty spaces; voidShadow stays strictly on hub core)
+    mistEnergy += 0.0;
 
-    float layerLines = max(max(hubLines, spokeLines * 0.92), max(medLines, max(starFrame, innerPockets)));
+    float layerLines = max(max(hubLines, spokeLines), max(medLines, max(starFrame, innerPockets)));
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
-    glowHalo += (hubGlow + medGlow + spokeLines * 0.28 + starHalo + innerPockets * 0.30) * (1.0 - dissolve * 0.5);
+    glowHalo += (hubGlow + medGlow + spokeLines * 0.42 + starHalo + starFrame * 0.44 + innerPockets * 0.58) * (1.0 - dissolve * 0.5);
 }
 
 // Layer 2 (Front Lock)
@@ -537,36 +533,44 @@ void main() {
     float radialCenterFade = mix(centerKeep, 1.0, smoothstep(0.16, 0.74, r));
     float firstPersonMask = radialCenterFade * innerCut;
 
-    // Unreal Engine Signature: Over-Bright Flash on spawn -> Crisp Royal-Violet / Magenta Settle
+    // Studio MADHOUSE Demon Magic Circle (Qual):
+    //   Crystal-clear negative space (zero milky saucer!) + Bold glowing Electric Violet/Orchid runes
+    //   Tight Deep Indigo (#2E0854) -> Electric Violet (#8A2BE2) -> Bright Orchid (#C86DD7) -> #E0A3FF stroke halo
+    //   Void Black (#050208) hub core contrast
     float flashNorm = clamp(stageT / 0.24, 0.0, 2.0);
-    float overBright = 1.0 + 1.38 * exp(-sq(flashNorm));
-    float preFireSurge = 1.0 + 0.30 * exp(-sq((stageT - 0.75) / 0.06));
-    float shimmer = 0.95 + 0.05 * sin(sec * (107.0 * OMEGA_240) + r * 5.5);
+    float overBright = 1.0 + 0.82 * exp(-sq(flashNorm));
+    float preFireSurge = 1.0 + 0.22 * exp(-sq((stageT - 0.75) / 0.06));
+    float shimmer = 0.96 + 0.04 * sin(sec * (107.0 * OMEGA_240) + r * 5.5);
 
-    vec3 voidBlack       = vec3(0.020, 0.006, 0.042);
-    vec3 deepIndigo      = vec3(0.26, 0.06, 0.52);
-    vec3 royalViolet     = vec3(0.58, 0.14, 0.98);
-    vec3 electricMagenta = vec3(0.86, 0.20, 0.94);
-    vec3 silverLavender  = vec3(0.96, 0.86, 1.00);
+    vec3 voidBlack    = vec3(0.020, 0.008, 0.031); // #050208
+    vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
+    vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
+    vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
+    vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
+    vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
+    vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
 
-    vec3 mistCol = mix(voidBlack, deepIndigo, smoothstep(0.08, 0.65, mistEnergy));
-    vec3 rimHue = mix(royalViolet, electricMagenta, smoothstep(0.25, 0.85, glowHalo));
-    // Thin silver-lavender inner filament wrapped in vivid royal-violet / electric-magenta edges (no white blowout!)
-    float hotFilament = smoothstep(0.58, 0.96, coreLine);
-    vec3 lineCol = mix(rimHue, silverLavender, hotFilament * 0.72);
+    float haloClamped = clamp(glowHalo, 0.0, 1.0);
+    float lineCore = clamp(coreLine, 0.0, 1.0);
+    float sparkBoost = clamp(sparkEnergy, 0.0, 1.0);
 
-    float brightMass = clamp(coreLine * 0.96 + glowHalo * 0.68 + sparkEnergy * 0.92, 0.0, 1.0);
-    vec3 baseField = mix(voidBlack, mistCol, smoothstep(0.0, 0.38, mistEnergy));
-    vec3 haloLayer = mix(baseField, rimHue * 1.16 * shimmer, clamp(glowHalo * 0.84, 0.0, 1.0));
-    vec3 finalColor = mix(haloLayer, lineCol * 1.12 * shimmer, clamp(coreLine, 0.0, 1.0));
-    finalColor += electricMagenta * glowHalo * 0.22 * shimmer;
-    finalColor += mix(electricMagenta, silverLavender, 0.65) * sparkEnergy * 1.18;
-    finalColor = mix(finalColor, silverLavender * max(coreLine, glowHalo * 0.82), clamp((overBright - 1.0) * 0.30, 0.0, 0.44)) * overBright * preFireSurge;
+    vec3 outerFringe = mix(deepIndigo, deepMagenta, smoothstep(0.15, 0.85, r));
+    vec3 strokeGlowCol = mix(outerFringe, elecViolet, smoothstep(0.08, 0.52, haloClamped));
+    strokeGlowCol = mix(strokeGlowCol, brightOrchid, smoothstep(0.48, 0.88, haloClamped));
+
+    vec3 lineCol = mix(brightOrchid, sparkViolet, smoothstep(0.30, 0.85, lineCore));
+    vec3 baseCol = mix(voidBlack, strokeGlowCol, smoothstep(0.04, 0.35, haloClamped));
+    vec3 finalColor = mix(baseCol, lineCol, smoothstep(0.20, 0.72, lineCore));
+    finalColor += mix(sparkCrimson * 1.35, sparkViolet, smoothstep(0.25, 0.75, sparkBoost)) * sparkBoost * 0.90;
+    finalColor = mix(finalColor, sparkViolet, clamp((overBright - 1.0) * 0.40, 0.0, 0.72));
+    finalColor *= shimmer * clamp(overBright * preFireSurge, 1.0, 1.42);
 
     float circleCut = 1.0 - smoothstep(0.990 - pxW, min(1.014, 0.990 + pxW), r);
-    float totalAlpha = max(voidShadow * (1.0 - brightMass * 0.55), brightMass * 0.97 + mistEnergy * 0.44) * firstPersonMask;
+    float tightHaloAlpha = smoothstep(0.06, 0.78, haloClamped) * 0.84;
+    float brightAlpha = max(lineCore * 0.995, max(tightHaloAlpha, sparkBoost * 0.92));
+    float totalAlpha = max(voidShadow * (1.0 - brightAlpha * 0.65), brightAlpha) * firstPersonMask;
     totalAlpha *= circleCut * vColor.a * ColorModulator.a;
-    if (totalAlpha < 0.008) discard;
+    if (totalAlpha < 0.012) discard;
 
     fragColor = vec4(finalColor * ColorModulator.rgb, clamp(totalAlpha, 0.0, 1.0));
 }

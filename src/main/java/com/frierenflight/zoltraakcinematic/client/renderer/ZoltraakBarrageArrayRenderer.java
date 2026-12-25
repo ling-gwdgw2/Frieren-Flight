@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.client.renderer;
 
-import com.frierenflight.zoltraakcinematic.client.ZoltraakCinematicClientEvents;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
 import com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
 import com.frierenflight.zoltraakcinematic.logic.SpellMath;
@@ -50,6 +49,64 @@ public class ZoltraakBarrageArrayRenderer {
     }
 
     private static final Map<UUID, ArrayState> ACTIVE_ARRAYS = new HashMap<>();
+
+    public record ActiveArrayLight(Vec3 centerWorld, boolean dark, float power, float radius) {}
+
+    public static List<ActiveArrayLight> getActiveArrayLights(Minecraft mc, float partialTick) {
+        if (ACTIVE_ARRAYS.isEmpty() || mc == null || mc.level == null) {
+            return Collections.emptyList();
+        }
+        List<LivingEntity> candidates = new ArrayList<>();
+        if (mc.player != null && ACTIVE_ARRAYS.containsKey(mc.player.getUUID())) {
+            candidates.add(mc.player);
+        }
+        for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
+            if (p != mc.player && ACTIVE_ARRAYS.containsKey(p.getUUID())) {
+                candidates.add(p);
+            }
+        }
+        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) {
+            if (e instanceof QualBossEntity qual && !qual.isRemoved() && ACTIVE_ARRAYS.containsKey(qual.getUUID())) {
+                candidates.add(qual);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<ActiveArrayLight> out = new ArrayList<>(candidates.size());
+        for (LivingEntity living : candidates) {
+            ArrayState state = ACTIVE_ARRAYS.get(living.getUUID());
+            if (state == null || (state.introTicks <= 0 && state.prevIntroTicks <= 0)) {
+                continue;
+            }
+            float introTime = computeIntroTimeTicks(state, partialTick);
+            float introFrac = Mth.clamp(introTime / (float) Math.max(1, SpellMath.BARRAGE_BLOOM_TICKS), 0.0f, 1.0f);
+            if (introFrac <= 0.01f) {
+                continue;
+            }
+            float fireSum = 0.0f;
+            for (int i = 0; i < FernBarrageSpell.BARRAGE_CIRCLE_COUNT; i++) {
+                if (state.muzzleTicks[i] > 0) {
+                    fireSum += Mth.clamp((state.muzzleTicks[i] - partialTick) / (float) MUZZLE_FLASH_TICKS, 0.0f, 1.0f);
+                }
+            }
+            float fireActivity = Mth.clamp(fireSum * 0.35f, 0.0f, 1.0f);
+            float formScale = FernBarrageSpell.getFormationScale(living);
+            Vec3 eyePos = living.getEyePosition(partialTick);
+            Vec3 forward = living.getViewVector(partialTick);
+            if (forward.lengthSqr() < 1.0E-5) {
+                forward = new Vec3(0.0, 0.0, 1.0);
+            } else {
+                forward = forward.normalize();
+            }
+            Vec3 centerWorld = eyePos.add(forward.scale(0.9 * formScale)).add(0.0, 1.9 * formScale, 0.0);
+            float power = Mth.clamp(introFrac * (0.72f + 0.52f * fireActivity), 0.0f, 1.35f);
+            float radius = Math.max(12.0f, 18.0f * formScale);
+            out.add(new ActiveArrayLight(centerWorld, state.colorTheme == 1, power, radius));
+        }
+        return out;
+    }
 
     public static void resetState() {
         ACTIVE_ARRAYS.clear();
@@ -268,10 +325,8 @@ public class ZoltraakBarrageArrayRenderer {
             return;
         }
 
-        // If a shaderpack is active, defer Phase 1 Iris glow and Phase 2 crisp overlay passes
-        if (ShaderCompatibility.useFullDetailPass()) {
-            if (ShaderCompatibility.isShadowPass()) return;
-
+        // Universal Deferred Pipeline: defer to AFTER_LEVEL (both Vanilla & Iris/Oculus) so water, clouds & weather never swallow the 24-circle matrix
+        if (ZoltraakRenderPass.shouldDefer()) {
             deferredPose = new PoseStack();
             deferredPose.last().pose().set(poseStack.last().pose());
             deferredPose.last().normal().set(poseStack.last().normal());
@@ -436,9 +491,9 @@ public class ZoltraakBarrageArrayRenderer {
                                 anyPrecursor = true;
                             }
                             float halfW = (0.016f + 0.014f * teleProg) * formScale;
-                            float lr = isDark ? 0.78f : 0.72f;
-                            float lg = isDark ? 0.26f : 0.94f;
-                            float lb = 1.00f;
+                            float lr = isDark ? 0.784f : 0.682f;
+                            float lg = isDark ? 0.427f : 0.886f;
+                            float lb = isDark ? 0.843f : 1.000f;
                             emitPrecursorRibbon(lightBuilder, poseStack.last().pose(), pStart, pEnd, side.scale(halfW), lr, lg, lb, laserAlpha);
                         }
                     }
@@ -518,8 +573,8 @@ public class ZoltraakBarrageArrayRenderer {
             activeCount++;
         }
 
-        // Translucent BLACK_CIRCLE must draw far-to-near (insertion sort on <= 24 items) so voidShadow never occludes closer circles
-        if (black && !irisBridge && activeCount > 1) {
+        // Translucent circles draw far-to-near (insertion sort on <= 24 items) for clean 3D depth layering
+        if (!irisBridge && activeCount > 1) {
             for (int a = 1; a < activeCount; a++) {
                 int keyIdx = order[a];
                 double keyDist = distSq[a];
@@ -538,7 +593,8 @@ public class ZoltraakBarrageArrayRenderer {
             int i = order[n];
             float circleBloom = blooms[i];
             Vec3 circlePos = positions[i];
-            float scaleEase = circleBloom * (2.0f - circleBloom);
+            // Fern Barrage compressed 2-3 frame snap-in (0% -> 112% -> 100%)
+            float scaleEase = SpellMath.barrageCircleSnapScale(circleBloom, closing);
             float baseR = FernBarrageSpell.BARRAGE_CIRCLE_SCALES[i] * formScale;
 
             float muzzleFrac = state.muzzleTicks[i] > 0
@@ -555,33 +611,43 @@ public class ZoltraakBarrageArrayRenderer {
             poseStack.pushPose();
             poseStack.translate(circlePos.x - camPos.x, circlePos.y - camPos.y, circlePos.z - camPos.z);
             orientCircleTowardAim(poseStack, circlePos, aimPoint, yRot, xRot);
+            // Brief 2-frame pre-fire micro-tremor right before rapid barrage shot snaps out
+            if (teleFrac > 0.05f) {
+                float jitX = (float) Math.sin(gameTime * 38.0f + i * 2.1f) * 0.014f * teleFrac * formScale;
+                float jitY = (float) Math.cos(gameTime * 44.0f + i * 1.7f) * 0.014f * teleFrac * formScale;
+                poseStack.translate(jitX, jitY, 0.0f);
+            }
             // Physical 3D Z-kickback along local circle normal when discharging a Zoltraak lance
             if (recoilSin > 0.001f) {
                 poseStack.translate(0.0f, 0.0f, -0.16f * recoilSin);
             }
 
-            float spin = (gameTime * (12.0f + (i % 6) * 3.0f)) * (i % 2 == 0 ? 1 : -1);
+            // Fast initial snap-spin whip on open -> smooth steady spin during machine-gun firing
+            float snapSpinBurst = (1.0f - (float) Math.exp(-circleBloom * 5.0f)) * 70.0f;
+            float spin = (snapSpinBurst + gameTime * (10.0f + (i % 6) * 2.5f)) * (i % 2 == 0 ? 1 : -1);
             poseStack.mulPose(Axis.ZP.rotationDegrees(spin));
 
+            float teleSqueeze = 1.0f - 0.055f * (teleFrac * teleFrac);
             float recoilBoost = 1.0f + 0.14f * recoilSin;
-            float currentRadius = baseR * scaleEase * recoilBoost;
+            float currentRadius = baseR * scaleEase * teleSqueeze * recoilBoost;
 
             if (irisBridge) {
                 float a = 0.72f * scaleEase;
                 if (a > 0.015f && currentRadius > 0.01f) {
                     float guard = ZoltraakRenderPass.irisFadeGuard(scaleEase);
-                    float cr = (black ? 0.78f : 0.40f) * guard;
-                    float cg = (black ? 0.28f : 0.94f) * guard;
-                    float cb = 1.00f * guard;
+                    float cr = (black ? 0.784f : 0.682f) * guard;
+                    float cg = (black ? 0.427f : 0.886f) * guard;
+                    float cb = (black ? 0.843f : 1.000f) * guard;
                     Matrix4f mat = poseStack.last().pose();
                     Vec3 uUnit = new Vec3(1.0, 0.0, 0.0);
                     Vec3 vUnit = new Vec3(0.0, 1.0, 0.0);
-                    float haloR = (black ? 0.62f : 0.22f) * guard;
-                    float haloG = (black ? 0.16f : 0.78f) * guard;
+                    float haloR = (black ? 0.541f : 0.302f) * guard;
+                    float haloG = (black ? 0.169f : 0.651f) * guard;
+                    float haloB = (black ? 0.886f : 1.000f) * guard;
                     ZoltraakRenderPass.emitFeatheredRing(
                             circleBuilder, mat, Vec3.ZERO, uUnit, vUnit,
                             currentRadius * 0.80, currentRadius * 0.95, currentRadius * 1.15, 22,
-                            haloR, haloG, cb, 0.44f * scaleEase
+                            haloR, haloG, haloB, 0.40f * scaleEase
                     );
                     ZoltraakRenderPass.emitFeatheredStarBurst(
                             circleBuilder, mat, Vec3.ZERO, uUnit, vUnit, currentRadius * 0.72,
@@ -611,8 +677,8 @@ public class ZoltraakBarrageArrayRenderer {
                     }
                 }
             } else {
-                // Translucent BLACK_CIRCLE needs higher base alpha (230) to stay crisp & vivid; additive ZOL_CIRCLE stays balanced at 192
-                float baseAlpha = black ? 230.0f : 192.0f;
+                // Translucent circles use high base alpha (236) so bold pure-white vector lines pop cleanly even in daylight
+                float baseAlpha = 236.0f;
                 int alpha = Math.min(255, (int) ((baseAlpha + (255.0f - baseAlpha) * Math.max(muzzleFrac, teleFrac * 0.45f)) * scaleEase));
                 float stageT = ProceduralMagicCircleEmitter.barrageStageT(circleBloom, muzzleFrac, closing);
                 int stageR = (int) (Mth.clamp(stageT, 0.0f, 1.0f) * 255.0f);

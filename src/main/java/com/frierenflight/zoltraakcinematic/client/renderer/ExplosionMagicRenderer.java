@@ -195,7 +195,7 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
         Camera camera = event.getCamera();
         Vec3 camPos = camera != null ? camera.getPosition() : mc.gameRenderer.getMainCamera().getPosition();
 
-        if (ShaderCompatibility.useFullDetailPass()) {
+        if (ZoltraakRenderPass.shouldDefer()) {
             DEFERRED.clear();
             Matrix4f mv = new Matrix4f(RenderSystem.getModelViewMatrix());
             Matrix4f proj = new Matrix4f(RenderSystem.getProjectionMatrix());

@@ -1,5 +1,9 @@
 #version 150
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
+// Studio MADHOUSE Anime-Accurate Great Human Zoltraak Beam (Normal Blend, matches Frieren Ep. 3):
+//   Monumental straight Pure White Core (#FFFFFF)
+//   Periwinkle-Cobalt Shoulder (#ACC8E6 -> #6376C5) with fine stippled airbrush grain
+//   Deep Royal Ultramarine-Indigo Outer Aura (#414CA5 -> #313984 -> #1E2D66)
 
 uniform vec4 ColorModulator;
 
@@ -12,7 +16,6 @@ in float halfWidth;
 
 out vec4 fragColor;
 
-// Clean analytic noise
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -30,9 +33,35 @@ float noise2D(vec2 p) {
     );
 }
 
+float fbm2(vec2 p) {
+    float v = 0.55 * noise2D(p);
+    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.03;
+    v += 0.30 * noise2D(p);
+    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.07;
+    v += 0.15 * noise2D(p);
+    return v;
+}
+
+vec3 madhouseBeamRamp(float lum) {
+    vec3 outerIndigo     = vec3(0.094, 0.141, 0.345); // #182458
+    vec3 royalIndigo     = vec3(0.169, 0.204, 0.486); // #2B347C
+    vec3 ultramarine     = vec3(0.255, 0.298, 0.647); // #414CA5
+    vec3 royalPeriwinkle = vec3(0.369, 0.471, 0.816); // #5E78D0
+    vec3 icePeriwinkle   = vec3(0.698, 0.831, 0.957); // #B2D4F4
+    vec3 pureWhite       = vec3(1.000, 1.000, 1.000); // #FFFFFF
+
+    vec3 col = mix(outerIndigo, royalIndigo, smoothstep(0.08, 0.28, lum));
+    col = mix(col, ultramarine, smoothstep(0.26, 0.48, lum));
+    col = mix(col, royalPeriwinkle, smoothstep(0.46, 0.68, lum));
+    col = mix(col, icePeriwinkle, smoothstep(0.66, 0.82, lum));
+    col = mix(col, pureWhite, smoothstep(0.80, 0.92, lum));
+    return col;
+}
+
 void main() {
-    // Compute screen-space derivatives unconditionally BEFORE discard and non-uniform branching (GLSL 1.50 §8.8)
+    // Unconditional screen-space derivatives BEFORE discard and non-uniform branching (GLSL 1.50 §8.8)
     vec3 crossP = cross(dFdx(viewPosition), dFdy(viewPosition));
+    float yAA = clamp(fwidth(uv.y), 0.002, 0.045);
 
     bool isVolume = uv.y >= 2.0;
     float x = uv.x;
@@ -42,7 +71,6 @@ void main() {
     float distBase = x * beamSpan;
 
     // Ignition shockwave pulse racing down the beam immediately upon firing
-    // GreatZoltraakRenderer releases at age=20 ticks (span > 1.5); also handles 0-based small age
     float isPostRelease = step(20.0, age);
     float postFireAge = mix(age, age - 20.0, isPostRelease);
     float fireActive = mix(smoothstep(1.5, 4.0, beamSpan), 1.0, isPostRelease);
@@ -60,17 +88,10 @@ void main() {
                      * fireActive * 0.55;
     float ignitionPulse = clamp(shockWave + shockTrail, 0.0, 1.35);
 
-    // Subtle decay filament pinch as energy fades toward 0
     float decayPinch = 1.0 - smoothstep(0.0, 0.55, energy);
 
-    vec3 deepIndigo   = vec3(0.14, 0.20, 0.62);
-    vec3 royalCobalt  = vec3(0.26, 0.44, 0.98);
-    vec3 iceRim       = vec3(0.62, 0.80, 1.00);
-    vec3 iceRimBright = vec3(0.62, 0.86, 1.00);
-    vec3 whiteCore    = vec3(1.00, 1.00, 1.00);
-
     if (isVolume) {
-        // 1. 3D cylindrical beam column: live longitudinal plasma ripples & seamless helical striations
+        // 1. 3D Cylindrical White Pillar with subtle periwinkle-indigo silhouette limb
         float crossLen = length(crossP);
         vec3 normal = crossLen > 0.0001 ? crossP / crossLen : vec3(0.0, 0.0, 1.0);
         float viewLen = length(viewPosition);
@@ -79,74 +100,67 @@ void main() {
 
         float theta = (uv.y - 2.0) * 6.2831853;
         vec2 cylRing = vec2(cos(theta), sin(theta));
-        float scrollFast = distBase * 0.55 - age * 0.85;
-        float scrollMed  = distBase * 0.24 - age * 0.48;
+        float scrollFast = distBase * 0.48 - age * 0.88;
+        float fbmFlow = fbm2(vec2(scrollFast, cylRing.x * 2.2 + cylRing.y * 1.7 + 4.1));
 
-        float helixPhaseA = theta * 3.0 - distBase * 0.30 + age * 0.65;
-        float helixPhaseB = theta * 5.0 + distBase * 0.22 - age * 0.92;
+        float helixPhaseA = theta * 3.0 - distBase * 0.24 + age * 0.62;
         float hA = max(0.0, 0.5 + 0.5 * sin(helixPhaseA));
-        float hB = max(0.0, 0.5 + 0.5 * sin(helixPhaseB));
-        float hB2 = hB * hB;
-        float helixStrands = (hA * hA * hA) * 0.62 + (hB2 * hB2) * 0.38;
-        float longRippleA = noise2D(vec2(scrollFast, cylRing.x * 2.4 + cylRing.y * 1.7 + 4.1));
-        float longRippleB = noise2D(vec2(scrollMed * 2.1 + 9.7, cylRing.y * 3.1 - cylRing.x * 1.9 + 8.3));
-        float plasmaFlow = longRippleA * 0.58 + longRippleB * 0.42;
-        float striations = clamp(helixStrands * (0.55 + 0.70 * plasmaFlow), 0.0, 1.0);
+        float striations = (hA * hA * hA) * (0.45 + 0.55 * fbmFlow);
 
-        // Narrow blazing white core toward axis & accentuate crackling striations on decay
-        float pinchedFacing = smoothstep(decayPinch * 0.44, 1.0, facing);
-        float limbFactor = clamp((1.0 - facing) * (0.55 + 0.75 * striations), 0.0, 1.0);
-        vec3 cobaltLimb = vec3(0.32, 0.56, 1.00);
-        vec3 volColor = mix(cobaltLimb, iceRim, smoothstep(0.0, 0.55, facing + striations * 0.35));
-        float pinchedPow = step(1.0e-5, pinchedFacing) * pow(max(pinchedFacing, 1.0e-5), 0.42);
-        float coreFill = clamp(pinchedPow + (plasmaFlow - 0.5) * 0.14 + striations * 0.20 + ignitionPulse * 0.48, 0.0, 1.0);
-        volColor = mix(volColor, whiteCore, coreFill);
-        volColor += mix(iceRimBright, whiteCore, 0.62) * (ignitionPulse * 0.42 + striations * limbFactor * (0.24 + 0.36 * decayPinch));
+        float pinchedFacing = smoothstep(decayPinch * 0.42, 1.0, facing);
+        float corePow = step(1.0e-5, pinchedFacing) * pow(max(pinchedFacing, 1.0e-5), 0.36);
+        float lumVol = clamp(0.46 + corePow * 0.54 + (fbmFlow - 0.5) * 0.08 + striations * 0.12 + ignitionPulse * 0.38, 0.0, 1.0);
+        vec3 volColor = madhouseBeamRamp(lumVol);
 
-        float decayFilamentMask = mix(1.0, clamp(pinchedFacing * 1.15 + striations * 0.82 + plasmaFlow * 0.25, 0.0, 1.0), decayPinch);
-        float volAlpha = clamp(energy * decayFilamentMask * ColorModulator.a, 0.0, 0.99);
+        float decayFilamentMask = mix(1.0, clamp(pinchedFacing * 1.15 + striations * 0.78 + fbmFlow * 0.25, 0.0, 1.0), decayPinch);
+        float volAlpha = clamp(energy * decayFilamentMask * ColorModulator.a, 0.0, 0.995);
         if (volAlpha < 0.003) discard;
 
         fragColor = vec4(volColor * ColorModulator.rgb, volAlpha);
         return;
     }
 
-    // 2. Camera-facing outer aura quad: Frieren anime radial profile with fibrous bristles
+    // 2. Camera-facing Outer Deep Ultramarine-Indigo Halo with Fine Stippled Airbrush Grain
     float y = abs(uv.y * 2.0 - 1.0);
     float dxCap = max(0.0, (x - 1.0) * span / max(halfWidth, 0.01));
     float r = clamp(sqrt(dxCap * dxCap + y * y), 0.0, 1.0);
-    float rPinched = r * mix(1.0, 1.52, decayPinch);
-    float rCoronaBase = mix(r, rPinched, 0.50);
+    float rPinched = r * mix(1.0, 1.50, decayPinch);
+    float rAuraBase = mix(r, rPinched, 0.45);
 
-    // Sheared high-frequency anime energy bristles along the beam column
-    float shear = distBase * 3.2 - y * 5.0 - age * 2.4;
-    float fiberA = noise2D(vec2(shear, y * 18.0));
-    float fiberB = noise2D(vec2(shear * 2.4 + 7.3, y * 38.0));
-    float streakLong = noise2D(vec2(distBase * 0.75 - age * 1.4, y * 14.0));
-    float wisp = fiberA * 0.50 + fiberB * 0.35 + streakLong * 0.15;
-    float rCoreWisp = max(0.0, rPinched - (wisp - 0.5) * (0.042 + 0.025 * decayPinch) * smoothstep(0.24, 0.38, rPinched));
-    float rCoronaWisp = max(0.0, rCoronaBase - (wisp - 0.48) * (0.115 + 0.045 * decayPinch) * smoothstep(0.30, 0.52, rCoronaBase));
+    float grainScale = 1.0 / (1.0 + yAA * 14.0);
+    float flowSoft = fbm2(vec2(distBase * 0.55 - age * 1.5, y * 5.2));
+    float sprayMed = noise2D(vec2(distBase * 3.8 - age * 3.2, y * 44.0 + flowSoft * 1.3));
+    float sprayFine = noise2D(vec2(distBase * 9.5 - age * 5.4 + 7.3, y * 104.0));
+    float stipple = mix(0.50, sprayMed * 0.52 + sprayFine * 0.48, grainScale);
+    float stippleCentered = stipple - 0.50;
 
-    float core = 1.0 - smoothstep(0.33, 0.385, rCoreWisp);
-    float dRim = (rCoreWisp - 0.38) / 0.065;
-    float rim = exp(-dRim * dRim);
-    float coronaEnv = exp(-pow(max((rCoronaWisp - 0.36) / 0.21, 1.0e-5), 1.75));
-    float bristlePower = mix(1.85, 1.48, decayPinch);
-    float bristles = pow(clamp(wisp * 1.18, 1.0e-5, 1.0), bristlePower)
-                   * smoothstep(0.30, 0.39, rCoronaBase)
-                   * exp(-max(0.0, rCoronaBase - 0.38) * 4.6)
-                   * (1.0 + decayPinch * 0.95 + ignitionPulse * 0.55);
-    float shockR = (r - 0.44) / 0.19;
-    float shockAura = ignitionPulse * exp(-shockR * shockR);
-    float corona = clamp(coronaEnv * (0.72 + 0.45 * wisp) + bristles * 0.55 + shockAura * 0.45, 0.0, 1.0);
+    float rCore = max(0.0, rPinched - (flowSoft - 0.50) * (0.010 + 0.012 * decayPinch));
+    float rHalo = max(0.0, rAuraBase - (flowSoft - 0.50) * 0.055 - stippleCentered * 0.072 * smoothstep(0.30, 0.65, rAuraBase));
 
-    vec3 color = mix(deepIndigo, royalCobalt, clamp(corona * 1.15 + bristles * 0.60, 0.0, 1.0));
-    color = mix(color, iceRimBright, clamp(rim * 0.95 + bristles * 0.45 + shockAura * 0.55, 0.0, 1.0));
-    color = mix(color, whiteCore, clamp(core + shockAura * 0.35, 0.0, 1.0));
+    float coreEdge = clamp(yAA * 1.35 + 0.020, 0.022, 0.050);
+    float core = 1.0 - smoothstep(0.355 - coreEdge * 0.5, 0.355 + coreEdge, rCore);
+    float dShoulder = max(rHalo - 0.33, 0.0) / 0.165;
+    float shoulder = exp(-(dShoulder * dShoulder));
+    float dIndigo = max(rHalo - 0.31, 0.0) / 0.345;
+    float indigoHalo = exp(-pow(max(dIndigo, 1.0e-5), 1.65));
 
-    float edgeCut = 1.0 - smoothstep(0.68, 0.86, r);
-    float decayBreakup = mix(1.0, clamp(core * 1.15 + bristles * 1.30 + wisp * 0.40, 0.0, 1.0), decayPinch * 0.70);
-    float rawAlpha = max(core * 0.98, max(rim * 0.88, corona * 0.82)) * decayBreakup;
+    float shockR = (r - 0.42) / 0.19;
+    float shockAura = ignitionPulse * exp(-(shockR * shockR));
+
+    float grainBand = smoothstep(0.33, 0.42, rPinched) * (1.0 - smoothstep(0.58, 0.82, rAuraBase));
+    float lum = clamp(
+        max(core * 0.99, max(shoulder * 0.78, indigoHalo * 0.52)) + stippleCentered * 0.28 * grainBand + shockAura * 0.35,
+        0.0, 1.0
+    );
+    vec3 color = madhouseBeamRamp(lum);
+
+    float fineDot = pow(clamp(sprayFine, 1.0e-5, 1.0), 4.6) * grainBand * grainScale;
+    color = mix(color, vec3(0.86, 0.92, 1.00), clamp(fineDot * 0.65 + shockAura * 0.35, 0.0, 0.65));
+
+    float edgeCut = 1.0 - smoothstep(0.76, 0.96, r);
+    float grainErode = clamp(1.0 + stippleCentered * 0.42 * smoothstep(0.45, 0.84, rAuraBase), 0.45, 1.25);
+    float decayBreakup = mix(1.0, clamp(core * 1.15 + shoulder * 0.95 + flowSoft * 0.40, 0.0, 1.0), decayPinch * 0.65);
+    float rawAlpha = max(core * 0.995, max(shoulder * 0.92, indigoHalo * 0.84 * grainErode + shockAura * 0.50)) * decayBreakup;
     float alpha = clamp(rawAlpha * energy * edgeCut * ColorModulator.a, 0.0, 1.0);
     if (alpha < 0.003) discard;
 

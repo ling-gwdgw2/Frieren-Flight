@@ -116,31 +116,39 @@ public final class ZoltraakImpactFx {
         // 5. Peak detonation core flash & camera-aligned anamorphic lens flare
         float burst = (float) Math.exp(-dt * 0.34) * fade;
         if (burst > 0.015F) {
-            RenderType glowType = black ? ZoltraakRenderTypes.BLACK_GLOW : ZoltraakRenderTypes.ZOL_GLOW;
-            VertexConsumer glowVc = buffers.getBuffer(glowType);
             Vec3 flashCenter = center.add(normal.scale(0.32 * sizeScale));
             boolean lensFlares = ZoltraakCinematicClientConfig.isLensFlaresEnabled();
 
             if (black) {
                 double rOuter = (3.4 + dt * 0.18) * sizeScale;
                 double rCore = (1.4 + dt * 0.06) * sizeScale;
-                quad(glowVc, mat, flashCenter, camRight.scale(rOuter), camUp.scale(rOuter), 0.24F, 0.05F, 0.42F, burst * 0.72F);
-                quad(glowVc, mat, flashCenter, camRight.scale(rCore), camUp.scale(rCore), 0.72F, 0.34F, 0.96F, burst * 0.85F);
+                // Normal-Blend Void Black singularity (#050208) + Deep Indigo shadow
+                VertexConsumer darkVc = buffers.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
+                quad(darkVc, mat, flashCenter, camRight.scale(rCore * 0.95), camUp.scale(rCore * 0.95), 0.020F, 0.008F, 0.031F, burst * 0.88F);
+                flush(buffers, ZoltraakRenderTypes.BLACK_GLOW);
+
+                // Additive Electric Violet (#8A2BE2), Bright Orchid (#C86DD7), Deep Magenta (#5C164E) & Crimson (#99004D) flare
+                VertexConsumer addVc = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
+                quad(addVc, mat, flashCenter, camRight.scale(rOuter), camUp.scale(rOuter), 0.361F, 0.086F, 0.306F, burst * 0.56F);
+                quad(addVc, mat, flashCenter, camRight.scale(rCore * 1.35), camUp.scale(rCore * 1.35), 0.541F, 0.169F, 0.886F, burst * 0.86F);
                 if (lensFlares) {
-                    quad(glowVc, mat, flashCenter, camRight.scale((5.6 + dt * 0.24) * sizeScale), camUp.scale(0.16 * sizeScale), 0.55F, 0.14F, 0.88F, burst * 0.85F);
-                    quad(glowVc, mat, flashCenter, camRight.scale(0.10 * sizeScale), camUp.scale(3.2 * sizeScale), 0.65F, 0.24F, 0.95F, burst * 0.75F);
+                    quad(addVc, mat, flashCenter, camRight.scale((5.6 + dt * 0.24) * sizeScale), camUp.scale(0.16 * sizeScale), 0.784F, 0.427F, 0.843F, burst * 0.90F);
+                    quad(addVc, mat, flashCenter, camRight.scale(0.10 * sizeScale), camUp.scale(3.2 * sizeScale), 0.600F, 0.000F, 0.302F, burst * 0.76F);
                 }
+                flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
             } else {
+                VertexConsumer glowVc = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
                 double rOuter = (3.6 + dt * 0.20) * sizeScale;
                 double rCore = (1.5 + dt * 0.07) * sizeScale;
-                quad(glowVc, mat, flashCenter, camRight.scale(rOuter), camUp.scale(rOuter), 0.32F, 0.72F, 1.0F, burst * 0.78F);
-                quad(glowVc, mat, flashCenter, camRight.scale(rCore), camUp.scale(rCore), 1.0F, 1.0F, 1.0F, burst);
+                quad(glowVc, mat, flashCenter, camRight.scale(rOuter), camUp.scale(rOuter), 0.255F, 0.298F, 0.647F, burst * 0.68F);
+                quad(glowVc, mat, flashCenter, camRight.scale(rOuter * 0.62), camUp.scale(rOuter * 0.62), 0.388F, 0.463F, 0.773F, burst * 0.84F);
+                quad(glowVc, mat, flashCenter, camRight.scale(rCore), camUp.scale(rCore), 1.000F, 1.000F, 1.000F, burst);
                 if (lensFlares) {
-                    quad(glowVc, mat, flashCenter, camRight.scale((6.0 + dt * 0.26) * sizeScale), camUp.scale(0.16 * sizeScale), 0.78F, 0.96F, 1.0F, burst);
-                    quad(glowVc, mat, flashCenter, camRight.scale(0.10 * sizeScale), camUp.scale(3.4 * sizeScale), 1.0F, 1.0F, 1.0F, burst);
+                    quad(glowVc, mat, flashCenter, camRight.scale((6.0 + dt * 0.26) * sizeScale), camUp.scale(0.16 * sizeScale), 0.675F, 0.784F, 0.902F, burst);
+                    quad(glowVc, mat, flashCenter, camRight.scale(0.10 * sizeScale), camUp.scale(3.4 * sizeScale), 1.000F, 1.000F, 1.000F, burst);
                 }
+                flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
             }
-            flush(buffers, glowType);
         }
     }
 
@@ -183,12 +191,19 @@ public final class ZoltraakImpactFx {
 
             float shardAlpha = fade * (0.65F + 0.35F * (1.0F - progress));
             float shardW = (0.018F + (k % 3) * 0.008F) * (float) sizeScale;
+            boolean altTint = (k % 3 == 0);
             if (black) {
-                ribbon(lines, mat, tail, tip, camRight, shardW, shardAlpha * 0.88F, 0.46F, 0.12F, 0.78F);
-                ribbon(lines, mat, tail.lerp(tip, 0.45), tip, camRight, shardW * 0.48F, shardAlpha, 0.92F, 0.68F, 1.00F);
+                // MADHOUSE Demon Sparks: Electric Violet (#8A2BE2) / Crimson-Magenta (#99004D) trails + Bright Violet (#E0A3FF) cores
+                ribbon(lines, mat, tail, tip, camRight, shardW, shardAlpha * 0.88F,
+                        altTint ? 0.600F : 0.541F, altTint ? 0.000F : 0.169F, altTint ? 0.302F : 0.886F);
+                ribbon(lines, mat, tail.lerp(tip, 0.45), tip, camRight, shardW * 0.48F, shardAlpha,
+                        0.878F, 0.639F, 1.000F);
             } else {
-                ribbon(lines, mat, tail, tip, camRight, shardW, shardAlpha * 0.88F, 0.18F, 0.78F, 1.00F);
-                ribbon(lines, mat, tail.lerp(tip, 0.45), tip, camRight, shardW * 0.48F, shardAlpha, 0.96F, 0.99F, 1.00F);
+                // MADHOUSE Human Sparks: Royal Ultramarine (#414CA5) / Periwinkle (#6376C5) trails + Crisp Ice-White (#E8F4FF) cores
+                ribbon(lines, mat, tail, tip, camRight, shardW, shardAlpha * 0.88F,
+                        altTint ? 0.255F : 0.388F, altTint ? 0.298F : 0.463F, altTint ? 0.647F : 0.773F);
+                ribbon(lines, mat, tail.lerp(tip, 0.45), tip, camRight, shardW * 0.48F, shardAlpha,
+                        0.920F, 0.965F, 1.000F);
             }
         }
 
@@ -210,11 +225,11 @@ public final class ZoltraakImpactFx {
                     float segAlpha = streamerLife * (float) Math.sin(frac * Math.PI) * 0.88F;
                     float segW = (float) ((0.065 - 0.042 * frac) * sizeScale);
                     if (black) {
-                        ribbon(lines, mat, prevPt, nextPt, camRight, segW, segAlpha * 0.75F, 0.42F, 0.10F, 0.72F);
-                        ribbon(lines, mat, prevPt, nextPt, camRight, segW * 0.42F, segAlpha, 0.88F, 0.56F, 1.00F);
+                        ribbon(lines, mat, prevPt, nextPt, camRight, segW, segAlpha * 0.78F, 0.541F, 0.169F, 0.886F);
+                        ribbon(lines, mat, prevPt, nextPt, camRight, segW * 0.42F, segAlpha, 0.784F, 0.427F, 0.843F);
                     } else {
-                        ribbon(lines, mat, prevPt, nextPt, camRight, segW, segAlpha * 0.75F, 0.22F, 0.80F, 1.00F);
-                        ribbon(lines, mat, prevPt, nextPt, camRight, segW * 0.42F, segAlpha, 0.94F, 0.99F, 1.00F);
+                        ribbon(lines, mat, prevPt, nextPt, camRight, segW, segAlpha * 0.78F, 0.255F, 0.298F, 0.647F);
+                        ribbon(lines, mat, prevPt, nextPt, camRight, segW * 0.42F, segAlpha, 0.675F, 0.784F, 0.902F);
                     }
                     prevPt = nextPt;
                 }

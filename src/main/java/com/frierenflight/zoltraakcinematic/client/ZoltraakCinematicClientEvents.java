@@ -35,6 +35,7 @@ public class ZoltraakCinematicClientEvents {
     private static int flashColorRgb = 0xFFFFFF;
 
     private static int barrageRumbleTicks = 0;
+    private static int anticipationTremorTicks = 0;
     private static net.minecraft.client.CameraType originalCameraType = null;
     private static boolean forcedThirdPerson = false;
     private static int cameraRestoreDelay = 0;
@@ -81,6 +82,7 @@ public class ZoltraakCinematicClientEvents {
         NeoForge.EVENT_BUS.addListener(com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakRenderPass::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPostProcessor::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(com.frierenflight.zoltraakcinematic.client.renderer.ExplosionPostProcessor::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakImpactPostProcessor::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onEntityJoinLevel);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onEntityLeaveLevel);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onPlaySound);
@@ -212,6 +214,7 @@ public class ZoltraakCinematicClientEvents {
             flashIntensity = 0.0f;
             flashColorRgb = 0xFFFFFF;
             barrageRumbleTicks = 0;
+            anticipationTremorTicks = 0;
             if (forcedThirdPerson && originalCameraType != null) {
                 Minecraft.getInstance().options.setCameraType(originalCameraType);
                 originalCameraType = null;
@@ -225,10 +228,12 @@ public class ZoltraakCinematicClientEvents {
             com.frierenflight.zoltraakcinematic.client.cinematic.GargantuaCasterPose.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPostProcessor.release();
             com.frierenflight.zoltraakcinematic.client.renderer.ExplosionPostProcessor.release();
+            com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakImpactPostProcessor.release();
             com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPreviewRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ExplosionChargeRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ExplosionMagicRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageArrayRenderer.resetState();
+            com.frierenflight.zoltraakcinematic.client.renderer.QualSealingStoneRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakRenderPass.begin();
         }
     }
@@ -261,7 +266,8 @@ public class ZoltraakCinematicClientEvents {
         if (isCaster) {
             triggerCameraShake(6, 1.0f * shakeMult);
             if (mc.options.getCameraType().isFirstPerson()) {
-                triggerFlash(3, 1.0f);
+                // Crisp subtle muzzle pulse so the 150% smear frame & B&W Sakuga Impact Frame remain crystal clear
+                triggerFlash(2, 0.28f);
             }
         } else if (dist < 32.0) {
             float factor = (float) (1.0 - dist / 32.0);
@@ -270,11 +276,17 @@ public class ZoltraakCinematicClientEvents {
     }
 
     /**
-     * Triggers concussive camera thump when a Zoltraak beam detonates on impact near the viewer.
+     * Triggers concussive camera thump and 2-frame B&W Sakuga Impact Frame when a Zoltraak beam detonates on impact.
      */
     public static void triggerImpactShock(ZoltraakCinematicBeamEntity beam, Vec3 impactPos) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
+
+        boolean isCaster = (beam.getOwner() == mc.player || beam.casterId() == mc.player.getId());
+        com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakImpactPostProcessor.trigger(
+                impactPos, beam.black(), beam.scale(), isCaster
+        );
+
         if (!com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isCameraShakeEnabled()) return;
 
         double dist = mc.player.position().distanceTo(impactPos);
@@ -302,6 +314,14 @@ public class ZoltraakCinematicClientEvents {
     public static void triggerBarrageMicroRumble() {
         if (!com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isCameraShakeEnabled()) return;
         barrageRumbleTicks = Math.max(barrageRumbleTicks, 3);
+    }
+
+    /**
+     * Triggers subtle 2-3 px breath-holding mana compression tremor during Zoltraak Phase 2 Anticipation.
+     */
+    public static void triggerAnticipationMicroShake() {
+        if (!com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isCameraShakeEnabled()) return;
+        anticipationTremorTicks = Math.max(anticipationTremorTicks, 2);
     }
 
     /**
@@ -339,6 +359,14 @@ public class ZoltraakCinematicClientEvents {
             event.setPitch(event.getPitch() + rumblePitch);
             event.setYaw(event.getYaw() + rumbleYaw);
             event.setRoll(event.getRoll() + rumbleRoll);
+        }
+
+        if (shakeEnabled && anticipationTremorTicks > 0) {
+            float tSec = (float) (System.nanoTime() % 100000000000L) / 1.0E9f;
+            float microPitch = (float) Math.sin(tSec * 72.0) * 0.14f * shakeMult;
+            float microYaw   = (float) Math.cos(tSec * 64.0) * 0.12f * shakeMult;
+            event.setPitch(event.getPitch() + microPitch);
+            event.setYaw(event.getYaw() + microYaw);
         }
 
         // Flight camera tilt (skip during detached cutscene takeover so player yaw doesn't skew cutscene roll)
@@ -440,6 +468,9 @@ public class ZoltraakCinematicClientEvents {
         }
         if (barrageRumbleTicks > 0) {
             barrageRumbleTicks--;
+        }
+        if (anticipationTremorTicks > 0) {
+            anticipationTremorTicks--;
         }
 
         Minecraft mc = Minecraft.getInstance();
@@ -566,7 +597,15 @@ public class ZoltraakCinematicClientEvents {
 
             for (Entity entity : mc.level.entitiesForRendering()) {
                 if (entity instanceof ZoltraakCinematicBeamEntity beam && !beam.isRemoved()) {
-                    int fireTick = beam.mode().charge;
+                    // Phase 2 Anticipation camera micro-tremor for local caster across the final 0.35s before snap
+                    int fireTick = beam.chargeTicks();
+                    if (!beam.fired()
+                            && mc.player != null
+                            && beam.casterId() == mc.player.getId()
+                            && beam.mode() == com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.SINGLE
+                            && com.frierenflight.zoltraakcinematic.logic.SpellMath.animeAnticipationTremor(beam.rawAge(0.0f), (float) fireTick) > 0.05F) {
+                        triggerAnticipationMicroShake();
+                    }
                     int fireWindowEnd = fireTick + Math.min(8, Math.max(2, beam.mode().pulse));
                     if (beam.fired()
                             && beam.tickCount <= fireWindowEnd

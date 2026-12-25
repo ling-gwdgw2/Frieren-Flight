@@ -22,7 +22,11 @@ import org.joml.Matrix4fStack;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -43,6 +47,10 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
     public static final RenderType RENDER_TYPE_FIRE_BEAM = ZoltraakRenderTypes.unsealingFireBeam(TEX_FIRE_BEAM);
 
     private static final Map<BlockPos, DeferredSealingDraw> DEFERRED_DRAWS = new LinkedHashMap<>();
+    private static final long SEAL_LIGHT_TTL_NANOS = 250_000_000L; // 250 ms
+    private static final Map<BlockPos, ActiveSealLight> ACTIVE_SEAL_LIGHTS = new LinkedHashMap<>();
+
+    public record ActiveSealLight(BlockPos pos, float progress, long lastSeenNanos) {}
 
     public record DeferredSealingDraw(
             QualSealingStoneBlockEntity blockEntity,
@@ -60,6 +68,29 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
 
     public static void clearDeferred() {
         DEFERRED_DRAWS.clear();
+    }
+
+    public static void resetState() {
+        ACTIVE_SEAL_LIGHTS.clear();
+        clearDeferred();
+    }
+
+    public static List<ActiveSealLight> getActiveSealLights() {
+        if (ACTIVE_SEAL_LIGHTS.isEmpty()) {
+            return Collections.emptyList();
+        }
+        long now = System.nanoTime();
+        List<ActiveSealLight> result = new ArrayList<>(ACTIVE_SEAL_LIGHTS.size());
+        Iterator<Map.Entry<BlockPos, ActiveSealLight>> iter = ACTIVE_SEAL_LIGHTS.entrySet().iterator();
+        while (iter.hasNext()) {
+            ActiveSealLight entry = iter.next().getValue();
+            if (now - entry.lastSeenNanos() > SEAL_LIGHT_TTL_NANOS) {
+                iter.remove();
+            } else {
+                result.add(entry);
+            }
+        }
+        return result;
     }
 
     public static void renderIrisPhase1(MultiBufferSource.BufferSource bufferSource, Matrix4fStack modelViewStack) {
@@ -107,10 +138,20 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
             return;
         }
 
-        // Zoltraak Deferred Pipeline: defer to ZoltraakRenderPass when shaders are active
-        if (ShaderCompatibility.useFullDetailPass()) {
-            if (ShaderCompatibility.isShadowPass()) return;
+        if (!ShaderCompatibility.isShadowPass()) {
+            BlockPos immPos = blockEntity.getBlockPos().immutable();
+            ACTIVE_SEAL_LIGHTS.put(immPos, new ActiveSealLight(
+                    immPos,
+                    blockEntity.getUnsealProgress(partialTick),
+                    System.nanoTime()
+            ));
+        }
 
+        // Universal Deferred Pipeline: defer to AFTER_LEVEL (both Vanilla & Iris/Oculus) after water/clouds/weather
+        if (ShaderCompatibility.isShadowPass()) {
+            return;
+        }
+        if (ZoltraakRenderPass.shouldDefer()) {
             PoseStack copy = new PoseStack();
             copy.last().pose().set(poseStack.last().pose());
             copy.last().normal().set(poseStack.last().normal());

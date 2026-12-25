@@ -45,15 +45,25 @@ public final class ProceduralMagicCircleEmitter {
       return t * t * (3.0F - 2.0F * t);
    }
 
-   /** Maps standard Zoltraak / Black Zoltraak timeline (0..14t charge, shot 0..20t fire/fade) to master stageT [0..1]. */
-   public static float singleStageT(float ageTicks, float shotTicks) {
+   /** Maps standard Zoltraak / Black Zoltraak timeline using real-time 0.20s Snap-In (0..4.2t -> 0..0.48) + Anticipation Hold (4.2..chargeTicks -> 0.48..0.75) + Residual Dissolve (shot 19.0..26.8 -> 0.86..1.00). */
+   public static float singleStageT(float rawAgeTicks, float chargeTicks, float shotTicks) {
       if (shotTicks < 0.0F) {
-         return Mth.clamp(ageTicks / 14.0F, 0.0F, 1.0F) * 0.75F;
+         float snapEnd = Math.min(4.2F, Math.max(2.0F, chargeTicks * 0.45F));
+         if (rawAgeTicks < snapEnd) {
+            return Mth.clamp(rawAgeTicks / snapEnd, 0.0F, 1.0F) * 0.48F;
+         }
+         float holdSpan = Math.max(1.0F, chargeTicks - snapEnd);
+         return 0.48F + Mth.clamp((rawAgeTicks - snapEnd) / holdSpan, 0.0F, 1.0F) * 0.27F;
       }
-      if (shotTicks < 8.0F) {
+      if (shotTicks < 19.0F) {
          return 0.75F + Mth.clamp(shotTicks / 8.0F, 0.0F, 1.0F) * 0.11F;
       }
-      return 0.86F + Mth.clamp((shotTicks - 8.0F) / 12.0F, 0.0F, 1.0F) * 0.14F;
+      return 0.86F + Mth.clamp((shotTicks - 19.0F) / 7.8F, 0.0F, 1.0F) * 0.14F;
+   }
+
+   /** Legacy overload preserved for compatibility. */
+   public static float singleStageT(float ageTicks, float shotTicks) {
+      return singleStageT(ageTicks, 14.0F, shotTicks);
    }
 
    /** Maps Great Zoltraak timeline (0..20t dramatic assembly, 20..100t sustain, 100..126t dissolve) to master stageT [0..1]. */
@@ -135,7 +145,8 @@ public final class ProceduralMagicCircleEmitter {
       double rotMega = -slowRot * 0.55 * dirSign;
 
       double zBack = -radius * (0.015 + 0.032 * zSpread) * fpZScale;
-      double rotBack = slowRot * 0.85 * dirSign;
+      // Outer rune ring counter-rotates opposite to inner star & crests (MADHOUSE Snap-In opposing whip -> brake)
+      double rotBack = -slowRot * 0.92 * dirSign;
 
       // Layer 1 & Layer 2 share exact rotCore so crests stay locked on spokes and synced with Iris medallion blooms
       double rotCore = slowRot * dirSign;
@@ -146,8 +157,8 @@ public final class ProceduralMagicCircleEmitter {
       float coreMode = encodeLayerMode(LAYER_CORE, fpEdgeOnly);
       float frontMode = encodeLayerMode(LAYER_FRONT, fpEdgeOnly);
 
-      // For translucent BLACK_CIRCLE viewed from behind, reverse plane order (far-to-near: Front -> Core -> Back -> Mega)
-      if (black && viewedFromBehind) {
+      // For translucent circles viewed from behind, reverse plane order (far-to-near: Front -> Core -> Back -> Mega)
+      if (viewedFromBehind) {
          emitQuad(
             vc, mat, center.add(dir.scale(zFront)),
             rotAxisU(u, v, rotFront, radius), rotAxisV(u, v, rotFront, radius),
@@ -215,9 +226,13 @@ public final class ProceduralMagicCircleEmitter {
       boolean reduceFp = fpCircle != null && fpCircle.reduceVisuals();
       boolean fpEdgeOnly = fpCircle != null && fpCircle.shaderInnerCut() < 0.96F;
       float fpZScale = reduceFp ? 0.40F : 1.0F;
-      float rCol = black ? 0.82F : 0.72F;
-      float gCol = black ? 0.44F : 0.95F;
-      float bCol = 1.00F;
+      // MADHOUSE Dual-Tone Particles: Human (#FFFDF0 warm white-gold + #B8E8FF sky) vs Demon (#E0A3FF violet + #99004D crimson-magenta)
+      float rPri = black ? 0.878F : 0.722F;
+      float gPri = black ? 0.639F : 0.910F;
+      float bPri = black ? 1.000F : 1.000F;
+      float rAlt = black ? 0.600F : 1.000F;
+      float gAlt = black ? 0.000F : 0.992F;
+      float bAlt = black ? 0.302F : 0.941F;
 
       // 1. Explosive radial ignition sparks bursting off the circle rim during opening (00:00.58 UE VFX)
       if (stageT < 0.34F) {
@@ -243,7 +258,9 @@ public final class ProceduralMagicCircleEmitter {
                Vec3 p1 = p0.add(radDir.scale(rLen)).add(dir.scale(radius * 0.06 * fpZScale));
                Vec3 sparkSide = radDir.cross(dir);
                sparkSide = sparkSide.lengthSqr() > 1.0E-5 ? sparkSide.normalize() : side;
-               emitSparkRibbon(lines, mat, p0, p1, sparkSide, (float) Math.max(0.010, radius * 0.012), burstFade * 0.92F, rCol, gCol, bCol);
+               boolean useAlt = (k % 3 == 0);
+               emitSparkRibbon(lines, mat, p0, p1, sparkSide, (float) Math.max(0.010, radius * 0.012), burstFade * 0.92F,
+                  useAlt ? rAlt : rPri, useAlt ? gAlt : gPri, useAlt ? bAlt : bPri);
             }
          }
       }
@@ -278,7 +295,9 @@ public final class ProceduralMagicCircleEmitter {
             double zOff = radius * (0.04 + 0.32 * phase) * zSign * fpZScale;
             Vec3 radDir = u.scale(Math.cos(ang)).add(v.scale(Math.sin(ang)));
             Vec3 p0 = center.add(radDir.scale(rMote)).add(dir.scale(zOff));
-            emitSparkRibbon(lines, mat, p0, p0.add(drift), moteSide, (float) Math.max(0.008, radius * 0.010), env * 0.80F, 0.92F, gCol, bCol);
+            boolean useAlt = (k % 3 == 0);
+            emitSparkRibbon(lines, mat, p0, p0.add(drift), moteSide, (float) Math.max(0.008, radius * 0.010), env * 0.82F,
+               useAlt ? rAlt : rPri, useAlt ? gAlt : gPri, useAlt ? bAlt : bPri);
          }
       }
    }
@@ -344,18 +363,19 @@ public final class ProceduralMagicCircleEmitter {
       float centerKeep = fp.shaderCenterKeep();
       boolean fpEdgeOnly = fp.shaderInnerCut() < 0.96F;
 
-      float cr = (black ? 0.78F : 0.42F) * guard;
-      float cg = (black ? 0.28F : 0.88F) * guard;
-      float cb = 1.00F * guard;
-      float haloR = (black ? 0.60F : 0.20F) * guard;
-      float haloG = (black ? 0.16F : 0.56F) * guard;
-      float haloB = 1.00F * guard;
+      // Luminous Iris Phase 1 Magic Circle Emissive Proxy: bright outer rim clears shaderpack bloom thresholds while keeping inner runes crisp
+      float cr = (black ? 0.880F : 0.620F) * guard;
+      float cg = (black ? 0.520F : 0.920F) * guard;
+      float cb = (black ? 1.000F : 1.000F) * guard;
+      float haloR = (black ? 0.720F : 0.340F) * guard;
+      float haloG = (black ? 0.260F : 0.760F) * guard;
+      float haloB = (black ? 1.000F : 1.000F) * guard;
 
       VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
 
       // 1. Back Plane Outer Rune Ring Bloom (sweeps open 0.08..0.46, flashes bright on spawn then settles)
       float ringReveal = smoothstep(0.08F, 0.46F, safeStage);
-      float outerA = Mth.clamp(alpha * 0.42F * ringReveal * spawnFlashBoost * haloScale, 0.0F, 0.62F);
+      float outerA = Mth.clamp(alpha * 0.62F * ringReveal * spawnFlashBoost * haloScale, 0.0F, 0.82F);
       if (outerA > 0.006F) {
          double zBack = -radius * (0.015 + 0.032 * zSpread) * fpZScale;
          Vec3 backPos = center.add(dir.scale(zBack));
@@ -385,7 +405,7 @@ public final class ProceduralMagicCircleEmitter {
       }
 
       float medReveal = smoothstep(0.04F, 0.24F, safeStage);
-      float medA = fpEdgeOnly ? 0.0F : Mth.clamp(alpha * 0.34F * medReveal * discScale, 0.0F, 0.44F);
+      float medA = fpEdgeOnly ? 0.0F : Mth.clamp(alpha * 0.18F * medReveal * discScale, 0.0F, 0.24F);
       if (medA > 0.008F) {
          double rotCore = baseRot * 0.38 * (black ? -1.0 : 1.0);
          double cosR = Math.cos(rotCore);
@@ -393,7 +413,7 @@ public final class ProceduralMagicCircleEmitter {
          Vec3 ruUnit = u.scale(cosR).add(v.scale(sinR));
          Vec3 rvUnit = v.scale(cosR).subtract(u.scale(sinR));
          double orbitR = radius * 0.505;
-         double nodeSize = radius * 0.18;
+         double nodeSize = radius * 0.15;
          for (int i = 0; i < 6; i++) {
             Vec3 nodePos = center.add(ruUnit.scale(HEX_COS[i] * orbitR)).add(rvUnit.scale(HEX_SIN[i] * orbitR));
             ZoltraakRenderPass.emitFeatheredStarBurst(
@@ -405,13 +425,13 @@ public final class ProceduralMagicCircleEmitter {
 
       // 3. Front Lock Plane: Crisp Orbital Lock Ring + Fire Recoil Flash
       float frontReveal = smoothstep(0.08F, 0.28F, safeStage);
-      float frontA = Mth.clamp(alpha * (0.28F * frontReveal + 0.38F * recoil) * haloScale, 0.0F, 0.56F);
+      float frontA = Mth.clamp(alpha * (0.12F * frontReveal + 0.34F * recoil) * haloScale, 0.0F, 0.42F);
       if (frontA > 0.008F) {
          double zFront = radius * (0.015 + 0.038 * zSpread + 0.078 * recoil) * fpZScale;
          Vec3 frontPos = center.add(dir.scale(zFront));
          ZoltraakRenderPass.emitFeatheredRing(
             quadVc, mat, frontPos, u, v,
-            radius * 0.62, radius * 0.72, radius * 0.84, 24,
+            radius * 0.66, radius * 0.72, radius * 0.78, 24,
             cr, cg, cb, frontA
          );
       }

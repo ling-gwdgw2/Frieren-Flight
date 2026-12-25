@@ -224,10 +224,21 @@ public final class SpellMath {
     }
 
     public static int beamMaxLifetimeForMode(ZoltraakMode mode) {
-        return mode == ZoltraakMode.LARGE ? LARGE_BEAM_LIFETIME : DEFAULT_BEAM_LIFETIME;
+        return beamMaxLifetimeForMode(mode, mode.charge);
+    }
+
+    public static int beamMaxLifetimeForMode(ZoltraakMode mode, int chargeTicks) {
+        if (mode == ZoltraakMode.LARGE) {
+            return LARGE_BEAM_LIFETIME;
+        }
+        return Math.max(DEFAULT_BEAM_LIFETIME, Math.max(8, chargeTicks) + 28);
     }
 
     public static float computeBeamVisualAge(ZoltraakMode mode, float rawAge) {
+        return computeBeamVisualAge(mode, rawAge, mode.charge);
+    }
+
+    public static float computeBeamVisualAge(ZoltraakMode mode, float rawAge, int chargeTicks) {
         if (mode == ZoltraakMode.LARGE) {
             if (rawAge < 20.0F) {
                 return Mth.clamp(rawAge * 14.0F / 20.0F, 0.0F, 14.0F);
@@ -236,11 +247,145 @@ public final class SpellMath {
                     ? 14.0F + (rawAge - 20.0F) * 9.0F / 80.0F
                     : Mth.clamp(23.0F + (rawAge - 100.0F) * 23.0F / 26.0F, 23.0F, 46.0F);
         }
+        float safeCharge = Math.max(1.0F, (float) chargeTicks);
         return Mth.clamp(
-                rawAge < (float) mode.charge
-                        ? rawAge * 14.0F / (float) mode.charge
-                        : 14.0F + (rawAge - (float) mode.charge) * 9.0F / (float) mode.pulse,
+                rawAge < safeCharge
+                        ? rawAge * 14.0F / safeCharge
+                        : 14.0F + (rawAge - safeCharge) * 9.0F / (float) mode.pulse,
                 0.0F, 46.0F);
+    }
+
+    private static float smooth01(float x) {
+        float t = Mth.clamp(x, 0.0F, 1.0F);
+        return t * t * (3.0F - 2.0F * t);
+    }
+
+    /**
+     * Studio MADHOUSE 24fps Magic Circle Scale Curve using real-time ticks:
+     * - Phase 1 Snap-In (always fixed 0.20s = 4.0 real ticks regardless of chargeTicks!):
+     *     0.0..2.3t -> 0% to 110% overshoot; 2.3..4.0t -> elastic bounce back to 100%
+     * - Phase 2 Anticipation & Hold (4.0..chargeTicks, e.g. 0.70s at default 18t):
+     *     Holds full 100% visibility, then compresses 100% -> 95% across the final 7 ticks (0.35s)
+     * - Phase 3 Release Recoil (rawAge >= chargeTicks):
+     *     Snappy rebound kick 95% -> 106% then settles at 100%
+     */
+    public static float animeCircleSnapScale(float rawAge, float chargeTicks) {
+        if (rawAge <= 0.0F) {
+            return 0.0F;
+        }
+        float safeCharge = Math.max(6.0F, chargeTicks);
+        if (rawAge < 2.3F) {
+            float inv = 1.0F - Mth.clamp(rawAge / 2.3F, 0.0F, 1.0F);
+            return 1.10F * (1.0F - inv * inv * inv);
+        }
+        if (rawAge < 4.0F) {
+            float p = smooth01((rawAge - 2.3F) / 1.7F);
+            return Mth.lerp(p, 1.10F, 1.00F);
+        }
+        if (rawAge < safeCharge) {
+            float squeezeStart = Math.max(4.0F, safeCharge - 7.0F);
+            if (rawAge <= squeezeStart) {
+                return 1.00F;
+            }
+            float p = Mth.clamp((rawAge - squeezeStart) / Math.max(1.0F, safeCharge - squeezeStart), 0.0F, 1.0F);
+            return 1.00F - 0.05F * (p * p);
+        }
+        float shot = rawAge - safeCharge;
+        float recover = smooth01(shot / 1.2F);
+        float kick = (float) Math.sin(Mth.clamp(shot / 2.2F, 0.0F, 1.0F) * Math.PI);
+        return Mth.lerp(recover, 0.95F, 1.00F) + 0.06F * kick;
+    }
+
+    /**
+     * Studio MADHOUSE Fast-to-Brake Counter-Rotation Angle (radians) on real-time ticks:
+     * High-velocity rotational whip during the first ~4 frames (0..3.3 real ticks), braking abruptly
+     * into calm stillness across the Anticipation Hold and gentle drift during Residual Glow.
+     */
+    public static float animeCircleSnapRotation(float rawAge) {
+        float t = Math.max(0.0F, rawAge);
+        float fastBurst = 1.0F - (float) Math.exp(-t * 0.65F);
+        return 1.55F * fastBurst + t * 0.020F;
+    }
+
+    /**
+     * Phase 2 Anticipation micro-tremor envelope [0..1] escalating across the final 7 ticks (0.35s)
+     * right before discharge, dropping immediately to 0 upon firing.
+     */
+    public static float animeAnticipationTremor(float rawAge, float chargeTicks) {
+        float safeCharge = Math.max(6.0F, chargeTicks);
+        float tremorStart = Math.max(4.0F, safeCharge - 7.0F);
+        if (rawAge <= tremorStart || rawAge >= safeCharge) {
+            return 0.0F;
+        }
+        float p = Mth.clamp((rawAge - tremorStart) / Math.max(1.0F, safeCharge - tremorStart), 0.0F, 1.0F);
+        return p * p;
+    }
+
+    /**
+     * Phase 3 & 4 Beam Thickness Curve (shot = visualAge - 14.0):
+     * - Smear Launch (0.0..2.5t = 0.125s): erupts at 150% peak thickness, snapping cleanly to 100%
+     * - Majestic Full-Power Hold (2.5..10.0t = 0.375s): holds full 100% presence (0.50s total full beam!)
+     * - Exponential Ease-Out Pinch (10.0..20.3t = 0.515s): drops sharply at first, then tapers into a razor thread
+     */
+    public static float animeBeamWidthScale(float shot) {
+        if (shot < 0.0F || shot >= 20.3F) {
+            return 0.0F;
+        }
+        if (shot < 2.5F) {
+            float p = smooth01(shot / 2.5F);
+            return Mth.lerp(p, 1.50F, 1.00F);
+        }
+        if (shot < 10.0F) {
+            return 1.00F;
+        }
+        float decayT = shot - 10.0F;
+        float expPinch = (float) Math.exp(-decayT * 0.32F);
+        float cutoff = 1.0F - smooth01((shot - 18.0F) / 2.3F);
+        return expPinch * cutoff;
+    }
+
+    /**
+     * Phase 3 & 4 Beam Energy / Opacity Curve paired with {@link #animeBeamWidthScale}:
+     * Full blazing brilliance across Smear + Hold (0..10.0t = 0.50s), then Exponential Ease-Out decay vanishing at shot = 20.3t.
+     */
+    public static float animeBeamEnergy(float shot) {
+        if (shot < 0.0F || shot >= 20.3F) {
+            return 0.0F;
+        }
+        if (shot < 10.0F) {
+            return 1.0F;
+        }
+        float decayT = shot - 10.0F;
+        float expCurve = (float) Math.exp(-decayT * 0.22F);
+        float tailCut = 1.0F - smooth01((shot - 17.8F) / 2.5F);
+        return Mth.clamp(expCurve * tailCut, 0.0F, 1.0F);
+    }
+
+    /**
+     * Phase 4 Residual Circle Glow Alpha:
+     * Snaps in crisply on Summon (real-time rawAge), holds while firing, and lingers softly for +6.5 ticks
+     * (~8 anime frames) AFTER the beam has completely vanished at shot = 20.3t (fading over shot 19.0..26.8t).
+     */
+    public static float animeResidualCircleAlpha(float rawAge, float shot) {
+        float fadeIn = Mth.clamp(rawAge / 1.5F, 0.0F, 1.0F);
+        float fadeOut = 1.0F - smooth01((shot - 19.0F) / 7.8F);
+        return Mth.clamp(fadeIn * fadeOut, 0.0F, 1.0F);
+    }
+
+    /**
+     * Fern Barrage compressed 2-3 frame pop-in scale: snaps 0% -> 112% -> 100% on open, smooth shrink on close.
+     */
+    public static float barrageCircleSnapScale(float circleBloom, boolean closing) {
+        float b = Mth.clamp(circleBloom, 0.0F, 1.0F);
+        if (closing) {
+            return b * (2.0F - b);
+        }
+        if (b < 0.55F) {
+            float inv = 1.0F - (b / 0.55F);
+            return 1.12F * (1.0F - inv * inv * inv);
+        }
+        float p = smooth01((b - 0.55F) / 0.45F);
+        return Mth.lerp(p, 1.12F, 1.00F);
     }
 
     public static int computeQualPhase(float hpPercent) {

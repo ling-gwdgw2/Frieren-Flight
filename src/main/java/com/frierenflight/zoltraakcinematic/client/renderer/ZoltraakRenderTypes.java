@@ -105,7 +105,7 @@ public final class ZoltraakRenderTypes extends RenderType {
       false,
       CompositeState.builder()
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.magicCircle))
-         .setTransparencyState(ADD)
+         .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
          .setCullState(NO_CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)
          .setWriteMaskState(COLOR_WRITE)
@@ -401,7 +401,7 @@ public final class ZoltraakRenderTypes extends RenderType {
       CompositeState.builder()
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.rapidBullet))
          .setTextureState(new TextureStateShard(TEX_GLOW, true, false))
-         .setTransparencyState(ADD)
+         .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
          .setCullState(NO_CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)
          .setWriteMaskState(COLOR_WRITE)
@@ -425,6 +425,23 @@ public final class ZoltraakRenderTypes extends RenderType {
          .createCompositeState(false)
    );
 
+   public static final RenderType BLACK_RAPID_BULLET_AURA = create(
+      "black_rapid_zol_bullet_aura",
+      DefaultVertexFormat.POSITION_TEX_COLOR,
+      Mode.QUADS,
+      8192,
+      false,
+      false,
+      CompositeState.builder()
+         .setShaderState(safeShader(() -> ZoltraakCinematicShaders.rapidBullet))
+         .setTextureState(new TextureStateShard(TEX_GLOW, true, false))
+         .setTransparencyState(ADD)
+         .setCullState(NO_CULL)
+         .setDepthTestState(LEQUAL_DEPTH_TEST)
+         .setWriteMaskState(COLOR_WRITE)
+         .createCompositeState(false)
+   );
+
    public static final RenderType GREAT_BLACK = create(
       "great_zol_black",
       DefaultVertexFormat.POSITION_TEX_COLOR,
@@ -442,6 +459,23 @@ public final class ZoltraakRenderTypes extends RenderType {
          .createCompositeState(false)
    );
 
+   public static final RenderType GREAT_BLACK_AURA = create(
+      "great_zol_black_aura",
+      DefaultVertexFormat.POSITION_TEX_COLOR,
+      Mode.QUADS,
+      8192,
+      false,
+      false,
+      CompositeState.builder()
+         .setShaderState(safeShader(() -> ZoltraakCinematicShaders.greatBlack))
+         .setTextureState(new TextureStateShard(TEX_GLOW, true, false))
+         .setTransparencyState(ADD)
+         .setCullState(NO_CULL)
+         .setDepthTestState(LEQUAL_DEPTH_TEST)
+         .setWriteMaskState(COLOR_WRITE)
+         .createCompositeState(false)
+   );
+
    public static final RenderType BLACK_BEAM = create(
       "black_zol_beam",
       DefaultVertexFormat.POSITION_TEX_COLOR,
@@ -453,6 +487,23 @@ public final class ZoltraakRenderTypes extends RenderType {
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.blackZoltraak))
          .setTextureState(new TextureStateShard(TEX_GLOW, true, false))
          .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+         .setCullState(NO_CULL)
+         .setDepthTestState(LEQUAL_DEPTH_TEST)
+         .setWriteMaskState(COLOR_WRITE)
+         .createCompositeState(false)
+   );
+
+   public static final RenderType BLACK_BEAM_AURA = create(
+      "black_zol_beam_aura",
+      DefaultVertexFormat.POSITION_TEX_COLOR,
+      Mode.QUADS,
+      8192,
+      false,
+      false,
+      CompositeState.builder()
+         .setShaderState(safeShader(() -> ZoltraakCinematicShaders.blackZoltraak))
+         .setTextureState(new TextureStateShard(TEX_GLOW, true, false))
+         .setTransparencyState(ADD)
          .setCullState(NO_CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)
          .setWriteMaskState(COLOR_WRITE)
@@ -499,7 +550,7 @@ public final class ZoltraakRenderTypes extends RenderType {
       Mode.QUADS,
       4096,
       false,
-      true,
+      false,
       CompositeState.builder()
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.barrageFx))
          .setTextureState(new TextureStateShard(TEX_GLOW, false, false))

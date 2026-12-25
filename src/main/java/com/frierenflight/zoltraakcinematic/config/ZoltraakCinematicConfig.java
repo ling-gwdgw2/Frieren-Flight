@@ -37,6 +37,7 @@ public class ZoltraakCinematicConfig {
     // --- Beams ---
     public static final ModConfigSpec.DoubleValue BEAM_RANGE;
     public static final ModConfigSpec.DoubleValue GREAT_BEAM_RANGE;
+    public static final ModConfigSpec.IntValue BEAM_CHARGE_TICKS;
     public static final ModConfigSpec.DoubleValue BEAM_DAMAGE_SCALE;
     public static final ModConfigSpec.BooleanValue BREAK_SHIELD_ON_HIT;
     public static final ModConfigSpec.IntValue BLACK_WITHER_TICKS;
@@ -169,6 +170,9 @@ public class ZoltraakCinematicConfig {
         GREAT_BEAM_RANGE = builder
                 .comment("Max range in blocks for charged Great Zoltraak.")
                 .defineInRange("greatBeamRange", 192.0d, 32.0d, 512.0d);
+        BEAM_CHARGE_TICKS = builder
+                .comment("Charge time in ticks before Standard/Black Zoltraak fires (20 ticks = 1.0s; default 18 = 0.90s for fair Defense Barrier reactions; range 8-30).")
+                .defineInRange("beamChargeTicks", 18, 8, 30);
         BEAM_DAMAGE_SCALE = builder
                 .comment("Global damage multiplier for Zoltraak beams.")
                 .defineInRange("beamDamageScale", 1.0d, 0.1d, 10.0d);
@@ -427,6 +431,10 @@ public class ZoltraakCinematicConfig {
 
     public static double getBeamBreakRadius() {
         return SPEC.isLoaded() ? BEAM_BREAK_RADIUS.get() : 1.25d;
+    }
+
+    public static int getBeamChargeTicks() {
+        return SPEC.isLoaded() ? Math.max(8, Math.min(30, BEAM_CHARGE_TICKS.get())) : 18;
     }
 
     // --- Barrage ---

@@ -74,10 +74,13 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             SynchedEntityData.defineId(ZoltraakCinematicBeamEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_TRANSFORM_LOCKED =
             SynchedEntityData.defineId(ZoltraakCinematicBeamEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> DATA_CHARGE_TICKS =
+            SynchedEntityData.defineId(ZoltraakCinematicBeamEntity.class, EntityDataSerializers.INT);
 
-    public static final int LIFETIME = 46; // Full 2.3 seconds duration
-    public static final int FIRE_TICK = 14; // 0.70-second charge phase before beam discharge
-    public static final float SINGLE_BEAM_SPEED = 24.0F; // Synced blocks/tick for Single/Black visual head & impact timing
+    public static final int LIFETIME = 46; // Minimum 2.3s duration; auto-extends to chargeTicks + 28 when configured > 18t
+    public static final int FIRE_TICK = 18; // Default 0.90s charge (0.20s Snap-In + 0.70s Anticipation Hold); configurable 8-30t
+    public static final float SINGLE_SMEAR_TICKS = 0.85F; // ~1 anime frame @ 24fps for instant full-length Smear stretch
+    public static final float SINGLE_BEAM_SPEED = 140.0F; // Minimum synced blocks/tick for Single/Black instant-snap smear
 
     private LivingEntity owner;
     private UUID ownerUUID;
@@ -160,6 +163,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         this.entityData.set(DATA_OWNER_ID, owner != null ? owner.getId() : -1);
         this.entityData.set(DATA_COLOR_THEME, colorTheme);
         this.entityData.set(DATA_MODE, 0);
+        this.entityData.set(DATA_CHARGE_TICKS, com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamChargeTicks());
         if (owner != null) {
             Vec3 initialOrigin = getStaffAnchorPos(owner, 1.0f);
             Vec3 initialDir = getAccurateLookVector(owner, 1.0f);
@@ -189,6 +193,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         builder.define(DATA_ORIGIN_Z, 0.0f);
         builder.define(DATA_HAS_SYNCED_VEC, false);
         builder.define(DATA_TRANSFORM_LOCKED, false);
+        builder.define(DATA_CHARGE_TICKS, FIRE_TICK);
     }
 
     private void setSyncedBeamTransform(Vec3 origin, Vec3 dir) {
@@ -273,6 +278,18 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     public void setMode(ZoltraakMode mode) {
         this.entityData.set(DATA_MODE, mode.ordinal());
+        int charge = mode == ZoltraakMode.SINGLE
+                ? com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamChargeTicks()
+                : mode.charge;
+        this.entityData.set(DATA_CHARGE_TICKS, charge);
+    }
+
+    @Override
+    public int chargeTicks() {
+        if (mode() == ZoltraakMode.SINGLE) {
+            return Mth.clamp(this.entityData.get(DATA_CHARGE_TICKS), 8, 30);
+        }
+        return mode().charge;
     }
 
     @Override
@@ -289,13 +306,17 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         return com.frierenflight.zoltraakcinematic.logic.SpellMath.beamMaxLifetimeForMode(mode);
     }
 
+    public static int maxLifetimeForMode(ZoltraakMode mode, int chargeTicks) {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.beamMaxLifetimeForMode(mode, chargeTicks);
+    }
+
     public static float computeVisualAge(ZoltraakMode mode, float rawAge) {
         return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamVisualAge(mode, rawAge);
     }
 
     @Override
     public float age(float partial) {
-        return computeVisualAge(mode(), rawAge(partial));
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamVisualAge(mode(), rawAge(partial), chargeTicks());
     }
 
     private void ensureOwnerResolved() {
@@ -381,7 +402,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     @Override
     public boolean fired() {
-        return (float) this.tickCount >= (float) mode().charge;
+        return (float) this.tickCount >= (float) chargeTicks();
     }
 
     @Override
@@ -389,10 +410,14 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         return this.entityData.get(DATA_DID_IMPACT);
     }
 
+    private double singleSmearSpeed() {
+        return Math.max((double) SINGLE_BEAM_SPEED, length() / (double) SINGLE_SMEAR_TICKS);
+    }
+
     @Override
     public float impactAge() {
         float dist = impact() ? getImpactDist() : (float) length();
-        return mode() == ZoltraakMode.LARGE ? largeImpactTime() : 14.0F + (dist / SINGLE_BEAM_SPEED);
+        return mode() == ZoltraakMode.LARGE ? largeImpactTime() : 14.0F + (float) (dist / singleSmearSpeed());
     }
 
     @Override
@@ -422,7 +447,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     @Override
     public double beamFront(float partial) {
-        return Math.min(length(), Math.max(0.0, mode() == ZoltraakMode.LARGE ? (rawAge(partial) - 20.0F) * 2.5 : (age(partial) - 14.0F) * SINGLE_BEAM_SPEED));
+        return Math.min(length(), Math.max(0.0, mode() == ZoltraakMode.LARGE ? (rawAge(partial) - 20.0F) * 2.5 : (age(partial) - 14.0F) * singleSmearSpeed()));
     }
 
     @Override
@@ -485,7 +510,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     public void tick() {
         super.tick();
 
-        int maxLifetime = maxLifetimeForMode(mode());
+        int maxLifetime = maxLifetimeForMode(mode(), chargeTicks());
         if (tickCount >= maxLifetime) {
             discard();
             return;
@@ -544,7 +569,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         float currentLength = getBeamLength();
         Vec3 end = start.add(look.scale(currentLength));
 
-        int fireTick = mode().charge;
+        int fireTick = chargeTicks();
         if (level().isClientSide) {
             if (tickCount == 1 && mode() == ZoltraakMode.LARGE && com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.isClient()) {
                 ClientHandler.triggerGreatCutscene(this);
