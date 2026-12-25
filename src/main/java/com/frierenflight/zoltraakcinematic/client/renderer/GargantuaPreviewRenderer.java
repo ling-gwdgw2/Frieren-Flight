@@ -65,11 +65,22 @@ public final class GargantuaPreviewRenderer {
     public record ActiveCastingLight(Vec3 targetWorld, float progress) {}
 
     public static ActiveCastingLight getActiveCastingLight() {
-        if (!wasCastingGargantua || fadeTicks <= 0 || smoothedTargetPos == null) {
+        if (!wasCastingGargantua || fadeTicks <= 0) {
+            return null;
+        }
+        Vec3 target = smoothedTargetPos;
+        if (target == null) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.level != null && mc.player != null) {
+                target = GargantuaSpell.computeTargetPosition(mc.level, mc.player, 1.0f);
+                smoothedTargetPos = target;
+            }
+        }
+        if (target == null) {
             return null;
         }
         float progress = Mth.clamp(ClientMagicData.getCastCompletionPercent(), 0.0f, 1.0f);
-        return new ActiveCastingLight(smoothedTargetPos, Math.max(0.15f, progress));
+        return new ActiveCastingLight(target, Math.max(0.15f, progress));
     }
 
     public static void clientTick() {
@@ -127,6 +138,11 @@ public final class GargantuaPreviewRenderer {
         if (shouldDisplay) {
             if (fadeTicks < MAX_FADE_TICKS) {
                 fadeTicks++;
+            }
+            // Pre-sync target coordinates while casting so Forward/Hybrid Shader Packs uploading at
+            // AFTER_SKY (Complementary r5 / Bliss) see fresh Gargantua preview light on frame 1.
+            if (isCastingGargantua) {
+                updateSmoothedTarget(mc, 1.0f);
             }
         } else {
             if (fadeTicks > 0) {

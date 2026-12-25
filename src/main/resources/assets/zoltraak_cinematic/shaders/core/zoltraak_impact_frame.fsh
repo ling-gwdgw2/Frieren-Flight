@@ -13,7 +13,7 @@ uniform mat4 InverseProjectionMat;
 uniform vec4 BeamStart;    // xyz = eye-space primary circle/beam start, w = circleLightPower (0..1.5)
 uniform vec4 BeamEnd;      // xyz = eye-space primary beam front/end,    w = beamLightPower (0..1.5)
 uniform vec4 BlastPoint;   // xyz = eye-space primary impact center,     w = impactLightPower (0..1.5)
-uniform vec4 LightStyle;   // x = isBlack (0/1), y = scale (1.0..6.0), z = bloomScale (0..2), w = worldGlowFlag (0/1)
+uniform vec4 LightStyle;   // x = isBlack (0/1), y = scale (1.0..6.0), z = bloomScale (0..2), w = lightFlags (1=both, 0=volOnly, -1=none, 2=terrainOnly)
 uniform vec4 LightTiming;  // x = impactProgress (0..1, <0 if none), y = fpReduce (0/1), z = voidCoreRadius, w = distFactor (0..1)
 
 // Multi-Effect Auxiliary 3D Point Lights (Defense Barriers/Domes, 24-Circle Barrage Arrays, Qual Boss, Sealing Ritual, Barrage Impacts)
@@ -422,9 +422,11 @@ void main() {
 
     float anyAux = max(max(AuxLight0Pos.w, AuxLight1Pos.w), max(max(AuxLight2Pos.w, AuxLight3Pos.w), AuxSegStart.w));
     bool hasAnyLight = ((circlePow + beamPow + impactPow) > 0.01 && distFactor > 0.005) || (anyAux > 0.05);
+    bool enableTerrainLight = (worldGlowFlag > 0.5);
+    bool enableVolumetricBloom = (worldGlowFlag > -0.5) && (worldGlowFlag < 1.5);
 
     // 1. Dynamic 3D World Terrain Lighting across ALL active spells/bosses/seals
-    if (abs(eye.w) >= 1.0e-6 && worldGlowFlag > 0.5 && hasAnyLight) {
+    if (abs(eye.w) >= 1.0e-6 && enableTerrainLight && hasAnyLight) {
         vec3 terrainGlow = computeZoltraakTerrainLight(
             rayDir, scenePos, sceneDx, sceneDy, sceneDist, isActualSky,
             BeamStart.xyz, circlePow, BeamEnd.xyz, beamPow, BlastPoint.xyz, impactPow,
@@ -434,7 +436,7 @@ void main() {
     }
 
     // 2. Depth-Aware Volumetric Anime HDR Bloom & Atmospheric Light Wrap across ALL active spells/bosses/seals
-    if (abs(eye.w) >= 1.0e-6 && hasAnyLight) {
+    if (abs(eye.w) >= 1.0e-6 && enableVolumetricBloom && hasAnyLight) {
         vec3 animeBloom = computeVolumetricAnimeBloom(
             rayDir, sceneDist, isActualSky,
             BeamStart.xyz, circlePow, BeamEnd.xyz, beamPow, BlastPoint.xyz, impactPow,

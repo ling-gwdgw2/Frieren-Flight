@@ -2,6 +2,7 @@
 package com.frierenflight.zoltraakcinematic.client.renderer;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBridge;
 import com.frierenflight.zoltraakcinematic.entity.GargantuaEntity;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -295,7 +296,8 @@ public final class GargantuaPostProcessor {
             SCRATCH_VIEW_ROT.set(view).setTranslation(0.0f, 0.0f, 0.0f);
             Vec3 camPos = camera.getPosition();
 
-            boolean worldGlowActive = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isWorldGlowActive(isShaderPack);
+            boolean configWorldGlow = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isWorldGlowActive(isShaderPack);
+            boolean worldGlowActive = !ZoltraakLightBridge.isNativeTerrainLightingActive() && configWorldGlow;
             float diskSizeCfg = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getDiskSize();
             float discScaleUnit = Math.max(0.45f, Math.min(1.80f, diskSizeCfg / 22.0f)) * 1.22f;
             float boundRadiusUnit = Math.max(7.5f, 6.2f * discScaleUnit + 1.5f);
@@ -473,6 +475,7 @@ public final class GargantuaPostProcessor {
                 float swallowed = (float) Math.min(entity.getSwallowedCount(), 10);
 
                 float holeSteps = (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getHoleSteps();
+                float rayGlowFlag = configWorldGlow ? 1.0f : 0.0f;
                 float worldGlowFlag = worldGlowActive ? 1.0f : 0.0f;
                 float lensFlareFlag = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled() ? 1.0f : 0.0f;
                 float effectiveBrightness = brightness * com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getGargantuaGlow();
@@ -511,7 +514,7 @@ public final class GargantuaPostProcessor {
                     rayShader.safeGetUniform("SpinAxis").set(SCRATCH_EYE_AXIS.x, SCRATCH_EYE_AXIS.y, SCRATCH_EYE_AXIS.z, lensMult);
                     rayShader.safeGetUniform("DiskU").set(SCRATCH_EYE_DISK_U.x, SCRATCH_EYE_DISK_U.y, SCRATCH_EYE_DISK_U.z, cinematicWeight);
                     rayShader.safeGetUniform("HoleState").set(opened, critAndBlast, timeSec, swallowed);
-                    rayShader.safeGetUniform("DiskShape").set(worldGlowFlag, diskSizeCfg, holeSteps, effectiveBrightness);
+                    rayShader.safeGetUniform("DiskShape").set(rayGlowFlag, diskSizeCfg, holeSteps, effectiveBrightness);
                     rayShader.safeGetUniform("InverseProjectionMat").set(SCRATCH_INV_PROJ);
 
                     RenderSystem.setShader(() -> rayShader);

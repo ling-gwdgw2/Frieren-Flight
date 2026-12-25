@@ -1,13 +1,12 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.client.renderer;
 
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBridge;
+import com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakClientLightCollector.AuxPointLight;
+import com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakClientLightCollector.AuxSegLight;
+import com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakClientLightCollector.BeamLightJob;
+import com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakClientLightCollector.ScreenSpaceSceneBundle;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
-import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
-import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity;
-import com.frierenflight.zoltraakcinematic.entity.ZoltraakCinematicBeamEntity;
-import com.frierenflight.zoltraakcinematic.entity.ZoltraakMode;
-import com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
-import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -16,7 +15,6 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
@@ -28,15 +26,15 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /**
  * Unified Full-Screen Studio MADHOUSE Post-Processor (Vanilla + ALL Iris/Oculus Shader Packs):
  * 1. Real-Time 3D Dynamic World Terrain Lighting across ALL active Zoltraak Beams, Fern/Corrupted Barrages,
  *    Defense Barriers & 360-Degree Domes, Qual Boss Auras, Qual Sealing Stone Rituals, and Gargantua Incantations
- * 2. Depth-Aware Volumetric Anime HDR Bloom & Atmospheric Light Wrap (preserves Void Black #050208 cores)
+ *    (auto-hands off to external Light Bridge mods when native HDR shader terrain lighting is active)
+ * 2. Depth-Aware Volumetric Anime HDR Bloom & Atmospheric Light Wrap (preserves Void Black #050208 cores;
+ *    independently toggled via {@link ZoltraakLightBridge#isNativeVolumetricBloomActive()})
  * 3. 2-Frame (~86ms) High-Contrast B&W Sakuga Impact Frame Snap with Radial Speedlines
  * Carries zero GPU overhead when no spell, barrier, boss, sealing ritual, or impact frame is active.
  */
@@ -73,54 +71,6 @@ public final class ZoltraakImpactPostProcessor {
 
     private static final String[] AUX_POS_UNIFORMS = {"AuxLight0Pos", "AuxLight1Pos", "AuxLight2Pos", "AuxLight3Pos"};
     private static final String[] AUX_COL_UNIFORMS = {"AuxLight0Col", "AuxLight1Col", "AuxLight2Col", "AuxLight3Col"};
-
-    private record BeamLightJob(
-            Vec3 startWorld,
-            Vec3 endWorld,
-            Vec3 blastWorld,
-            float circlePower,
-            float beamPower,
-            float impactPower,
-            float impactProgress,
-            boolean black,
-            float scale,
-            float bloomScale,
-            float fpReduce,
-            float voidCoreRadius,
-            float distFactor
-    ) {}
-
-    private record AuxPointLight(
-            Vec3 posWorld,
-            float radius,
-            float r,
-            float g,
-            float b,
-            float bloomWeight,
-            double score
-    ) {}
-
-    private record AuxSegLight(
-            Vec3 startWorld,
-            Vec3 endWorld,
-            float radius,
-            float r,
-            float g,
-            float b,
-            float bloomWeight,
-            boolean dark,
-            double score
-    ) {}
-
-    private record SceneLightBundle(
-            BeamLightJob primary,
-            List<AuxPointLight> auxPoints,
-            AuxSegLight auxSeg
-    ) {
-        boolean isEmpty() {
-            return primary == null && (auxPoints == null || auxPoints.isEmpty()) && auxSeg == null;
-        }
-    }
 
     private ZoltraakImpactPostProcessor() {}
 
@@ -160,6 +110,23 @@ public final class ZoltraakImpactPostProcessor {
         return (float) elapsed / (float) IMPACT_DURATION_NANOS;
     }
 
+    /**
+     * Encodes independent Terrain Light + Volumetric Bloom toggles into {@code LightStyle.w}
+     * while preserving 100% backward compatibility with legacy {@code 0.0} / {@code 1.0} shader inputs:
+     * <ul>
+     *   <li>{@code 1.0}: Terrain ON,  Volumetric ON</li>
+     *   <li>{@code 0.0}: Terrain OFF, Volumetric ON</li>
+     *   <li>{@code -1.0}: Terrain OFF, Volumetric OFF</li>
+     *   <li>{@code 2.0}: Terrain ON,  Volumetric OFF</li>
+     * </ul>
+     */
+    static float encodePostLightFlags(boolean enableTerrainLight, boolean enableVolumetricBloom) {
+        if (enableTerrainLight && enableVolumetricBloom) return 1.0f;
+        if (!enableTerrainLight && enableVolumetricBloom) return 0.0f;
+        if (enableTerrainLight) return 2.0f;
+        return -1.0f;
+    }
+
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (ShaderCompatibility.isShadowPass()) {
             return;
@@ -191,7 +158,17 @@ public final class ZoltraakImpactPostProcessor {
             }
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             float phase = currentPhase();
-            SceneLightBundle bundle = resolveSceneLights(mc, camera.getPosition(), partial);
+            boolean isShaderPack = ShaderCompatibility.useFullDetailPass();
+            boolean wantTerrain = !ZoltraakLightBridge.isNativeTerrainLightingActive()
+                    && ZoltraakCinematicClientConfig.isWorldGlowActive(isShaderPack);
+            boolean wantVolumetric = !ZoltraakLightBridge.isNativeVolumetricBloomActive();
+            if (phase < 0.0f && !wantTerrain && !wantVolumetric) {
+                return;
+            }
+
+            ScreenSpaceSceneBundle bundle = (wantTerrain || wantVolumetric)
+                    ? ZoltraakClientLightCollector.collectForImpactPost(mc, camera.getPosition(), partial)
+                    : null;
             if (phase < 0.0f && (bundle == null || bundle.isEmpty())) {
                 return;
             }
@@ -199,7 +176,7 @@ public final class ZoltraakImpactPostProcessor {
 
             Matrix4f projection = event.getProjectionMatrix() != null ? event.getProjectionMatrix() : RenderSystem.getProjectionMatrix();
             Matrix4f view = new Matrix4f().rotation(new Quaternionf(camera.rotation()).conjugate());
-            renderPostPass(mc, projection, view, camera, phase, bundle);
+            renderPostPass(mc, projection, view, camera, phase, bundle, wantTerrain, wantVolumetric);
         }
     }
 
@@ -221,7 +198,16 @@ public final class ZoltraakImpactPostProcessor {
         }
         float partial = hasCapturedIrisProjection ? pendingIrisPartial : 0.0f;
         float phase = currentPhase();
-        SceneLightBundle bundle = resolveSceneLights(mc, camera.getPosition(), partial);
+        boolean wantTerrain = !ZoltraakLightBridge.isNativeTerrainLightingActive()
+                && ZoltraakCinematicClientConfig.isWorldGlowActive(true);
+        boolean wantVolumetric = !ZoltraakLightBridge.isNativeVolumetricBloomActive();
+        if (phase < 0.0f && !wantTerrain && !wantVolumetric) {
+            return;
+        }
+
+        ScreenSpaceSceneBundle bundle = (wantTerrain || wantVolumetric)
+                ? ZoltraakClientLightCollector.collectForImpactPost(mc, camera.getPosition(), partial)
+                : null;
         if (phase < 0.0f && (bundle == null || bundle.isEmpty())) {
             return;
         }
@@ -232,389 +218,12 @@ public final class ZoltraakImpactPostProcessor {
         irisRenderedThisFrame = true;
 
         Matrix4f view = new Matrix4f().rotation(new Quaternionf(camera.rotation()).conjugate());
-        renderPostPass(mc, projection, view, camera, phase, bundle);
-    }
-
-    private static double segmentDistance(Vec3 p, Vec3 a, Vec3 b) {
-        Vec3 ab = b.subtract(a);
-        double abLenSq = ab.lengthSqr();
-        double u = abLenSq > 1.0E-4 ? Mth.clamp(p.subtract(a).dot(ab) / abLenSq, 0.0, 1.0) : 0.0;
-        return p.distanceTo(a.add(ab.scale(u)));
-    }
-
-    private static SceneLightBundle resolveSceneLights(Minecraft mc, Vec3 camPos, float partial) {
-        if (mc.level == null) {
-            return null;
-        }
-        boolean isFirstPersonCam = mc.player != null
-                && mc.options != null
-                && mc.getCameraEntity() == mc.player
-                && mc.options.getCameraType().isFirstPerson();
-
-        float zolGlow = ZoltraakCinematicClientConfig.getZoltraakGlow();
-        float greatGlow = ZoltraakCinematicClientConfig.getGreatZoltraakGlow();
-        float barrageGlow = ZoltraakCinematicClientConfig.getBarrageGlow();
-        float barrierGlow = ZoltraakCinematicClientConfig.getBarrierGlow();
-        float qualGlow = ZoltraakCinematicClientConfig.getQualGlow();
-        float gargGlow = ZoltraakCinematicClientConfig.getGargantuaGlow();
-        boolean barrierFpFull = "FULL".equals(ZoltraakCinematicClientConfig.getBarrierView());
-
-        BeamLightJob bestPrimary = null;
-        double bestPrimaryScore = 0.0;
-        List<AuxPointLight> auxPoints = null;
-        AuxSegLight bestSeg = null;
-
-        for (Entity entity : mc.level.entitiesForRendering()) {
-            if (entity == null || entity.isRemoved()) {
-                continue;
-            }
-
-            // 1. Primary Zoltraak / Black Zoltraak / Great Zoltraak Beam
-            if (entity instanceof ZoltraakCinematicBeamEntity beam) {
-                ZoltraakMode mode = beam.mode();
-                if (mode == ZoltraakMode.RAPID) {
-                    continue;
-                }
-                float bloomScale = mode == ZoltraakMode.LARGE ? greatGlow : zolGlow;
-                if (bloomScale <= 0.005f) {
-                    continue;
-                }
-
-                float rawAge = beam.rawAge(partial);
-                if (rawAge < 0.0f) {
-                    continue;
-                }
-
-                Vec3 origin = beam.visualOrigin(partial);
-                Vec3 dir = beam.visualDirection(partial);
-                if (dir.lengthSqr() < 1.0E-6) {
-                    dir = new Vec3(0.0, 0.0, 1.0);
-                } else {
-                    dir = dir.normalize();
-                }
-
-                boolean black = beam.black();
-                float circlePow;
-                float beamPow;
-                float impactPow = 0.0f;
-                float impactProg = -1.0f;
-                float lightScale;
-                float voidCoreR;
-                double headDist;
-                double tailDist = 0.0;
-
-                if (mode == ZoltraakMode.LARGE) {
-                    float release = rawAge - 20.0f;
-                    float fade = 1.0f - smooth01((rawAge - 100.0f) / 26.0f);
-                    if (fade <= 0.01f) continue;
-                    float charge = smooth01(rawAge / 18.0f);
-                    circlePow = smooth01(rawAge / 3.0f) * fade * (0.65f + 0.55f * charge);
-                    float inflate = smooth01((rawAge - 10.0f) / 10.0f);
-                    float bodyFade = 1.0f - smooth01((release - 80.0f) / 12.0f);
-                    headDist = beam.fired() ? beam.beamFront(partial) : 0.05;
-                    tailDist = release > 80.0f ? (release - 80.0f) * 2.5 : 0.0;
-                    beamPow = (beam.fired() && headDist > tailDist + 0.25) ? (inflate * bodyFade * fade * 1.25f) : 0.0f;
-                    if (beam.fired() && beam.impact()) {
-                        float impDt = rawAge - beam.largeImpactTime();
-                        if (impDt >= 0.0f) {
-                            impactPow = (float) Math.exp(-impDt * 0.14) * fade * 1.35f;
-                            impactProg = Mth.clamp(impDt / 32.0f, 0.0f, 1.0f);
-                        }
-                    }
-                    lightScale = 2.85f;
-                    voidCoreR = 22.5f * inflate * 0.29f;
-                } else {
-                    float chargeTicks = (float) beam.chargeTicks();
-                    float visualAge = beam.age(partial);
-                    float shot = visualAge - 14.0f;
-                    float charge = smooth01(visualAge / 14.0f);
-                    float tremor = SpellMath.animeAnticipationTremor(rawAge, chargeTicks);
-                    float circleAlpha = SpellMath.animeResidualCircleAlpha(rawAge, shot);
-                    circlePow = circleAlpha * (0.45f + 0.45f * charge + 0.35f * tremor);
-
-                    float widthScale = (beam.fired() && shot >= 0.0f) ? SpellMath.animeBeamWidthScale(shot) : 0.0f;
-                    float energy = (beam.fired() && shot >= 0.0f) ? SpellMath.animeBeamEnergy(shot) : 0.0f;
-                    headDist = (beam.fired() && shot >= 0.0f) ? beam.beamFront(partial) : 0.0;
-                    beamPow = (headDist > 0.15 && energy > 0.01f && widthScale > 0.01f)
-                            ? Mth.clamp(energy * (0.65f + 0.45f * widthScale), 0.0f, 1.45f)
-                            : 0.0f;
-
-                    if (beam.fired() && beam.impact()) {
-                        float impDt = visualAge - beam.impactAge();
-                        if (impDt >= 0.0f && impDt < ZoltraakImpactFx.IMPACT_DURATION) {
-                            float impFade = 1.0f - smooth01(impDt / ZoltraakImpactFx.IMPACT_DURATION);
-                            impactPow = (float) Math.exp(-impDt * 0.18) * impFade * 1.25f;
-                            impactProg = Mth.clamp(impDt / ZoltraakImpactFx.IMPACT_DURATION, 0.0f, 1.0f);
-                        }
-                    }
-                    lightScale = beam.scale();
-                    boolean localFirst = isFirstPersonCam && beam.casterId() == mc.player.getId();
-                    float halfW = (localFirst ? 1.12f : 1.55f) * beam.scale() * Math.max(0.18f, widthScale);
-                    voidCoreR = halfW * 0.30f;
-                }
-
-                float totalPower = circlePow + beamPow * 1.4f + impactPow * 1.2f;
-                if (totalPower <= 0.02f) {
-                    continue;
-                }
-
-                Vec3 startWorld = origin.add(dir.scale(tailDist));
-                Vec3 endWorld = origin.add(dir.scale(Math.max(tailDist + 0.1, headDist)));
-                Vec3 blastWorld = beam.impact() ? beam.end() : endWorld;
-
-                double minDist = segmentDistance(camPos, startWorld, endWorld);
-                if (impactPow > 0.01f) {
-                    minDist = Math.min(minDist, camPos.distanceTo(blastWorld));
-                }
-                double maxViewDist = 185.0 * Math.max(1.0, lightScale * 0.6);
-                if (minDist >= maxViewDist) {
-                    continue;
-                }
-                float distFactor = (float) Math.pow(Mth.clamp(1.0 - minDist / maxViewDist, 0.0, 1.0), 0.72);
-                double score = totalPower * distFactor / Math.max(4.0, minDist);
-                if (score > bestPrimaryScore) {
-                    bestPrimaryScore = score;
-                    boolean localFirst = isFirstPersonCam && beam.casterId() == mc.player.getId() && mode == ZoltraakMode.SINGLE;
-                    bestPrimary = new BeamLightJob(
-                            startWorld, endWorld, blastWorld,
-                            circlePow, beamPow, impactPow, impactProg,
-                            black, lightScale, bloomScale,
-                            localFirst ? 1.0f : 0.0f, voidCoreR, distFactor
-                    );
-                }
-                continue;
-            }
-
-            // 2. Defense Barrier (19-Cell Directional Shield & 360-Degree Geodesic Dome)
-            if (entity instanceof DefenseBarrierEntity barrier) {
-                if (barrierGlow <= 0.005f) continue;
-                float fade = barrier.fade(partial);
-                if (fade <= 0.02f) continue;
-                DefenseBarrierEntity.VisualPose pose = barrier.visualPose(partial);
-                Vec3 center = pose.center();
-                double dist = camPos.distanceTo(center);
-                if (dist >= 115.0) continue;
-
-                boolean isDome = barrier.mode() == DefenseBarrierEntity.MODE_DOME;
-                float hitAge = barrier.hitAge(partial);
-                float hitPulse = (hitAge >= 0.0f && hitAge < 14.0f) ? (float) Math.exp(-hitAge * 0.34) : 0.0f;
-                float distFactor = (float) Math.pow(Mth.clamp(1.0 - dist / 115.0, 0.0, 1.0), 0.75);
-                float power = fade * ((isDome ? 0.88f : 0.72f) + hitPulse * 0.85f);
-                float glowMult = power * distFactor * Mth.clamp(barrierGlow, 0.0f, 2.0f);
-
-                float hitMix = hitPulse * 0.65f;
-                float r = Mth.lerp(hitMix, 0.24f, 0.74f) * glowMult;
-                float g = Mth.lerp(hitMix, 0.84f, 1.04f) * glowMult;
-                float b = Mth.lerp(hitMix, 1.26f, 1.38f) * glowMult;
-                float radius = (isDome ? 16.0f : 12.5f) + hitPulse * 4.0f;
-
-                boolean ownFp = isFirstPersonCam && barrier.owner() == mc.player;
-                float bloomWeight = (ownFp && !barrierFpFull)
-                        ? (0.18f + hitPulse * 0.32f) * distFactor
-                        : (0.58f + hitPulse * 0.42f) * distFactor;
-                double score = (power * 1.30 * barrierGlow * distFactor) / Math.max(3.5, dist);
-                if (auxPoints == null) auxPoints = new ArrayList<>(6);
-                auxPoints.add(new AuxPointLight(center, radius, r, g, b, bloomWeight, score));
-                continue;
-            }
-
-            // 3. Qual Boss (Ambient Corrupted Aura, Phase 4 Overdrive, Cataclysmic Charge & Shadow Blink Flash)
-            if (entity instanceof QualBossEntity qual) {
-                if (qualGlow <= 0.005f || !qual.isAlive() || qual.isInvisible()) continue;
-                Vec3 center = qual.getPosition(partial).add(0.0, 1.55, 0.0);
-                double dist = camPos.distanceTo(center);
-                if (dist >= 145.0) continue;
-
-                int bossPhase = qual.getPhase();
-                boolean cataclysmic = qual.isCataclysmicCharging()
-                        || qual.getCastingState() == QualBossEntity.CAST_STATE_CATACLYSMIC;
-                int tpTicks = qual.getTeleportFlashTicks();
-                float tpBoost = tpTicks > 0 ? Mth.clamp((tpTicks - partial) / 12.0f, 0.0f, 1.0f) : 0.0f;
-                float overdrive = bossPhase >= 4 ? 1.0f : 0.0f;
-                float surge = Mth.clamp(overdrive * 0.45f + (cataclysmic ? 0.65f : 0.0f) + tpBoost * 0.75f, 0.0f, 1.0f);
-
-                float distFactor = (float) Math.pow(Mth.clamp(1.0 - dist / 145.0, 0.0, 1.0), 0.74);
-                float power = 0.56f + overdrive * 0.38f + (cataclysmic ? 0.65f : 0.0f) + tpBoost * 0.72f;
-                float glowMult = power * distFactor * Mth.clamp(qualGlow, 0.0f, 2.0f);
-
-                float r = Mth.lerp(surge, 0.74f, 1.06f) * glowMult;
-                float g = Mth.lerp(surge, 0.16f, 0.24f) * glowMult;
-                float b = Mth.lerp(surge, 1.26f, 1.18f) * glowMult;
-                float radius = 15.0f + overdrive * 3.5f + (cataclysmic ? 5.5f : 0.0f) + tpBoost * 4.0f;
-                float bloomWeight = (0.48f + overdrive * 0.20f + (cataclysmic ? 0.34f : 0.0f) + tpBoost * 0.35f) * distFactor;
-                double score = (power * 1.25 * qualGlow * distFactor) / Math.max(4.5, dist);
-                if (auxPoints == null) auxPoints = new ArrayList<>(6);
-                auxPoints.add(new AuxPointLight(center, radius, r, g, b, bloomWeight, score));
-                continue;
-            }
-
-            // 4. Fern's Barrage / Corrupted Barrage Bolts & Impact Bursts
-            if (entity instanceof ZoltraakBarrageProjectileEntity proj) {
-                if (barrageGlow <= 0.005f) continue;
-                float fade = proj.guidedFade(partial);
-                if (fade <= 0.02f) continue;
-                boolean dark = proj.black();
-
-                if (proj.impact()) {
-                    float dt = proj.rawAge(partial) - proj.impactAge();
-                    if (dt >= 0.0f && dt < 7.0f) {
-                        Vec3 hitPos = proj.end();
-                        double dist = camPos.distanceTo(hitPos);
-                        if (dist < 110.0) {
-                            float distFactor = (float) Math.pow(Mth.clamp(1.0 - dist / 110.0, 0.0, 1.0), 0.75);
-                            float impPow = (float) Math.exp(-dt * 0.42) * fade * 1.15f;
-                            float glowMult = impPow * distFactor * Mth.clamp(barrageGlow, 0.0f, 2.0f);
-                            float r = (dark ? 0.96f : 0.62f) * glowMult;
-                            float g = (dark ? 0.26f : 0.88f) * glowMult;
-                            float b = (dark ? 1.22f : 1.34f) * glowMult;
-                            double score = (impPow * 1.15 * barrageGlow * distFactor) / Math.max(3.5, dist);
-                            if (auxPoints == null) auxPoints = new ArrayList<>(6);
-                            auxPoints.add(new AuxPointLight(hitPos, 11.0f, r, g, b, 0.78f * distFactor, score));
-                        }
-                    }
-                }
-
-                List<Vec3> path = proj.guidedPath(partial);
-                if (path != null && path.size() >= 2) {
-                    float targetLen = 28.0f * (proj.scale() / 0.6f);
-                    if (proj.impact()) {
-                        float dt = Math.max(0.0f, proj.rawAge(partial) - proj.impactAge());
-                        float collapse = Mth.clamp(1.0f - (dt / 11.0f) * 0.65f, 0.35f, 1.0f);
-                        targetLen = Math.max(1.20f, targetLen * collapse);
-                    }
-                    Vec3 tip = path.get(path.size() - 1);
-                    Vec3 tail = path.get(0);
-                    double remaining = targetLen;
-                    for (int idx = path.size() - 1; idx > 0; idx--) {
-                        Vec3 curr = path.get(idx);
-                        Vec3 prev = path.get(idx - 1);
-                        double segLen = curr.distanceTo(prev);
-                        if (segLen >= remaining && segLen > 1.0E-4) {
-                            tail = curr.lerp(prev, remaining / segLen);
-                            break;
-                        }
-                        remaining -= segLen;
-                    }
-                    double segDist = segmentDistance(camPos, tail, tip);
-                    if (segDist < 120.0) {
-                        float distFactor = (float) Math.pow(Mth.clamp(1.0 - segDist / 120.0, 0.0, 1.0), 0.75);
-                        double segScore = (fade * 1.10 * barrageGlow * distFactor) / Math.max(4.0, segDist);
-                        if (bestSeg == null || segScore > bestSeg.score) {
-                            float glowMult = fade * 0.85f * distFactor * Mth.clamp(barrageGlow, 0.0f, 2.0f);
-                            bestSeg = new AuxSegLight(
-                                    tail, tip, 12.5f,
-                                    (dark ? 0.82f : 0.34f) * glowMult,
-                                    (dark ? 0.20f : 0.72f) * glowMult,
-                                    (dark ? 1.24f : 1.32f) * glowMult,
-                                    0.68f * distFactor,
-                                    dark,
-                                    segScore
-                            );
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Active 24-Circle Barrage Casting Arrays (Fern & Corrupted)
-        if (barrageGlow > 0.005f) {
-            List<ZoltraakBarrageArrayRenderer.ActiveArrayLight> arrays =
-                    ZoltraakBarrageArrayRenderer.getActiveArrayLights(mc, partial);
-            for (ZoltraakBarrageArrayRenderer.ActiveArrayLight arr : arrays) {
-                double dist = camPos.distanceTo(arr.centerWorld());
-                if (dist >= 135.0) continue;
-                float distFactor = (float) Math.pow(Mth.clamp(1.0 - dist / 135.0, 0.0, 1.0), 0.75);
-                float glowMult = arr.power() * 0.92f * distFactor * Mth.clamp(barrageGlow, 0.0f, 2.0f);
-                boolean dark = arr.dark();
-                float r = (dark ? 0.84f : 0.36f) * glowMult;
-                float g = (dark ? 0.22f : 0.76f) * glowMult;
-                float b = (dark ? 1.24f : 1.28f) * glowMult;
-                double score = (arr.power() * 1.45 * barrageGlow * distFactor) / Math.max(4.0, dist);
-                if (auxPoints == null) auxPoints = new ArrayList<>(6);
-                auxPoints.add(new AuxPointLight(arr.centerWorld(), arr.radius(), r, g, b, 0.62f * distFactor, score));
-            }
-        }
-
-        // 6. Active Qual Sealing Stone Unsealing Rituals (Ground Circle + 28m Skyward Fire Pillar)
-        if (qualGlow > 0.005f) {
-            List<QualSealingStoneRenderer.ActiveSealLight> seals = QualSealingStoneRenderer.getActiveSealLights();
-            for (QualSealingStoneRenderer.ActiveSealLight seal : seals) {
-                float progress = Mth.clamp(seal.progress(), 0.0f, 1.0f);
-                if (progress <= 0.01f) continue;
-                Vec3 baseWorld = new Vec3(seal.pos().getX() + 0.5, seal.pos().getY() + 0.65, seal.pos().getZ() + 0.5);
-                double dist = camPos.distanceTo(baseWorld);
-                if (dist < 160.0) {
-                    float distFactor = (float) Math.pow(Mth.clamp(1.0 - dist / 160.0, 0.0, 1.0), 0.74);
-                    float corrupt = Mth.clamp(progress * 1.8f, 0.0f, 1.0f);
-                    float circPow = Mth.clamp(progress * 3.5f, 0.0f, 1.0f) * (0.78f + 0.45f * progress);
-                    float glowMult = circPow * distFactor * Mth.clamp(qualGlow, 0.0f, 2.0f);
-                    float r = Mth.lerp(corrupt, 0.28f, 0.96f) * glowMult;
-                    float g = Mth.lerp(corrupt, 0.82f, 0.20f) * glowMult;
-                    float b = Mth.lerp(corrupt, 1.28f, 1.22f) * glowMult;
-                    double score = (circPow * 1.55 * qualGlow * distFactor) / Math.max(4.0, dist);
-                    if (auxPoints == null) auxPoints = new ArrayList<>(6);
-                    auxPoints.add(new AuxPointLight(
-                            baseWorld, 16.0f + progress * 6.0f, r, g, b,
-                            (0.62f + 0.30f * progress) * distFactor, score
-                    ));
-                }
-
-                if (progress >= 0.58f) {
-                    float beamProg = Mth.clamp((progress - 0.58f) / 0.37f, 0.0f, 1.0f);
-                    if (beamProg > 0.02f) {
-                        Vec3 segEnd = baseWorld.add(0.0, Math.max(1.0, 28.0 * beamProg), 0.0);
-                        double segDist = segmentDistance(camPos, baseWorld, segEnd);
-                        if (segDist < 180.0) {
-                            float segDistFactor = (float) Math.pow(Mth.clamp(1.0 - segDist / 180.0, 0.0, 1.0), 0.72);
-                            double segScore = (beamProg * 2.40 * qualGlow * segDistFactor) / Math.max(4.5, segDist);
-                            if (bestSeg == null || segScore > bestSeg.score) {
-                                float segMult = beamProg * 1.28f * segDistFactor * Mth.clamp(qualGlow, 0.0f, 2.0f);
-                                bestSeg = new AuxSegLight(
-                                        baseWorld, segEnd, 22.0f,
-                                        0.94f * segMult, 0.22f * segMult, 1.26f * segMult,
-                                        0.86f * segDistFactor,
-                                        false,
-                                        segScore
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7. Gargantua Active Incantation Singularity Preview (bridging incantation into black hole spawn)
-        if (gargGlow > 0.005f) {
-            GargantuaPreviewRenderer.ActiveCastingLight gargCast = GargantuaPreviewRenderer.getActiveCastingLight();
-            if (gargCast != null) {
-                double dist = camPos.distanceTo(gargCast.targetWorld());
-                if (dist < 165.0) {
-                    float distFactor = (float) Math.pow(Mth.clamp(1.0 - dist / 165.0, 0.0, 1.0), 0.74);
-                    float prog = gargCast.progress();
-                    float power = 0.45f + 0.75f * prog;
-                    float glowMult = power * distFactor * Mth.clamp(gargGlow, 0.0f, 2.0f);
-                    double score = (power * 1.35 * gargGlow * distFactor) / Math.max(5.0, dist);
-                    if (auxPoints == null) auxPoints = new ArrayList<>(4);
-                    auxPoints.add(new AuxPointLight(
-                            gargCast.targetWorld(), 18.0f + 10.0f * prog,
-                            1.28f * glowMult, 0.76f * glowMult, 0.32f * glowMult,
-                            (0.55f + 0.35f * prog) * distFactor, score
-                    ));
-                }
-            }
-        }
-
-        if (bestPrimary == null && auxPoints == null && bestSeg == null) {
-            return null;
-        }
-        if (auxPoints != null && auxPoints.size() > 1) {
-            auxPoints.sort(Comparator.comparingDouble(AuxPointLight::score).reversed());
-        }
-        return new SceneLightBundle(bestPrimary, auxPoints, bestSeg);
+        renderPostPass(mc, projection, view, camera, phase, bundle, wantTerrain, wantVolumetric);
     }
 
     private static void renderPostPass(Minecraft mc, Matrix4f projection, Matrix4f view, Camera camera,
-                                       float phase, SceneLightBundle bundle) {
+                                       float phase, ScreenSpaceSceneBundle bundle,
+                                       boolean wantTerrain, boolean wantVolumetric) {
         ShaderInstance shader = ZoltraakCinematicShaders.zoltraakImpactFrame;
         if (shader == null || !RenderSystem.isOnRenderThread()) {
             return;
@@ -636,9 +245,9 @@ public final class ZoltraakImpactPostProcessor {
         }
 
         boolean isShaderPack = ShaderCompatibility.useFullDetailPass();
-        float worldGlowFlag = ZoltraakCinematicClientConfig.isWorldGlowActive(isShaderPack) ? 1.0f : 0.0f;
+        float lightFlags = encodePostLightFlags(wantTerrain, wantVolumetric);
         BeamLightJob job = bundle != null ? bundle.primary() : null;
-        boolean hasLightWork = bundle != null && !bundle.isEmpty();
+        boolean hasLightWork = (wantTerrain || wantVolumetric) && bundle != null && !bundle.isEmpty();
         if (impactStrength <= 0.01f && !hasLightWork) {
             return;
         }
@@ -712,23 +321,23 @@ public final class ZoltraakImpactPostProcessor {
 
             if (job != null) {
                 SCRATCH_REL_POS.set(
-                        (float) (job.startWorld.x - camPos.x),
-                        (float) (job.startWorld.y - camPos.y),
-                        (float) (job.startWorld.z - camPos.z)
+                        (float) (job.startWorld().x - camPos.x),
+                        (float) (job.startWorld().y - camPos.y),
+                        (float) (job.startWorld().z - camPos.z)
                 );
                 SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_EYE_START);
 
                 SCRATCH_REL_POS.set(
-                        (float) (job.endWorld.x - camPos.x),
-                        (float) (job.endWorld.y - camPos.y),
-                        (float) (job.endWorld.z - camPos.z)
+                        (float) (job.endWorld().x - camPos.x),
+                        (float) (job.endWorld().y - camPos.y),
+                        (float) (job.endWorld().z - camPos.z)
                 );
                 SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_EYE_END);
 
                 SCRATCH_REL_POS.set(
-                        (float) (job.blastWorld.x - camPos.x),
-                        (float) (job.blastWorld.y - camPos.y),
-                        (float) (job.blastWorld.z - camPos.z)
+                        (float) (job.blastWorld().x - camPos.x),
+                        (float) (job.blastWorld().y - camPos.y),
+                        (float) (job.blastWorld().z - camPos.z)
                 );
                 SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_EYE_BLAST);
             } else {
@@ -771,20 +380,20 @@ public final class ZoltraakImpactPostProcessor {
             shader.setSampler("SceneSampler", sceneCopy.getColorTextureId());
             shader.setSampler("DepthSampler", depthSamplerId);
             shader.safeGetUniform("InverseProjectionMat").set(SCRATCH_INV_PROJ);
-            shader.safeGetUniform("BeamStart").set(SCRATCH_EYE_START.x, SCRATCH_EYE_START.y, SCRATCH_EYE_START.z, job != null ? job.circlePower : 0.0f);
-            shader.safeGetUniform("BeamEnd").set(SCRATCH_EYE_END.x, SCRATCH_EYE_END.y, SCRATCH_EYE_END.z, job != null ? job.beamPower : 0.0f);
-            shader.safeGetUniform("BlastPoint").set(SCRATCH_EYE_BLAST.x, SCRATCH_EYE_BLAST.y, SCRATCH_EYE_BLAST.z, job != null ? job.impactPower : 0.0f);
+            shader.safeGetUniform("BeamStart").set(SCRATCH_EYE_START.x, SCRATCH_EYE_START.y, SCRATCH_EYE_START.z, job != null ? job.circlePower() : 0.0f);
+            shader.safeGetUniform("BeamEnd").set(SCRATCH_EYE_END.x, SCRATCH_EYE_END.y, SCRATCH_EYE_END.z, job != null ? job.beamPower() : 0.0f);
+            shader.safeGetUniform("BlastPoint").set(SCRATCH_EYE_BLAST.x, SCRATCH_EYE_BLAST.y, SCRATCH_EYE_BLAST.z, job != null ? job.impactPower() : 0.0f);
             shader.safeGetUniform("LightStyle").set(
-                    job != null && job.black ? 1.0f : 0.0f,
-                    job != null ? job.scale : 1.0f,
-                    job != null ? job.bloomScale : 0.0f,
-                    worldGlowFlag
+                    job != null && job.black() ? 1.0f : 0.0f,
+                    job != null ? job.scale() : 1.0f,
+                    job != null ? job.bloomScale() : 0.0f,
+                    lightFlags
             );
             shader.safeGetUniform("LightTiming").set(
-                    job != null ? job.impactProgress : -1.0f,
-                    job != null ? job.fpReduce : 0.0f,
-                    job != null ? job.voidCoreRadius : 0.25f,
-                    job != null ? job.distFactor : 0.0f
+                    job != null ? job.impactProgress() : -1.0f,
+                    job != null ? job.fpReduce() : 0.0f,
+                    job != null ? job.voidCoreRadius() : 0.25f,
+                    job != null ? job.distFactor() : 0.0f
             );
 
             // Upload top 4 auxiliary 3D point lights (Barrier, Barrage Array/Impacts, Qual Boss, Sealing Ritual, Gargantua Cast)
@@ -794,13 +403,13 @@ public final class ZoltraakImpactPostProcessor {
                 if (i < auxCount) {
                     AuxPointLight p = auxList.get(i);
                     SCRATCH_REL_POS.set(
-                            (float) (p.posWorld.x - camPos.x),
-                            (float) (p.posWorld.y - camPos.y),
-                            (float) (p.posWorld.z - camPos.z)
+                            (float) (p.posWorld().x - camPos.x),
+                            (float) (p.posWorld().y - camPos.y),
+                            (float) (p.posWorld().z - camPos.z)
                     );
                     SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_AUX_EYE);
-                    shader.safeGetUniform(AUX_POS_UNIFORMS[i]).set(SCRATCH_AUX_EYE.x, SCRATCH_AUX_EYE.y, SCRATCH_AUX_EYE.z, p.radius);
-                    shader.safeGetUniform(AUX_COL_UNIFORMS[i]).set(p.r, p.g, p.b, p.bloomWeight);
+                    shader.safeGetUniform(AUX_POS_UNIFORMS[i]).set(SCRATCH_AUX_EYE.x, SCRATCH_AUX_EYE.y, SCRATCH_AUX_EYE.z, p.radius());
+                    shader.safeGetUniform(AUX_COL_UNIFORMS[i]).set(p.r(), p.g(), p.b(), p.bloomWeight());
                 } else {
                     shader.safeGetUniform(AUX_POS_UNIFORMS[i]).set(0.0f, 0.0f, -10.0f, 0.0f);
                     shader.safeGetUniform(AUX_COL_UNIFORMS[i]).set(0.0f, 0.0f, 0.0f, 0.0f);
@@ -811,20 +420,20 @@ public final class ZoltraakImpactPostProcessor {
             AuxSegLight auxSeg = bundle != null ? bundle.auxSeg() : null;
             if (auxSeg != null) {
                 SCRATCH_REL_POS.set(
-                        (float) (auxSeg.startWorld.x - camPos.x),
-                        (float) (auxSeg.startWorld.y - camPos.y),
-                        (float) (auxSeg.startWorld.z - camPos.z)
+                        (float) (auxSeg.startWorld().x - camPos.x),
+                        (float) (auxSeg.startWorld().y - camPos.y),
+                        (float) (auxSeg.startWorld().z - camPos.z)
                 );
                 SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_AUX_EYE);
                 SCRATCH_REL_POS.set(
-                        (float) (auxSeg.endWorld.x - camPos.x),
-                        (float) (auxSeg.endWorld.y - camPos.y),
-                        (float) (auxSeg.endWorld.z - camPos.z)
+                        (float) (auxSeg.endWorld().x - camPos.x),
+                        (float) (auxSeg.endWorld().y - camPos.y),
+                        (float) (auxSeg.endWorld().z - camPos.z)
                 );
                 SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_AUX_EYE2);
-                shader.safeGetUniform("AuxSegStart").set(SCRATCH_AUX_EYE.x, SCRATCH_AUX_EYE.y, SCRATCH_AUX_EYE.z, auxSeg.radius);
-                shader.safeGetUniform("AuxSegEnd").set(SCRATCH_AUX_EYE2.x, SCRATCH_AUX_EYE2.y, SCRATCH_AUX_EYE2.z, auxSeg.bloomWeight);
-                shader.safeGetUniform("AuxSegCol").set(auxSeg.r, auxSeg.g, auxSeg.b, auxSeg.dark ? 1.0f : 0.0f);
+                shader.safeGetUniform("AuxSegStart").set(SCRATCH_AUX_EYE.x, SCRATCH_AUX_EYE.y, SCRATCH_AUX_EYE.z, auxSeg.radius());
+                shader.safeGetUniform("AuxSegEnd").set(SCRATCH_AUX_EYE2.x, SCRATCH_AUX_EYE2.y, SCRATCH_AUX_EYE2.z, auxSeg.bloomWeight());
+                shader.safeGetUniform("AuxSegCol").set(auxSeg.r(), auxSeg.g(), auxSeg.b(), auxSeg.dark() ? 1.0f : 0.0f);
             } else {
                 shader.safeGetUniform("AuxSegStart").set(0.0f, 0.0f, -10.0f, 0.0f);
                 shader.safeGetUniform("AuxSegEnd").set(0.0f, 0.0f, -20.0f, 0.0f);
@@ -874,11 +483,6 @@ public final class ZoltraakImpactPostProcessor {
             RenderSystem.setShader(() -> prevShader);
             RenderSystem.defaultBlendFunc();
         }
-    }
-
-    private static float smooth01(float x) {
-        float t = Mth.clamp(x, 0.0f, 1.0f);
-        return t * t * (3.0f - 2.0f * t);
     }
 
     private static void ensureTargets(int width, int height) {

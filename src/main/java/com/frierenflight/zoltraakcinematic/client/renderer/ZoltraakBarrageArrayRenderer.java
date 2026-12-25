@@ -49,6 +49,7 @@ public class ZoltraakBarrageArrayRenderer {
     }
 
     private static final Map<UUID, ArrayState> ACTIVE_ARRAYS = new HashMap<>();
+    private static final List<LivingEntity> SCRATCH_TICK_ENTITIES = new ArrayList<>(4);
 
     public record ActiveArrayLight(Vec3 centerWorld, boolean dark, float power, float radius) {}
 
@@ -157,64 +158,21 @@ public class ZoltraakBarrageArrayRenderer {
                 iter.remove();
             }
         }
+
+        // Pre-sync active barrage casters at tick time so Forward Shader Packs uploading at AFTER_SKY
+        // (e.g. Complementary r5) see fresh 24-circle array lights with zero 1-frame delay and zero heap alloc.
+        if (mc.player != null) {
+            SCRATCH_TICK_ENTITIES.clear();
+            syncActiveCastersForTick(mc, currentTick, SCRATCH_TICK_ENTITIES);
+            SCRATCH_TICK_ENTITIES.clear();
+        }
     }
 
-    private static PoseStack deferredPose;
-    private static org.joml.Matrix4f deferredModelView;
-    private static org.joml.Matrix4f deferredProjection;
-    private static Camera deferredCamera;
-    private static float deferredPartial;
-    private static final List<LivingEntity> deferredEntities = new ArrayList<>();
-
-    public static boolean hasDeferredDraw() {
-        return deferredPose != null && !deferredEntities.isEmpty();
-    }
-
-    public static void clearDeferred() {
-        deferredPose = null;
-        deferredModelView = null;
-        deferredProjection = null;
-        deferredCamera = null;
-        deferredEntities.clear();
-    }
-
-    public static void renderIrisPhase1(MultiBufferSource.BufferSource bufferSource, org.joml.Matrix4fStack modelView) {
-        if (!hasDeferredDraw() || !ZoltraakCinematicClientConfig.isWorldGlowActive(true)) return;
-        modelView.set(deferredModelView);
-        RenderSystem.applyModelViewMatrix();
-        RenderSystem.setProjectionMatrix(deferredProjection, com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
-
-        float bloomScale = ZoltraakCinematicClientConfig.getBarrageGlow();
-        ZoltraakRenderPass.renderIrisScaled(bufferSource, bloomScale,
-                () -> renderCirclesInternal(deferredPose, bufferSource, deferredCamera, deferredPartial, deferredEntities, true));
-    }
-
-    public static void renderDeferred(MultiBufferSource.BufferSource bufferSource, org.joml.Matrix4fStack modelView) {
-        if (!hasDeferredDraw()) return;
-        modelView.set(deferredModelView);
-        RenderSystem.applyModelViewMatrix();
-        RenderSystem.setProjectionMatrix(deferredProjection, com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
-
-        renderCirclesAndFlashes(deferredPose, bufferSource, deferredCamera, deferredPartial, deferredEntities);
-    }
-
-    public static void renderArray(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
-        if (ShaderCompatibility.isShadowPass()) return;
-
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return;
-
-        float partialTick = (float) event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        Camera camera = event.getCamera();
-        PoseStack poseStack = event.getPoseStack();
-
-        MultiBufferSource.BufferSource bufferSource = mc.renderBuffers().bufferSource();
-
-        long gameTick = mc.level.getGameTime();
-
-        // Check local player, nearby players, and nearby Qual Bosses casting Corrupted Barrage
-        List<LivingEntity> checkEntities = new ArrayList<>();
+    private static boolean syncActiveCastersForTick(Minecraft mc, long gameTick, List<LivingEntity> outEntities) {
+        List<LivingEntity> checkEntities = (outEntities != null) ? outEntities : SCRATCH_TICK_ENTITIES;
+        if (outEntities == null) {
+            checkEntities.clear();
+        }
         checkEntities.add(mc.player);
         for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
             if (p != mc.player && p.distanceToSqr(mc.player) < 256.0 * 256.0) {
@@ -229,7 +187,6 @@ public class ZoltraakBarrageArrayRenderer {
             }
         }
 
-        // Update state and particles for all entities (tick-gated so animation speed is FPS-independent)
         boolean anyActive = false;
         for (LivingEntity living : checkEntities) {
             boolean isBarrage = false;
@@ -319,6 +276,67 @@ public class ZoltraakBarrageArrayRenderer {
                 anyActive = true;
             }
         }
+        return anyActive;
+    }
+
+    private static PoseStack deferredPose;
+    private static org.joml.Matrix4f deferredModelView;
+    private static org.joml.Matrix4f deferredProjection;
+    private static Camera deferredCamera;
+    private static float deferredPartial;
+    private static final List<LivingEntity> deferredEntities = new ArrayList<>();
+
+    public static boolean hasDeferredDraw() {
+        return deferredPose != null && !deferredEntities.isEmpty();
+    }
+
+    public static void clearDeferred() {
+        deferredPose = null;
+        deferredModelView = null;
+        deferredProjection = null;
+        deferredCamera = null;
+        deferredEntities.clear();
+    }
+
+    public static void renderIrisPhase1(MultiBufferSource.BufferSource bufferSource, org.joml.Matrix4fStack modelView) {
+        if (!hasDeferredDraw() || !ZoltraakCinematicClientConfig.isWorldGlowActive(true)) return;
+        modelView.set(deferredModelView);
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setProjectionMatrix(deferredProjection, com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
+
+        float bloomScale = ZoltraakCinematicClientConfig.getBarrageGlow();
+        ZoltraakRenderPass.renderIrisScaled(bufferSource, bloomScale,
+                () -> renderCirclesInternal(deferredPose, bufferSource, deferredCamera, deferredPartial, deferredEntities, true));
+    }
+
+    public static void renderDeferred(MultiBufferSource.BufferSource bufferSource, org.joml.Matrix4fStack modelView) {
+        if (!hasDeferredDraw()) return;
+        modelView.set(deferredModelView);
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setProjectionMatrix(deferredProjection, com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
+
+        renderCirclesAndFlashes(deferredPose, bufferSource, deferredCamera, deferredPartial, deferredEntities);
+    }
+
+    public static void renderArray(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
+        if (ShaderCompatibility.isShadowPass()) return;
+
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) return;
+
+        float partialTick = (float) event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        Camera camera = event.getCamera();
+        PoseStack poseStack = event.getPoseStack();
+
+        MultiBufferSource.BufferSource bufferSource = mc.renderBuffers().bufferSource();
+
+        long gameTick = mc.level.getGameTime();
+
+        // Check local player, nearby players, and nearby Qual Bosses casting Corrupted Barrage
+        // (tick-gated inside syncActiveCastersForTick so animation speed is FPS-independent)
+        List<LivingEntity> checkEntities = new ArrayList<>();
+        boolean anyActive = syncActiveCastersForTick(mc, gameTick, checkEntities);
 
         if (!anyActive) {
             clearDeferred();

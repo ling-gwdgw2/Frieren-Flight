@@ -86,6 +86,15 @@ public class ZoltraakCinematicClientEvents {
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onEntityJoinLevel);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onEntityLeaveLevel);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onPlaySound);
+
+        // Register Single-Source-of-Truth Light Collector for external Light Bridge companion mods
+        com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBridge.registerCollector(
+                com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakClientLightCollector::collectForBridge
+        );
+        // Track unsealing rituals every client tick regardless of camera frustum (zero-lag AFTER_SKY & off-screen pillar light)
+        com.frierenflight.zoltraakcinematic.block.entity.QualSealingStoneBlockEntity.setClientUnsealTickHook(
+                QualSealingStoneRenderer::trackActiveSeal
+        );
     }
 
     public static void onPlaySound(net.neoforged.neoforge.client.event.sound.PlaySoundEvent event) {
@@ -643,10 +652,13 @@ public class ZoltraakCinematicClientEvents {
                     }
                 }
             }
+            com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageArrayRenderer.clientTick();
+            com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPreviewRenderer.clientTick();
+            com.frierenflight.zoltraakcinematic.client.renderer.ExplosionChargeRenderer.clientTick();
+        } else if (mc.level == null) {
+            com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageArrayRenderer.resetState();
+            com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPreviewRenderer.resetState();
+            com.frierenflight.zoltraakcinematic.client.renderer.ExplosionChargeRenderer.resetState();
         }
-
-        com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageArrayRenderer.clientTick();
-        com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPreviewRenderer.clientTick();
-        com.frierenflight.zoltraakcinematic.client.renderer.ExplosionChargeRenderer.clientTick();
     }
 }

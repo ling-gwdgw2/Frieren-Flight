@@ -1,0 +1,309 @@
+// Copyright (c) 2026 Aling7788565. All Rights Reserved.
+package com.frierenflight.zoltraakcinematic.test;
+
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakCapsuleLight;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBridge;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBufferPacker;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBufferPacker.PackConfig;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBufferPacker.PackResult;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightSnapshot;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakPointLight;
+
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.util.ArrayList;
+import java.util.List;
+
+import static com.frierenflight.zoltraakcinematic.test.Assertions.*;
+
+/**
+ * Pure-Java verification suite for Phase 1 Light Bridge API (ABI v1.0 16-byte vec4 layout,
+ * far-world precision, priority/shadow/volumetric caps, NaN sanitization, and dual auto-handoff).
+ */
+public class LightBridgeApiTest {
+
+    @UnitTest
+    public void testEmptySnapshotWritesCleanHeaderAndReusesDirectBuffer() {
+        ByteBuffer direct = ZoltraakLightBufferPacker.allocateReusableDirectBuffer();
+        assertTrue(direct.isDirect(), "Reusable buffer must be a direct ByteBuffer");
+        assertEquals(ZoltraakLightBufferPacker.TOTAL_BYTE_SIZE, direct.capacity(), "Exact 4,096-byte ABI capacity");
+
+        // Pre-dirty the buffer to verify full zero-fill hygiene
+        FloatBuffer fb = direct.asFloatBuffer();
+        for (int i = 0; i < ZoltraakLightBufferPacker.TOTAL_FLOAT_COUNT; i++) {
+            fb.put(i, 999.0f);
+        }
+
+        PackResult res = ZoltraakLightBufferPacker.pack(
+                direct, ZoltraakLightSnapshot.EMPTY, 10.0, 64.0, -20.0, 129, PackConfig.DEFAULT);
+        assertEquals(0, res.packedPointCount(), "No points packed on empty snapshot");
+        assertEquals(0, res.packedCapsuleCount(), "No capsules packed on empty snapshot");
+        assertEquals(0, res.shadowCasterCount(), "No shadow casters packed");
+        assertEquals(0, res.volumetricLightCount(), "No volumetric lights packed");
+
+        FloatBuffer view = direct.asFloatBuffer();
+        assertNear(ZoltraakLightBufferPacker.MAGIC_VERSION, view.get(0), 1.0e-5f, "Header0.x magic version");
+        assertNear(0.0f, view.get(1), 1.0e-5f, "Header0.y point count");
+        assertNear(0.0f, view.get(2), 1.0e-5f, "Header0.z capsule count");
+        assertNear(0.0f, view.get(3), 1.0e-5f, "Header0.w global strength disabled when idle");
+        assertNear(1.0f, view.get(7), 1.0e-5f, "Header1.w frameMod64 (129 & 63 == 1)");
+
+        // Reserved region [194..255] must be zeroed
+        for (int idx = ZoltraakLightBufferPacker.RESERVED_OFFSET * 4; idx < ZoltraakLightBufferPacker.TOTAL_FLOAT_COUNT; idx++) {
+            assertNear(0.0f, view.get(idx), 1.0e-6f, "Reserved float at " + idx + " must be 0");
+        }
+    }
+
+    @UnitTest
+    public void testFarWorldDoublePrecisionCameraSubtraction() {
+        double camX = 29_000_000.0;
+        double camY = 128.25;
+        double camZ = -29_000_000.0;
+
+        ZoltraakPointLight pt = new ZoltraakPointLight(
+                camX + 0.5, camY + 2.25, camZ - 3.75,
+                24.0f, 0.30f, 0.70f, 1.25f, 1.5f,
+                0.80f, true, 0.65f, 10.0
+        );
+        ZoltraakCapsuleLight cap = new ZoltraakCapsuleLight(
+                camX + 1.0, camY + 0.5, camZ - 2.0,
+                camX + 1.0, camY + 0.5, camZ - 102.0,
+                22.0f, 0.45f, 0.72f, 0.16f, 1.22f, 1.2f,
+                true, true, 0.90f, 20.0
+        );
+
+        ByteBuffer direct = ZoltraakLightBufferPacker.allocateReusableDirectBuffer();
+        PackResult res = ZoltraakLightBufferPacker.pack(
+                direct, new ZoltraakLightSnapshot(List.of(pt), List.of(cap)),
+                camX, camY, camZ, 7, PackConfig.DEFAULT
+        );
+        assertEquals(1, res.packedPointCount(), "1 point packed");
+        assertEquals(1, res.packedCapsuleCount(), "1 capsule packed");
+
+        FloatBuffer fb = direct.asFloatBuffer();
+        int pOff = ZoltraakLightBufferPacker.POINT_OFFSET * 4;
+        assertNear(0.5f, fb.get(pOff), 1.0e-5f, "Point relX exact at 29M blocks");
+        assertNear(2.25f, fb.get(pOff + 1), 1.0e-5f, "Point relY exact");
+        assertNear(-3.75f, fb.get(pOff + 2), 1.0e-5f, "Point relZ exact at -29M blocks");
+        assertNear(24.0f, fb.get(pOff + 3), 1.0e-5f, "Point maxRadius");
+        assertNear(0.30f * 1.5f, fb.get(pOff + 4), 1.0e-5f, "Point pre-multiplied linR");
+        assertNear(0.80f, fb.get(pOff + 7), 1.0e-5f, "Point positive softRadius (shadow enabled)");
+
+        int cOff = ZoltraakLightBufferPacker.CAPSULE_OFFSET * 4;
+        assertNear(1.0f, fb.get(cOff), 1.0e-5f, "Capsule start relX exact at 29M");
+        assertNear(-2.0f, fb.get(cOff + 2), 1.0e-5f, "Capsule start relZ exact");
+        assertNear(-102.0f, fb.get(cOff + 6), 1.0e-5f, "Capsule end relZ exact 100-block beam");
+        assertNear(-0.45f, fb.get(cOff + 7), 1.0e-5f, "Capsule negative coreRadius flags Void Black core");
+    }
+
+    @UnitTest
+    public void testPrioritySortingAndRuntimeCaps() {
+        List<ZoltraakPointLight> pts = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            pts.add(new ZoltraakPointLight(
+                    i, 64.0, 0.0, 12.0f, 0.5f, 0.8f, 1.0f, 1.0f, 0.5f, false, 0.2f, i * 1.5));
+        }
+        List<ZoltraakCapsuleLight> caps = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            caps.add(new ZoltraakCapsuleLight(
+                    i, 64.0, 0.0, i, 74.0, 0.0, 15.0f, 0.3f, 0.4f, 0.7f, 1.2f, 1.0f, false, false, 0.2f, i * 2.0));
+        }
+
+        ByteBuffer direct = ZoltraakLightBufferPacker.allocateReusableDirectBuffer();
+        PackResult defRes = ZoltraakLightBufferPacker.pack(
+                direct, new ZoltraakLightSnapshot(pts, caps), 0.0, 64.0, 0.0, 0, PackConfig.DEFAULT);
+        assertEquals(16, defRes.packedPointCount(), "Default config caps points at 16");
+        assertEquals(8, defRes.packedCapsuleCount(), "Default config caps capsules at 8");
+
+        FloatBuffer fb = direct.asFloatBuffer();
+        // Highest-priority lights (index 59 for point, index 39 for capsule) must sit at slot 0
+        assertNear(59.0f, fb.get(ZoltraakLightBufferPacker.POINT_OFFSET * 4), 1.0e-5f, "Top point light ranked first");
+        assertNear(39.0f, fb.get(ZoltraakLightBufferPacker.CAPSULE_OFFSET * 4), 1.0e-5f, "Top capsule light ranked first");
+
+        // Full ABI ceiling config (48 points, 32 capsules)
+        PackConfig fullAbi = new PackConfig(999, 999, 3, 4, 8, 1.0f, 1.0f, 1.0f);
+        PackResult abiRes = ZoltraakLightBufferPacker.pack(
+                direct, new ZoltraakLightSnapshot(pts, caps), 0.0, 64.0, 0.0, 0, fullAbi);
+        assertEquals(ZoltraakLightBufferPacker.MAX_POINT_LIGHTS_ABI, abiRes.packedPointCount(), "ABI clamps points to 48");
+        assertEquals(ZoltraakLightBufferPacker.MAX_CAPSULE_LIGHTS_ABI, abiRes.packedCapsuleCount(), "ABI clamps capsules to 32");
+    }
+
+    @UnitTest
+    public void testGlobalShadowAndVolumetricBudgetsAcrossMixedLights() {
+        List<ZoltraakPointLight> pts = List.of(
+                new ZoltraakPointLight(1, 0, 0, 20f, 1f, 0.5f, 0.1f, 1f, 1.0f, true, 0.9f, 100.0), // #1 shadow + #1 vol
+                new ZoltraakPointLight(2, 0, 0, 20f, 1f, 0.5f, 0.1f, 1f, 1.0f, true, 0.8f, 50.0),  // #3 shadow + #3 vol
+                new ZoltraakPointLight(3, 0, 0, 20f, 1f, 0.5f, 0.1f, 1f, 1.0f, true, 0.7f, 10.0)   // denied shadow & vol
+        );
+        List<ZoltraakCapsuleLight> caps = List.of(
+                new ZoltraakCapsuleLight(0, 0, 0, 0, 10, 0, 20f, 0.5f, 0.3f, 0.6f, 1.2f, 1f, false, true, 0.9f, 80.0), // #2 shadow + #2 vol
+                new ZoltraakCapsuleLight(0, 0, 0, 0, 10, 0, 20f, 0.5f, 0.3f, 0.6f, 1.2f, 1f, false, true, 0.6f, 30.0)  // denied shadow, #4 vol
+        );
+
+        PackConfig cfg = new PackConfig(16, 8, 3, 4, 8, 1.0f, 1.0f, 1.0f);
+        ByteBuffer direct = ZoltraakLightBufferPacker.allocateReusableDirectBuffer();
+        PackResult res = ZoltraakLightBufferPacker.pack(
+                direct, new ZoltraakLightSnapshot(pts, caps), 0.0, 0.0, 0.0, 0, cfg);
+        assertEquals(3, res.shadowCasterCount(), "Shadow budget capped at 3 across mixed lights");
+        assertEquals(4, res.volumetricLightCount(), "Volumetric budget capped at 4 across mixed lights");
+
+        FloatBuffer fb = direct.asFloatBuffer();
+        // Points: slot 0 (+), slot 1 (+), slot 2 (-)
+        assertTrue(fb.get((ZoltraakLightBufferPacker.POINT_OFFSET + 1) * 4 + 3) > 0.0f, "Point #1 granted shadow");
+        assertTrue(fb.get((ZoltraakLightBufferPacker.POINT_OFFSET + 3) * 4 + 3) > 0.0f, "Point #2 granted shadow");
+        assertTrue(fb.get((ZoltraakLightBufferPacker.POINT_OFFSET + 5) * 4 + 3) < 0.0f, "Point #3 denied shadow");
+
+        // Capsules: slot 0 (+ and vol 0.9), slot 1 (- and vol 0.6)
+        float cap0W = fb.get((ZoltraakLightBufferPacker.CAPSULE_OFFSET + 2) * 4 + 3);
+        float cap1W = fb.get((ZoltraakLightBufferPacker.CAPSULE_OFFSET + 5) * 4 + 3);
+        assertTrue(cap0W > 0.0f, "Capsule #1 granted shadow");
+        assertNear(0.9f, Math.abs(cap0W) - ZoltraakLightBufferPacker.SIGN_EPSILON, 1.0e-4f, "Capsule #1 volumetric preserved");
+        assertTrue(cap1W < 0.0f, "Capsule #2 denied shadow by global budget");
+        assertNear(0.6f, Math.abs(cap1W) - ZoltraakLightBufferPacker.SIGN_EPSILON, 1.0e-4f, "Capsule #2 volumetric granted");
+    }
+
+    @UnitTest
+    public void testZeroSignDisambiguationAndNanSanitization() {
+        ZoltraakPointLight badPos = new ZoltraakPointLight(
+                Double.NaN, 0, 0, 10f, 1f, 1f, 1f, 1f, 0.5f, true, 0.5f, 100.0);
+        ZoltraakPointLight zeroSoft = new ZoltraakPointLight(
+                1, 2, 3, 10f, Float.NaN, 0.5f, Float.POSITIVE_INFINITY, 1f, 0.0f, false, 0.0f, 5.0);
+        ZoltraakCapsuleLight zeroVolNoShadow = new ZoltraakCapsuleLight(
+                0, 0, 0, 0, 5, 0, 12f, 0.0f, 0.5f, 0.5f, 1.0f, 1.0f, false, false, 0.0f, 5.0);
+
+        ByteBuffer direct = ZoltraakLightBufferPacker.allocateReusableDirectBuffer();
+        PackResult res = ZoltraakLightBufferPacker.pack(
+                direct, new ZoltraakLightSnapshot(List.of(badPos, zeroSoft), List.of(zeroVolNoShadow)),
+                0.0, 0.0, 0.0, 0, PackConfig.DEFAULT
+        );
+        assertEquals(1, res.packedPointCount(), "NaN-position light filtered out");
+        assertEquals(1, res.packedCapsuleCount(), "Valid capsule retained");
+
+        FloatBuffer fb = direct.asFloatBuffer();
+        int pOff = ZoltraakLightBufferPacker.POINT_OFFSET * 4;
+        assertNear(0.0f, fb.get(pOff + 4), 1.0e-6f, "NaN color channel sanitized to 0");
+        assertNear(0.0f, fb.get(pOff + 6), 1.0e-6f, "Infinite color channel sanitized to 0");
+        assertTrue(fb.get(pOff + 7) <= -ZoltraakLightBufferPacker.MIN_SOFT_RADIUS, "Non-shadow zero softRadius strictly negative (no -0.0)");
+
+        int cOff = ZoltraakLightBufferPacker.CAPSULE_OFFSET * 4;
+        assertTrue(fb.get(cOff + 7) >= ZoltraakLightBufferPacker.MIN_CORE_RADIUS, "Non-void zero coreRadius strictly positive");
+        float c2w = fb.get(cOff + 11);
+        assertTrue(c2w < 0.0f, "No-shadow zero-volumetric capsule strictly negative (no -0.0)");
+        assertNear(0.0f, Math.abs(c2w) - ZoltraakLightBufferPacker.SIGN_EPSILON, 1.0e-6f, "Decoded volumetric weight is exact 0");
+    }
+
+    @UnitTest
+    public void testDualAutoHandoffLifecycleAndFaultIsolation() {
+        ZoltraakLightBridge.clearHandlers();
+        try {
+            assertFalse(ZoltraakLightBridge.hasRegisteredHandler(), "Starts with no external handler");
+            assertFalse(ZoltraakLightBridge.isNativeTerrainLightingActive(), "Default terrain handoff false");
+            assertFalse(ZoltraakLightBridge.isNativeVolumetricBloomActive(), "Default volumetric handoff false");
+
+            // Terrain-only handler (e.g. user disabled volumetric fog in companion mod)
+            ZoltraakLightBridge.ExternalLightHandler terrainOnly = new ZoltraakLightBridge.ExternalLightHandler() {
+                @Override
+                public boolean isNativeTerrainLightingActive() {
+                    return true;
+                }
+            };
+            ZoltraakLightBridge.registerHandler(terrainOnly);
+            assertTrue(ZoltraakLightBridge.isNativeTerrainLightingActive(), "Terrain handoff enabled");
+            assertFalse(ZoltraakLightBridge.isNativeVolumetricBloomActive(), "Volumetric remains false so Zoltraak keeps beam bloom");
+
+            // Faulty handler must never break healthy handlers
+            ZoltraakLightBridge.ExternalLightHandler buggy = new ZoltraakLightBridge.ExternalLightHandler() {
+                @Override
+                public boolean isNativeTerrainLightingActive() {
+                    throw new RuntimeException("Simulated bridge failure");
+                }
+
+                @Override
+                public boolean isNativeVolumetricBloomActive() {
+                    throw new RuntimeException("Simulated volumetric failure");
+                }
+            };
+            ZoltraakLightBridge.ExternalLightHandler fullNative = new ZoltraakLightBridge.ExternalLightHandler() {
+                @Override
+                public boolean isNativeTerrainLightingActive() {
+                    return true;
+                }
+
+                @Override
+                public boolean isNativeVolumetricBloomActive() {
+                    return true;
+                }
+            };
+            ZoltraakLightBridge.registerHandler(buggy);
+            ZoltraakLightBridge.registerHandler(fullNative);
+            assertTrue(ZoltraakLightBridge.isNativeTerrainLightingActive(), "Healthy terrain handler succeeds despite buggy peer");
+            assertTrue(ZoltraakLightBridge.isNativeVolumetricBloomActive(), "Healthy volumetric handler succeeds despite buggy peer");
+
+            ZoltraakLightBridge.unregisterHandler(fullNative);
+            assertFalse(ZoltraakLightBridge.isNativeVolumetricBloomActive(), "Volumetric returns false after unregister");
+        } finally {
+            ZoltraakLightBridge.clearHandlers();
+        }
+        assertFalse(ZoltraakLightBridge.isNativeTerrainLightingActive(), "Clean teardown leaves handoff false");
+    }
+
+    @UnitTest
+    public void testCollectorRegistrationReturnsEmptyWhenIdle() {
+        ZoltraakLightBridge.registerCollector(null);
+        assertTrue(ZoltraakLightBridge.collectCurrentFrame(0, 0, 0, 0).isEmpty(), "Null collector returns EMPTY");
+
+        ZoltraakLightBridge.registerCollector((cx, cy, cz, pt) -> ZoltraakLightSnapshot.EMPTY);
+        ZoltraakLightSnapshot snap = ZoltraakLightBridge.collectCurrentFrame(10, 64, -10, 0.5f);
+        assertTrue(snap == ZoltraakLightSnapshot.EMPTY, "Idle collector returns singleton EMPTY");
+
+        ZoltraakLightBridge.registerCollector(null);
+    }
+
+    @UnitTest
+    public void testWorldDistanceFadeIsPhysicallyConstantInsideCullBand() {
+        assertNear(1.0f, ZoltraakLightBufferPacker.worldDistanceFade(0.0, 120.0), 1.0e-6f, "0m full intensity");
+        assertNear(1.0f, ZoltraakLightBufferPacker.worldDistanceFade(55.0, 120.0), 1.0e-6f, "55m no camera dimming");
+        assertNear(1.0f, ZoltraakLightBufferPacker.worldDistanceFade(93.6, 120.0), 1.0e-5f, "78% boundary stays 1.0");
+        float midFade = ZoltraakLightBufferPacker.worldDistanceFade(106.8, 120.0);
+        assertTrue(midFade > 0.45f && midFade < 0.55f, "89% midpoint smoothstep ~0.5");
+        assertNear(0.0f, ZoltraakLightBufferPacker.worldDistanceFade(120.0, 120.0), 1.0e-6f, "100% cleanly reaches 0");
+        assertNear(0.0f, ZoltraakLightBufferPacker.worldDistanceFade(Double.NaN, 120.0), 1.0e-6f, "NaN distance safe");
+    }
+
+    @UnitTest
+    public void testLinearizeHuePreservingAndReusableScratchHygiene() {
+        float[] lin = new float[3];
+        // Photon beam (0.30, 0.56, 1.28) -> peak preserved (1.28), blue normalized to 1.0, red/green gamma 2.2
+        float peak = ZoltraakLightBufferPacker.linearizeHuePreserving(0.30f, 0.56f, 1.28f, lin);
+        assertNear(1.28f, peak, 1.0e-5f, "Peak energy preserved");
+        assertNear(1.0f, lin[2], 1.0e-5f, "Dominant channel normalized to 1.0");
+        assertTrue(lin[0] > 0.03f && lin[0] < 0.06f, "Red channel linearized via gamma 2.2 (no pastel washout)");
+        assertTrue(lin[1] > 0.14f && lin[1] < 0.19f, "Green channel linearized via gamma 2.2");
+
+        // Zero & NaN safety
+        assertNear(0.0f, ZoltraakLightBufferPacker.linearizeHuePreserving(Float.NaN, -1.0f, 0.0f, lin), 1.0e-6f, "Invalid RGB returns 0");
+        assertNear(0.0f, lin[0] + lin[1] + lin[2], 1.0e-6f, "Invalid RGB clears output");
+
+        // Reusable scratch hygiene + NaN priority comparator safety across back-to-back calls
+        ByteBuffer direct = ZoltraakLightBufferPacker.allocateReusableDirectBuffer();
+        List<ZoltraakPointLight> firstFrame = List.of(
+                new ZoltraakPointLight(1, 0, 0, 16f, 1f, 1f, 1f, 1f, 0.5f, true, 0.9f, Double.NaN),
+                new ZoltraakPointLight(2, 0, 0, 16f, 1f, 1f, 1f, 1f, 0.5f, true, 0.9f, 50.0)
+        );
+        PackResult r1 = ZoltraakLightBufferPacker.pack(
+                direct, new ZoltraakLightSnapshot(firstFrame, List.of()), 0, 0, 0, 1, PackConfig.DEFAULT);
+        assertEquals(2, r1.packedPointCount(), "NaN priority sorted safely without comparator exception");
+
+        List<ZoltraakPointLight> secondFrame = List.of(
+                new ZoltraakPointLight(9, 0, 0, 14f, 0.5f, 0.8f, 1.0f, 1.2f, 0.4f, false, 0.0f, 10.0)
+        );
+        PackResult r2 = ZoltraakLightBufferPacker.pack(
+                direct, new ZoltraakLightSnapshot(secondFrame, List.of()), 0, 0, 0, 2, PackConfig.DEFAULT);
+        assertEquals(1, r2.packedPointCount(), "Second pack reflects exact new count without stale scratch");
+        assertEquals(0, r2.shadowCasterCount(), "Non-shadow light gets 0 shadow grants (no stale grant leak)");
+        FloatBuffer fb = direct.asFloatBuffer();
+        assertNear(9.0f, fb.get(ZoltraakLightBufferPacker.POINT_OFFSET * 4), 1.0e-5f, "New slot 0 written cleanly");
+        assertTrue(fb.get((ZoltraakLightBufferPacker.POINT_OFFSET + 1) * 4 + 3) < 0.0f, "Slot 0 shadow cleanly denied");
+        assertNear(0.0f, fb.get((ZoltraakLightBufferPacker.POINT_OFFSET + 2) * 4), 1.0e-6f, "Old slot 1 zeroed");
+    }
+}

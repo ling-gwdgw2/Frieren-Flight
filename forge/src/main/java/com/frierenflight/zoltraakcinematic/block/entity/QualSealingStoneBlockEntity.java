@@ -21,6 +21,13 @@ public class QualSealingStoneBlockEntity extends BlockEntity {
     private boolean unsealing = false;
     private int unsealTicks = 0;
 
+    /** Dedicated-Server-safe client listener notified each unsealing tick regardless of camera frustum. */
+    private static volatile java.util.function.Consumer<QualSealingStoneBlockEntity> clientUnsealTickHook;
+
+    public static void setClientUnsealTickHook(java.util.function.Consumer<QualSealingStoneBlockEntity> hook) {
+        clientUnsealTickHook = hook;
+    }
+
     public QualSealingStoneBlockEntity(BlockPos pos, BlockState state) {
         super(ModCinematicBlocks.QUAL_SEALING_STONE_BE.get(), pos, state);
     }
@@ -47,6 +54,10 @@ public class QualSealingStoneBlockEntity extends BlockEntity {
             return;
         }
         this.unsealTicks++;
+        java.util.function.Consumer<QualSealingStoneBlockEntity> hook = clientUnsealTickHook;
+        if (hook != null) {
+            hook.accept(this);
+        }
     }
 
     public void tick() {

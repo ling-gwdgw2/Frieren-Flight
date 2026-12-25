@@ -47,10 +47,12 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
     public static final RenderType RENDER_TYPE_FIRE_BEAM = ZoltraakRenderTypes.unsealingFireBeam(TEX_FIRE_BEAM);
 
     private static final Map<BlockPos, DeferredSealingDraw> DEFERRED_DRAWS = new LinkedHashMap<>();
-    private static final long SEAL_LIGHT_TTL_NANOS = 250_000_000L; // 250 ms
-    private static final Map<BlockPos, ActiveSealLight> ACTIVE_SEAL_LIGHTS = new LinkedHashMap<>();
+    private static final long SEAL_LIGHT_TTL_NANOS = 1_000_000_000L; // 1.0 s (refreshed every clientTick + render)
+    private static final Map<BlockPos, TrackedSeal> ACTIVE_SEAL_LIGHTS = new LinkedHashMap<>();
 
     public record ActiveSealLight(BlockPos pos, float progress, long lastSeenNanos) {}
+
+    private record TrackedSeal(java.lang.ref.WeakReference<QualSealingStoneBlockEntity> blockEntityRef, BlockPos pos, long lastSeenNanos) {}
 
     public record DeferredSealingDraw(
             QualSealingStoneBlockEntity blockEntity,
@@ -76,18 +78,41 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
     }
 
     public static List<ActiveSealLight> getActiveSealLights() {
+        return getActiveSealLights(0.0f);
+    }
+
+    /**
+     * Tracks an actively unsealing stone from both {@code QualSealingStoneBlockEntity.clientTick()}
+     * and {@code render(...)} so AFTER_SKY uploads are live on frame 1 and never drop when the
+     * player looks away (frustum-culled behind camera).
+     */
+    public static void trackActiveSeal(QualSealingStoneBlockEntity blockEntity) {
+        if (blockEntity == null || blockEntity.isRemoved() || !blockEntity.isUnsealing()) {
+            return;
+        }
+        BlockPos immPos = blockEntity.getBlockPos().immutable();
+        ACTIVE_SEAL_LIGHTS.put(immPos, new TrackedSeal(
+                new java.lang.ref.WeakReference<>(blockEntity),
+                immPos,
+                System.nanoTime()
+        ));
+    }
+
+    public static List<ActiveSealLight> getActiveSealLights(float partialTick) {
         if (ACTIVE_SEAL_LIGHTS.isEmpty()) {
             return Collections.emptyList();
         }
         long now = System.nanoTime();
         List<ActiveSealLight> result = new ArrayList<>(ACTIVE_SEAL_LIGHTS.size());
-        Iterator<Map.Entry<BlockPos, ActiveSealLight>> iter = ACTIVE_SEAL_LIGHTS.entrySet().iterator();
+        Iterator<Map.Entry<BlockPos, TrackedSeal>> iter = ACTIVE_SEAL_LIGHTS.entrySet().iterator();
         while (iter.hasNext()) {
-            ActiveSealLight entry = iter.next().getValue();
-            if (now - entry.lastSeenNanos() > SEAL_LIGHT_TTL_NANOS) {
+            TrackedSeal entry = iter.next().getValue();
+            QualSealingStoneBlockEntity be = entry.blockEntityRef().get();
+            if (be == null || be.isRemoved() || !be.isUnsealing() || (now - entry.lastSeenNanos() > SEAL_LIGHT_TTL_NANOS)) {
                 iter.remove();
             } else {
-                result.add(entry);
+                float liveProgress = be.getUnsealProgress(partialTick);
+                result.add(new ActiveSealLight(entry.pos(), liveProgress, entry.lastSeenNanos()));
             }
         }
         return result;
@@ -139,12 +164,7 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
         }
 
         if (!ShaderCompatibility.isShadowPass()) {
-            BlockPos immPos = blockEntity.getBlockPos().immutable();
-            ACTIVE_SEAL_LIGHTS.put(immPos, new ActiveSealLight(
-                    immPos,
-                    blockEntity.getUnsealProgress(partialTick),
-                    System.nanoTime()
-            ));
+            trackActiveSeal(blockEntity);
         }
 
         // Universal Deferred Pipeline: defer to AFTER_LEVEL (both Vanilla & Iris/Oculus) after water/clouds/weather

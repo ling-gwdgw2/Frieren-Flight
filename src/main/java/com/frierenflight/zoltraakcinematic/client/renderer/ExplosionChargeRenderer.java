@@ -101,6 +101,21 @@ public final class ExplosionChargeRenderer {
         return best;
     }
 
+    public static List<ChargePostAnchor> getAllActiveChargeAnchors(Minecraft mc, float partial) {
+        if (mc == null || mc.level == null || ACTIVE.isEmpty()) return Collections.emptyList();
+        double radius = ZoltraakCinematicConfig.getExplosionRadius();
+        List<ChargePostAnchor> out = null;
+        for (ChargeState s : ACTIVE.values()) {
+            if (s == null || s.releasing || s.introTicks <= 0 || s.anchorTargetWorld == null) continue;
+            float prog = s.smoothedProgress;
+            if (prog > 0.28F) {
+                if (out == null) out = new ArrayList<>(ACTIVE.size());
+                out.add(new ChargePostAnchor(s.anchorTargetWorld, radius, prog));
+            }
+        }
+        return out != null ? out : Collections.emptyList();
+    }
+
     public static void resetState() {
         ACTIVE.clear();
         clearDeferred();
@@ -138,38 +153,18 @@ public final class ExplosionChargeRenderer {
                 it.remove();
             }
         }
-    }
 
-    public static boolean hasDeferredDraw() {
-        return deferredPose != null && !DEFERRED_CASTERS.isEmpty();
-    }
-
-    public static void clearDeferred() {
-        deferredPose = null;
-        deferredModelView = null;
-        deferredProjection = null;
-        deferredCamera = null;
-        DEFERRED_CASTERS.clear();
-    }
-
-    public static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
-            return;
+        // Pre-sync active Explosion casters at tick time so Forward/Hybrid Shader Packs uploading
+        // at AFTER_SKY (Complementary r5 / Bliss) see fresh charge lights with zero 1-frame delay.
+        if (mc.player != null) {
+            syncActiveCasters(mc, mc.player.position(), 1.0F, tick, System.nanoTime(), null);
         }
-        if (ShaderCompatibility.isShadowPass()) {
-            return;
-        }
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
+    }
 
-        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        long gameTick = mc.level.getGameTime();
-        long nowNanos = System.nanoTime();
-        List<LivingEntity> candidates = new ArrayList<>();
+    private static boolean syncActiveCasters(
+            Minecraft mc, Vec3 camOrigin, float partial, long gameTick, long nowNanos, List<LivingEntity> outCandidates
+    ) {
         boolean anyActive = false;
-
-        Vec3 camOrigin = event.getCamera() != null ? event.getCamera().getPosition()
-                : (mc.player != null ? mc.player.position() : Vec3.ZERO);
         for (var ent : mc.level.entitiesForRendering()) {
             if (!(ent instanceof LivingEntity living)) continue;
             if (living != mc.player
@@ -206,7 +201,9 @@ public final class ExplosionChargeRenderer {
             if (state == null) {
                 continue;
             }
-            candidates.add(living);
+            if (outCandidates != null) {
+                outCandidates.add(living);
+            }
             state.lastSeenTick = gameTick;
             state.castingNow = isCastingExplosion;
 
@@ -257,6 +254,39 @@ public final class ExplosionChargeRenderer {
                 anyActive = true;
             }
         }
+        return anyActive;
+    }
+
+    public static boolean hasDeferredDraw() {
+        return deferredPose != null && !DEFERRED_CASTERS.isEmpty();
+    }
+
+    public static void clearDeferred() {
+        deferredPose = null;
+        deferredModelView = null;
+        deferredProjection = null;
+        deferredCamera = null;
+        DEFERRED_CASTERS.clear();
+    }
+
+    public static void onRenderLevelStage(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+            return;
+        }
+        if (ShaderCompatibility.isShadowPass()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return;
+
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        long gameTick = mc.level.getGameTime();
+        long nowNanos = System.nanoTime();
+        List<LivingEntity> candidates = new ArrayList<>();
+
+        Vec3 camOrigin = event.getCamera() != null ? event.getCamera().getPosition()
+                : (mc.player != null ? mc.player.position() : Vec3.ZERO);
+        boolean anyActive = syncActiveCasters(mc, camOrigin, partial, gameTick, nowNanos, candidates);
 
         if (!anyActive) {
             clearDeferred();
