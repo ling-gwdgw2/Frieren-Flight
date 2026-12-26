@@ -51,7 +51,7 @@ public class ZoltraakBarrageArrayRenderer {
     private static final Map<UUID, ArrayState> ACTIVE_ARRAYS = new HashMap<>();
     private static final List<LivingEntity> SCRATCH_TICK_ENTITIES = new ArrayList<>(4);
 
-    public record ActiveArrayLight(Vec3 centerWorld, boolean dark, float power, float radius) {}
+    public record ActiveArrayLight(Vec3 centerWorld, Vec3 normal, float formScale, boolean dark, float power, float radius) {}
 
     public static List<ActiveArrayLight> getActiveArrayLights(Minecraft mc, float partialTick) {
         if (ACTIVE_ARRAYS.isEmpty() || mc == null || mc.level == null) {
@@ -104,7 +104,7 @@ public class ZoltraakBarrageArrayRenderer {
             Vec3 centerWorld = eyePos.add(forward.scale(0.9 * formScale)).add(0.0, 1.9 * formScale, 0.0);
             float power = Mth.clamp(introFrac * (0.72f + 0.52f * fireActivity), 0.0f, 1.35f);
             float radius = Math.max(12.0f, 18.0f * formScale);
-            out.add(new ActiveArrayLight(centerWorld, state.colorTheme == 1, power, radius));
+            out.add(new ActiveArrayLight(centerWorld, forward, formScale, state.colorTheme == 1, power, radius));
         }
         return out;
     }

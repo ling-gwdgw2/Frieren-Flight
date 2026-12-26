@@ -55,6 +55,13 @@ versionRange="[0.6,)"
 ordering="AFTER"
 side="CLIENT"
 
+[[dependencies.zoltraak_cinematic]]
+modId="arcanelight_bridge"
+type="optional"
+versionRange="[1.1.0,)"
+ordering="AFTER"
+side="CLIENT"
+
 [[mixins]]
 config="zoltraak_cinematic.mixins.json"
 

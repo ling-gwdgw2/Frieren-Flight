@@ -795,10 +795,21 @@ def build_forge(deploy=False, deploy_dirs=None):
         os.path.join(remapper_dir, 'asm-util-9.7.1.jar'),
     ])
     mappings_file = os.path.join(remapper_dir, 'mappings-srg.tiny')
-    merged_mc = os.path.join(BASE_DIR, 'libs_forge', 'forge-1.20.1-minecraft-merged.jar')
-    irons_cp = os.path.join(BASE_DIR, 'libs_forge', 'irons_spellbooks-1.20.1-3.16.2.jar')
-    geckolib_cp = os.path.join(BASE_DIR, 'libs_forge', 'geckolib-forge-1.20.1-4.8.4.jar')
-    embeddium_cp = os.path.join(BASE_DIR, 'libs_forge', 'embeddium-0.3.31+mc1.20.1.jar')
+    libs_forge_dir = os.path.join(BASE_DIR, 'libs_forge')
+    merged_mc = os.path.join(libs_forge_dir, 'forge-1.20.1-minecraft-merged.jar')
+    irons_cp = os.path.join(libs_forge_dir, 'irons_spellbooks-1.20.1-3.16.2.jar')
+    geckolib_cp = os.path.join(libs_forge_dir, 'geckolib-forge-1.20.1-4.8.4.jar')
+    embeddium_cp = os.path.join(libs_forge_dir, 'embeddium-0.3.31+mc1.20.1.jar')
+    alb_api_jars = sorted(
+        (
+            fname for fname in (os.listdir(libs_forge_dir) if os.path.isdir(libs_forge_dir) else [])
+            if fname.startswith('arcanelight_bridge-api-')
+            and fname.endswith('.jar')
+            and not fname.endswith('-sources.jar')
+        ),
+        key=lambda fn: tuple(int(p) for p in re.findall(r'\d+', fn)),
+    )
+    alb_api_cp = os.path.join(libs_forge_dir, alb_api_jars[-1]) if alb_api_jars else None
 
     if os.path.exists(out_jar):
         try:
@@ -815,6 +826,8 @@ def build_forge(deploy=False, deploy_dirs=None):
     ]
     if os.path.exists(embeddium_cp):
         cmd_remap.append(embeddium_cp)
+    if alb_api_cp and os.path.exists(alb_api_cp):
+        cmd_remap.append(alb_api_cp)
     res_remap = subprocess.run(cmd_remap, capture_output=True, text=True)
     if res_remap.returncode != 0:
         print("[Forge ERROR] Remapping to SRG failed!")
@@ -2012,6 +2025,25 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
                 f"NeoForge libs/ hygiene: {len(brigadier_jars)} brigadier jar ({brigadier_jars[0] if brigadier_jars else 'none'}), 0 legacy photon/ldlib2/kilagraph jars",
                 f"NeoForge libs/ hygiene failure: brigadier={brigadier_jars}, legacy={legacy_jars}",
             )
+
+    # Verify optional Arcane Light Bridge 1.1.0+ soft-depend isolation (both NeoForge 1.21.1 & Forge 1.20.1)
+    manifest_file = spec['manifest_file']
+    manifest_txt = z.read(manifest_file).decode('utf-8') if manifest_file in names else ''
+    has_alb_dep = 'arcanelight_bridge' in manifest_txt and '[1.1.0,)' in manifest_txt
+    outer_compat = 'com/frierenflight/zoltraakcinematic/client/compat/ZoltraakArcaneLightCompat.class'
+    inner_prefix = 'com/frierenflight/zoltraakcinematic/client/compat/ZoltraakArcaneLightCompat$BridgeImpl'
+    has_compat_outer = outer_compat in names
+    has_compat_inner = (inner_prefix + '.class') in names
+    bundled_alb_classes = [n for n in names if n.startswith('com/frierenflight/arcanelight/') and n.endswith('.class')]
+    alb_leaks = [
+        entry for entry in sorted(n for n in names if n.endswith('.class'))
+        if not entry.startswith(inner_prefix) and b'com/frierenflight/arcanelight/' in z.read(entry)
+    ]
+    rep.check(
+        has_alb_dep and has_compat_outer and has_compat_inner and not bundled_alb_classes and not alb_leaks,
+        "Arcane Light Bridge 1.1.0 optional soft-depend: manifest + isolated BridgeImpl verified (0 bundled API classes, 0 outer/server leaks)",
+        f"Arcane Light Bridge soft-depend check failed (dep={has_alb_dep}, outer={has_compat_outer}, inner={has_compat_inner}, bundled={bundled_alb_classes}, leaks={alb_leaks})!",
+    )
 
 
 def run_tests(targets=None):

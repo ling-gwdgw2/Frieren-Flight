@@ -91,6 +91,8 @@ public class ZoltraakCinematicClientEvents {
         com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBridge.registerCollector(
                 com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakClientLightCollector::collectForBridge
         );
+        // Optional Zero-GC direct soft-depend hook into Arcane Light Bridge 1.1.0+ (ABI v2.0)
+        com.frierenflight.zoltraakcinematic.client.compat.ZoltraakArcaneLightCompat.initIfPresent();
         // Track unsealing rituals every client tick regardless of camera frustum (zero-lag AFTER_SKY & off-screen pillar light)
         com.frierenflight.zoltraakcinematic.block.entity.QualSealingStoneBlockEntity.setClientUnsealTickHook(
                 QualSealingStoneRenderer::trackActiveSeal

@@ -62,25 +62,31 @@ public final class GargantuaPreviewRenderer {
 
     private GargantuaPreviewRenderer() {}
 
-    public record ActiveCastingLight(Vec3 targetWorld, float progress) {}
+    public record ActiveCastingLight(Vec3 targetWorld, Vec3 spinAxis, float progress) {}
 
     public static ActiveCastingLight getActiveCastingLight() {
         if (!wasCastingGargantua || fadeTicks <= 0) {
             return null;
         }
         Vec3 target = smoothedTargetPos;
+        Vec3 axis = smoothedSpinAxis;
         if (target == null) {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && mc.level != null && mc.player != null) {
                 target = GargantuaSpell.computeTargetPosition(mc.level, mc.player, 1.0f);
+                axis = GargantuaSpell.computeSpinAxis(mc.player, target, 1.0f);
                 smoothedTargetPos = target;
+                smoothedSpinAxis = axis;
             }
         }
         if (target == null) {
             return null;
         }
+        if (axis == null || axis.lengthSqr() < 1.0e-6) {
+            axis = new Vec3(0.0, 1.0, 0.0);
+        }
         float progress = Mth.clamp(ClientMagicData.getCastCompletionPercent(), 0.0f, 1.0f);
-        return new ActiveCastingLight(target, Math.max(0.15f, progress));
+        return new ActiveCastingLight(target, axis, Math.max(0.15f, progress));
     }
 
     public static void clientTick() {

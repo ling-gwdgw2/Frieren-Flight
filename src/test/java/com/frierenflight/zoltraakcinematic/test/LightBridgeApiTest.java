@@ -1,6 +1,10 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.test;
 
+import com.frierenflight.arcanelight.api.LightBufferLayout;
+import com.frierenflight.arcanelight.api.LightPriority;
+import com.frierenflight.arcanelight.api.LightStagingBuffer;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakAreaLight;
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakCapsuleLight;
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBridge;
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBufferPacker;
@@ -8,6 +12,8 @@ import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBufferPacker.P
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBufferPacker.PackResult;
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightSnapshot;
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakPointLight;
+import com.frierenflight.zoltraakcinematic.api.light.ZoltraakSpotLight;
+import com.frierenflight.zoltraakcinematic.client.compat.ZoltraakArcaneLightCompat;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -305,5 +311,101 @@ public class LightBridgeApiTest {
         assertNear(9.0f, fb.get(ZoltraakLightBufferPacker.POINT_OFFSET * 4), 1.0e-5f, "New slot 0 written cleanly");
         assertTrue(fb.get((ZoltraakLightBufferPacker.POINT_OFFSET + 1) * 4 + 3) < 0.0f, "Slot 0 shadow cleanly denied");
         assertNear(0.0f, fb.get((ZoltraakLightBufferPacker.POINT_OFFSET + 2) * 4), 1.0e-6f, "Old slot 1 zeroed");
+    }
+
+    @UnitTest
+    public void testAbiV20SpotAreaDescriptorsAndSnapshotCompatibility() {
+        ZoltraakSpotLight spot = new ZoltraakSpotLight(
+                0, 65, 0, 0, -1, 0, 40f, 16f, 34f,
+                1.0f, 0.14f, 0.005f, 2.5f, 1.5f, 1.2f, true, 0.7f, ZoltraakLightBridge.PRIORITY_SPELL
+        );
+        ZoltraakAreaLight ring = ZoltraakAreaLight.ring(
+                2, 66, -3, 0, 0, -1, 3.2f, 1.8f, true, 16f,
+                0.06f, 0.42f, 1.0f, 1.8f, false, 0.45f, ZoltraakLightBridge.PRIORITY_SPELL
+        );
+        ZoltraakAreaLight disc = ZoltraakAreaLight.disc(
+                -1, 65, -2, 0, 0, -1, 2.8f, true, 12.5f,
+                0.04f, 0.52f, 1.0f, 1.5f, false, 0.55f, ZoltraakLightBridge.PRIORITY_SPELL
+        );
+        assertTrue(spot.isActive(), "Valid SpotLight active");
+        assertTrue(ring.isActive(), "Valid Ring AreaLight active");
+        assertTrue(disc.isActive(), "Valid Disc AreaLight active");
+
+        ZoltraakSpotLight badSpot = new ZoltraakSpotLight(
+                0, 0, 0, 0, 0, 0, 10f, 10f, 20f, 1, 1, 1, 1, 0.5f, 1f, false, 0, 100);
+        assertFalse(badSpot.isActive(), "Zero-direction SpotLight inactive");
+
+        ZoltraakLightSnapshot v2Snap = new ZoltraakLightSnapshot(List.of(), List.of(), List.of(spot), List.of(ring, disc));
+        assertFalse(v2Snap.isEmpty(), "4-arg ABI v2.0 snapshot non-empty with Spot+Area only");
+        assertEquals(3, v2Snap.totalLightCount(), "Total count includes Spot + Area");
+        assertEquals(1, v2Snap.spotLights().size(), "1 spot light");
+        assertEquals(2, v2Snap.areaLights().size(), "2 area lights");
+
+        // Verify 2-arg legacy snapshot remains backward compatible
+        ZoltraakLightSnapshot v1Snap = new ZoltraakLightSnapshot(List.of(), List.of());
+        assertTrue(v1Snap.isEmpty(), "Empty 2-arg snapshot isEmpty");
+        assertEquals(0, v1Snap.spotLights().size(), "2-arg snapshot has empty spots");
+        assertEquals(0, v1Snap.areaLights().size(), "2-arg snapshot has empty areas");
+
+        // Verify priority tier alignment with Arcane Light Bridge LightPriority
+        assertNear((float) LightPriority.AMBIENT, (float) ZoltraakLightBridge.PRIORITY_AMBIENT, 1e-4f, "AMBIENT aligned");
+        assertNear((float) LightPriority.TORCH, (float) ZoltraakLightBridge.PRIORITY_TORCH, 1e-4f, "TORCH aligned");
+        assertNear((float) LightPriority.EFFECT, (float) ZoltraakLightBridge.PRIORITY_EFFECT, 1e-4f, "EFFECT aligned");
+        assertNear((float) LightPriority.SPELL, (float) ZoltraakLightBridge.PRIORITY_SPELL, 1e-4f, "SPELL aligned");
+        assertNear((float) LightPriority.BEAM, (float) ZoltraakLightBridge.PRIORITY_BEAM, 1e-4f, "BEAM aligned");
+        assertNear((float) LightPriority.HERO, (float) ZoltraakLightBridge.PRIORITY_HERO, 1e-4f, "HERO aligned");
+    }
+
+    @UnitTest
+    public void testDirectZeroGcSinkEmitterAndFairPriorityAgainstTorches() {
+        LightStagingBuffer staging = new LightStagingBuffer();
+        ZoltraakArcaneLightCompat.BridgeImpl.SinkEmitterAdapter adapter =
+                new ZoltraakArcaneLightCompat.BridgeImpl.SinkEmitterAdapter();
+        adapter.bind(staging);
+        try {
+            // Emit all 5 primitives directly into ALB's LightStagingBuffer (Zero-GC path)
+            adapter.emitPoint(5, 65, -8, 26f, 0.37f, 0.56f, 1.0f, 2.2f, 1.4f, true, 0.85f, ZoltraakLightBridge.PRIORITY_BEAM);
+            adapter.emitCapsule(0, 65, -2, 0, 65, -42, 20f, 0.45f, 0.05f, 0.21f, 1.0f, 2.0f, false, true, 0.9f, ZoltraakLightBridge.PRIORITY_HERO);
+            adapter.emitSpot(0, 65, -2, 0, 0, -1, 24f, 14f, 32f, 0.06f, 0.43f, 1.0f, 1.4f, 0.6f, 1.4f, true, 0.65f, ZoltraakLightBridge.PRIORITY_SPELL);
+            adapter.emitRing(0, 65, -2, 0, 0, -1, 2.4f, 1.4f, true, 14f, 0.06f, 0.43f, 1.0f, 1.8f, false, 0.45f, ZoltraakLightBridge.PRIORITY_SPELL);
+            adapter.emitDisc(2, 65, -3, 0, 0, -1, 2.8f, true, 12.5f, 0.03f, 0.51f, 1.0f, 1.5f, false, 0.55f, 115.0);
+
+            // Simulate competing third-party mod torches using LightPriority.TORCH (25) right next to the camera
+            for (int i = 0; i < 6; i++) {
+                staging.addPoint(i * 0.5, 65, -1, 10f, 1.0f, 0.65f, 0.25f, 1.2f, 0.3f, true, 0.2f, LightPriority.TORCH);
+            }
+        } finally {
+            adapter.unbind();
+        }
+
+        assertEquals(7, staging.pointCount(), "1 Zoltraak impact + 6 torches staged");
+        assertEquals(1, staging.capsuleCount(), "1 Zoltraak beam staged");
+        assertEquals(1, staging.spotCount(), "1 Zoltraak charge spot staged");
+        assertEquals(2, staging.areaCount(), "1 Ring + 1 Disc staged");
+
+        ByteBuffer buf = LightBufferLayout.allocateReusableDirectBuffer();
+        LightBufferLayout.FramePackContext ctx = new LightBufferLayout.FramePackContext();
+        ctx.resetForFrame(0, 65, 0, 1, LightBufferLayout.VOXEL_MODE_OFF, 0, 0, 0, false, 0, 0, null, null);
+        ctx.abiV20Enabled = true;
+
+        LightBufferLayout.PackConfig tightShadows = new LightBufferLayout.PackConfig(16, 8, 3, 4, 10, 1.0f, 1.0f, 1.0f, 8, 8);
+        LightBufferLayout.PackResult res = LightBufferLayout.packSoA(buf.asFloatBuffer(), staging, tightShadows, ctx);
+
+        assertEquals(7, res.packedPointCount(), "All 7 points packed");
+        assertEquals(1, res.packedCapsuleCount(), "1 capsule packed");
+        assertEquals(1, res.packedSpotCount(), "1 spot packed");
+        assertEquals(2, res.packedAreaCount(), "2 areas (Ring + Disc) packed");
+        assertEquals(3, res.shadowCasterCount(), "Shadow cap 3 respected");
+
+        // Verify Zoltraak impact point (priority BEAM=220) ranked at slot 0 ahead of all 6 torches (TORCH=25)
+        FloatBuffer fb = buf.asFloatBuffer();
+        assertNear(5.0f, fb.get(LightBufferLayout.POINT_OFFSET * 4), 1.0e-4f, "Zoltraak impact beats nearby torches to slot 0");
+        assertTrue(fb.get((LightBufferLayout.POINT_OFFSET + 1) * 4 + 3) > 0.0f, "Zoltraak impact wins primary shadow over torches");
+
+        // Verify directBridgeConnected lifecycle
+        ZoltraakLightBridge.setDirectBridgeConnected(true);
+        assertTrue(ZoltraakLightBridge.isDirectBridgeConnected(), "Direct bridge connected flag true");
+        ZoltraakLightBridge.setDirectBridgeConnected(false);
+        assertFalse(ZoltraakLightBridge.isDirectBridgeConnected(), "Direct bridge connected flag cleared");
     }
 }

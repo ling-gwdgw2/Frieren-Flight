@@ -10,19 +10,38 @@ import java.util.List;
  */
 public final class ZoltraakLightSnapshot {
 
-    public static final ZoltraakLightSnapshot EMPTY =
-            new ZoltraakLightSnapshot(Collections.emptyList(), Collections.emptyList());
+    public static final ZoltraakLightSnapshot EMPTY = new ZoltraakLightSnapshot(
+            Collections.emptyList(), Collections.emptyList(),
+            Collections.emptyList(), Collections.emptyList()
+    );
 
     private final List<ZoltraakPointLight> pointLights;
     private final List<ZoltraakCapsuleLight> capsuleLights;
+    private final List<ZoltraakSpotLight> spotLights;
+    private final List<ZoltraakAreaLight> areaLights;
 
     public ZoltraakLightSnapshot(List<ZoltraakPointLight> pointLights, List<ZoltraakCapsuleLight> capsuleLights) {
+        this(pointLights, capsuleLights, Collections.emptyList(), Collections.emptyList());
+    }
+
+    public ZoltraakLightSnapshot(
+            List<ZoltraakPointLight> pointLights,
+            List<ZoltraakCapsuleLight> capsuleLights,
+            List<ZoltraakSpotLight> spotLights,
+            List<ZoltraakAreaLight> areaLights
+    ) {
         this.pointLights = (pointLights == null || pointLights.isEmpty())
                 ? Collections.emptyList()
                 : Collections.unmodifiableList(pointLights);
         this.capsuleLights = (capsuleLights == null || capsuleLights.isEmpty())
                 ? Collections.emptyList()
                 : Collections.unmodifiableList(capsuleLights);
+        this.spotLights = (spotLights == null || spotLights.isEmpty())
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(spotLights);
+        this.areaLights = (areaLights == null || areaLights.isEmpty())
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(areaLights);
     }
 
     public List<ZoltraakPointLight> pointLights() {
@@ -33,11 +52,21 @@ public final class ZoltraakLightSnapshot {
         return capsuleLights;
     }
 
+    public List<ZoltraakSpotLight> spotLights() {
+        return spotLights;
+    }
+
+    public List<ZoltraakAreaLight> areaLights() {
+        return areaLights;
+    }
+
     public boolean isEmpty() {
-        return pointLights.isEmpty() && capsuleLights.isEmpty();
+        return pointLights.isEmpty() && capsuleLights.isEmpty()
+                && spotLights.isEmpty() && areaLights.isEmpty();
     }
 
     public int totalLightCount() {
-        return pointLights.size() + capsuleLights.size();
+        return pointLights.size() + capsuleLights.size()
+                + spotLights.size() + areaLights.size();
     }
 }

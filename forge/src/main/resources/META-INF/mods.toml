@@ -48,3 +48,10 @@ versionRange="[5.0.0,)"
 ordering="AFTER"
 side="BOTH"
 
+[[dependencies.zoltraak_cinematic]]
+modId="arcanelight_bridge"
+mandatory=false
+versionRange="[1.1.0,)"
+ordering="AFTER"
+side="CLIENT"
+

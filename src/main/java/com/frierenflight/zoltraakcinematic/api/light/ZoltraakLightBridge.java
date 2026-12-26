@@ -50,10 +50,33 @@ public final class ZoltraakLightBridge {
         ZoltraakLightSnapshot collect(double camX, double camY, double camZ, float partialTick);
     }
 
+    /** Standardized cross-mod priority tiers aligned with Arcane Light Bridge 1.1.0 LightPriority. */
+    public static final double PRIORITY_AMBIENT = 10.0;
+    public static final double PRIORITY_TORCH = 25.0;
+    public static final double PRIORITY_EFFECT = 60.0;
+    public static final double PRIORITY_SPELL = 120.0;
+    public static final double PRIORITY_BEAM = 220.0;
+    public static final double PRIORITY_HERO = 400.0;
+
     private static final List<ExternalLightHandler> HANDLERS = new CopyOnWriteArrayList<>();
     private static volatile LightCollector activeCollector;
+    private static volatile boolean directBridgeConnected;
 
     private ZoltraakLightBridge() {}
+
+    /**
+     * Marks whether Zoltraak has directly attached to {@code ArcaneLightApi} (Zero-GC soft-depend).
+     * Companion adapters (such as {@code ZoltraakLightAdapter}) check {@link #isDirectBridgeConnected()}
+     * to avoid duplicate light submission regardless of mod initialization order.
+     */
+    public static void setDirectBridgeConnected(boolean connected) {
+        directBridgeConnected = connected;
+    }
+
+    /** Returns {@code true} when Zoltraak is actively submitting lights directly to {@code ArcaneLightApi}. */
+    public static boolean isDirectBridgeConnected() {
+        return directBridgeConnected;
+    }
 
     /** Registers an external Light Bridge handler (safe to call from any client init lifecycle). */
     public static void registerHandler(ExternalLightHandler handler) {
