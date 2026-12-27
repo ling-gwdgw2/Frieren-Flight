@@ -3,6 +3,7 @@ package com.frierenflight.zoltraakcinematic.client.renderer;
 
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
 import com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity;
+import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -313,29 +314,20 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
             float blastScale = (float) (Math.pow(Mth.clamp(safeDt / 16.0F, 0.0F, 1.0F), 0.34) * (0.85 + 0.16 * domeP));
             double domeRadius = visualR * 0.88 * blastScale;
 
-            // 2a. Boiling Cellular Ignition Core + 3D Volumetric Raymarched Mushroom Cloud + Supersonic Mach Shells
+            // 2a. Hero Adaptive Sphere-Traced 3D Mushroom Cloud + 2x Sculpted 3D Wilson Condensation Toroids + Supersonic Mach Shells
             Vec3 domeCenter = relTarget.add(0.0, domeRadius * 0.08, 0.0);
             float heatFlash = (float) Math.exp(-safeDt * 0.058);
             float domeFade = 1.0F - smoothstep((domeP - 0.56F) / 0.22F);
             float domeAnimT = safeDt * 0.042F;
 
-            // 2a-1. Early Blinding Cellular Core Shell (hands off seamlessly into the 3D raymarched mushroom cloud)
-            if (domeFade > 0.005F && domeRadius > 0.25 && domeP < 0.78F) {
-                VertexConsumer domeVc = buffers.getBuffer(ZoltraakRenderTypes.EXPLOSION_DOME);
-                emitPyroclasticExplosionDome(
-                        domeVc, mat, domeCenter, domeRadius * 0.92,
-                        domeP, heatFlash, 0.0F, domeFade * 0.88F, domeAnimT, 0.055F + 0.065F * domeP
-                );
-                ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.EXPLOSION_DOME, Math.max(0.45F, bloom));
-            }
-
-            // 2a-2. Phase 2: True 3D Volumetric Raymarched Anime Mushroom Cloud & Pyroclastic Fireball (dt = 0..186)
+            // 2a-1. Undisputed Hero: Adaptive Sphere-Traced 3D Volumetric Anime Mushroom Cloud (dt = 0..186)
+            // (Redundant 3,360-tri explosion_dome core shell retired so there is zero double-fireball clash!)
             if (safeDt < 186.0F) {
                 float pyroP = Mth.clamp(safeDt / 186.0F, 0.0F, 1.0F);
-                float pyroFade = smoothstep(pyroP / 0.025F) * (1.0F - smoothstep((pyroP - 0.78F) / 0.22F));
+                float pyroFade = smoothstep(pyroP / 0.022F) * (1.0F - smoothstep((pyroP - 0.78F) / 0.22F));
                 if (pyroFade > 0.006F) {
-                    double boundR = visualR * (1.18 + 0.44 * Math.pow(pyroP, 0.42));
-                    Vec3 pyroCenter = relTarget.add(0.0, boundR * 0.42, 0.0);
+                    double boundR = visualR * (1.22 + 0.48 * Math.pow(pyroP, 0.42));
+                    Vec3 pyroCenter = relTarget.add(0.0, boundR * 0.46, 0.0);
                     boolean camInside = relCam.distanceTo(pyroCenter) <= boundR + 0.25;
                     VertexConsumer pyroVc = buffers.getBuffer(ZoltraakRenderTypes.EXPLOSION_PYROCLAST);
                     emitVolumetricMushroomSphere(
@@ -344,6 +336,34 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                             pyroP, heatFlash, camInside ? 1.0F : 0.0F, pyroFade
                     );
                     ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.EXPLOSION_PYROCLAST, Math.max(0.55F, bloom));
+                }
+            }
+
+            // 2a-2. Sculpted Wind-Sheared 3D Wilson Mach Condensation Vapor Rings (replaces 54 fuzzy billboards, zero donut look!)
+            if (safeDt >= 3.0F && safeDt < 156.0F) {
+                double[] waistProfile = new double[4];
+                double[] crownProfile = new double[4];
+                SpellMath.computeExplosionWilsonTorus(safeDt, false, visualR, waistProfile);
+                SpellMath.computeExplosionWilsonTorus(safeDt, true, visualR, crownProfile);
+                if (waistProfile[3] > 0.008 || crownProfile[3] > 0.008) {
+                    VertexConsumer wilsonVc = buffers.getBuffer(ZoltraakRenderTypes.EXPLOSION_DOME);
+                    if (waistProfile[3] > 0.008) {
+                        float wp = Mth.clamp((safeDt - 3.0F) / 152.0F, 0.0F, 1.0F);
+                        emitWilsonCondensationTorus(
+                                wilsonVc, mat, relTarget.add(0.0, waistProfile[0], 0.0),
+                                waistProfile[1], waistProfile[2], wp, heatFlash, (float) (waistProfile[3] * 0.56),
+                                domeAnimT, seedNorm * 6.283F
+                        );
+                    }
+                    if (crownProfile[3] > 0.008) {
+                        float cp = Mth.clamp((safeDt - 5.0F) / 133.0F, 0.0F, 1.0F);
+                        emitWilsonCondensationTorus(
+                                wilsonVc, mat, relTarget.add(0.0, crownProfile[0], 0.0),
+                                crownProfile[1], crownProfile[2], cp, heatFlash, (float) (crownProfile[3] * 0.38),
+                                -domeAnimT * 0.85F, seedNorm * 4.12F + 1.2F
+                        );
+                    }
+                    ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.EXPLOSION_DOME, Math.max(0.55F, bloom));
                 }
             }
 
@@ -379,13 +399,13 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
             if (bloom > 0.004F) {
                 VertexConsumer bloomVc = buffers.getBuffer(ZoltraakRenderTypes.EXPLOSION_VORTEX_RING);
 
-                // Blinding golden-white ignition flash at dt = 0..18
-                if (safeDt < 18.0F) {
-                    float flashFade = (float) Math.exp(-safeDt * 0.22) * (1.0F - smoothstep((safeDt - 10.0F) / 8.0F));
-                    double flashR = visualR * (1.42 + 1.75 * smoothstep(safeDt / 14.0F));
-                    emitHorizDiscQuad(bloomVc, mat, relTarget.add(0.0, 0.14, 0.0), flashR, 0.0, 0.96F, 0.10F, 0.98F, flashFade * (shadersActive ? 0.68F : 0.88F));
-                    double airR = flashR * 0.68;
-                    emitBillboardQuad(bloomVc, mat, relTarget.add(0.0, airR * 0.92, 0.0), camRight, camUp, flashR * 0.95, airR, 0.96F, 0.10F, 0.98F, flashFade * (shadersActive ? 0.64F : 0.82F));
+                // Blinding golden-white ignition flash at dt = 0..14 (clears briskly so sculpted 3D mushroom ash & magma read cleanly!)
+                if (safeDt < 14.0F) {
+                    float flashFade = (float) Math.exp(-safeDt * 0.34) * (1.0F - smoothstep((safeDt - 7.5F) / 6.5F));
+                    double flashR = visualR * (1.36 + 1.65 * smoothstep(safeDt / 12.0F));
+                    emitHorizDiscQuad(bloomVc, mat, relTarget.add(0.0, 0.14, 0.0), flashR, 0.0, 0.96F, 0.10F, 0.98F, flashFade * (shadersActive ? 0.56F : 0.82F));
+                    double airR = flashR * 0.64;
+                    emitBillboardQuad(bloomVc, mat, relTarget.add(0.0, airR * 0.90, 0.0), camRight, camUp, flashR * 0.90, airR, 0.96F, 0.10F, 0.98F, flashFade * (shadersActive ? 0.50F : 0.76F));
                 }
 
                 // Wide Golden-Amber Ground Light Disc (visualR * 2.25) + Base Crater Fire Skirt Blend
@@ -499,112 +519,54 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                 ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.LIGHT, bloom);
             }
 
-            // 2d. Rising Mushroom Cloud Collars + Dark Soot Smoke Chunks + Long-Sweeping Ground Dust Wave
+            // 2d. Slim Outer Ground Dust Surge + Dark Soot Ejecta (38 quads vs 122 legacy; -69% overdraw!)
+            // (All 54 Crown & Waist condensation billboards retired — replaced by crisp 3D Wilson Toroids in 2a-2!)
             VertexConsumer dustVc = buffers.getBuffer(ZoltraakRenderTypes.EXPLOSION_DUST_WAVE);
 
-            // Rising Crown & Waist Cloud Collars (Type 0.0, dt = 1.0..164)
-            if (safeDt >= 1.0F && safeDt < 164.0F) {
-                float wp = Mth.clamp((safeDt - 1.0F) / 163.0F, 0.0F, 1.0F);
-                float wFade = smoothstep(wp / 0.05F) * (1.0F - smoothstep((wp - 0.56F) / 0.44F));
-                if (wFade > 0.008F) {
-                    float crownFade = wFade * (1.0F - smoothstep(0.42F, 0.82F, wp));
-                    if (crownFade > 0.01F) {
-                        int crownCount = 24;
-                        double crownR = domeRadius * (0.54 + 0.22 * wp);
-                        double crownY = domeRadius * (0.72 + 0.54 * wp);
-                        double cHalfW = domeRadius * (0.19 + 0.09 * wp) * 1.08;
-                        double cHalfH = domeRadius * (0.082 + 0.042 * wp) * 1.08;
-                        for (int i = 0; i < crownCount; i++) {
-                            float hj = hashFloat(seed + i * 31 + 101);
-                            float hw = hashFloat(seed + i * 43 + 113);
-                            double ang = i * (Math.PI * 2.0 / crownCount) + seedNorm * 4.1 + (hj - 0.5) * 0.18 + wp * 0.25;
-                            double tierScale = (i % 2 == 0) ? 1.0 : 0.86;
-                            double rCur = crownR * tierScale * (0.92 + 0.16 * hj);
-                            double yCur = crownY + cHalfH * ((i % 2 == 0 ? 0.25 : -0.18) + 0.32 * (hw - 0.5));
-                            Vec3 cPos = relTarget.add(Math.cos(ang) * rCur, yCur, Math.sin(ang) * rCur);
-                            float cSeed = ((i * 41 + Math.abs(seed % 83)) % 100) / 100.0F;
-                            emitBillboardQuad(
-                                    dustVc, mat, cPos, camRight, camUp,
-                                    cHalfW * (0.86 + 0.28 * hw), cHalfH * (0.82 + 0.34 * hj),
-                                    wp, cSeed, 0.0F, crownFade * 0.56F
-                            );
-                        }
-                    }
-
-                    int waistCount = 30;
-                    double beltR = domeRadius * (0.94 + 0.44 * Math.pow(wp, 0.68));
-                    double waistY = domeRadius * (0.35 + 0.14 * wp);
-                    double halfW = domeRadius * (0.22 + 0.10 * wp) * 1.08;
-                    double halfH = domeRadius * (0.095 + 0.044 * wp) * 1.08;
-                    for (int i = 0; i < waistCount; i++) {
-                        float hj = hashFloat(seed + i * 23 + 211);
-                        float hw = hashFloat(seed + i * 37 + 223);
-                        double ang = i * (Math.PI * 2.0 / waistCount) + seedNorm * 6.283 + (hj - 0.5) * 0.14 - wp * 0.18;
-                        double ringMult = (i % 2 == 0) ? 1.0 : 0.84;
-                        double rJitter = beltR * ringMult * (0.92 + 0.16 * hj);
-                        Vec3 puffCenter = relTarget.add(
-                                Math.cos(ang) * rJitter,
-                                waistY + halfH * ((i % 2 == 0 ? 0.16 : -0.14) + 0.30 * (hw - 0.5)),
-                                Math.sin(ang) * rJitter
-                        );
-                        float puffSeed = ((i * 37 + Math.abs(seed % 97)) % 100) / 100.0F;
-                        emitBillboardQuad(
-                                dustVc, mat, puffCenter, camRight, camUp,
-                                halfW * (0.85 + 0.32 * hw), halfH * (0.80 + 0.36 * hj),
-                                wp, puffSeed, 0.0F, wFade * 0.58F
-                        );
-                    }
-                }
-            }
-
-            // Rolling Outer Ground Dust Wall (Type 1.0, dt = 1.5..188, sweeps dramatically across terrain!)
+            // Rolling Outer Ground Dust Wave (Type 1.0, dt = 1.5..188, framing cleanly outside the 3D base surge!)
             if (safeDt >= 1.5F && safeDt < 188.0F) {
                 float dp = Mth.clamp((safeDt - 1.5F) / 186.5F, 0.0F, 1.0F);
                 float dFade = smoothstep(dp / 0.04F) * (1.0F - smoothstep((dp - 0.54F) / 0.46F));
                 if (dFade > 0.008F) {
-                    int puffCount = 48;
-                    double wallR = visualR * (0.56 + 1.58 * Math.pow(dp, 0.50));
-                    double halfW = visualR * (0.22 + 0.18 * smoothstep(dp / 0.36F)) * 1.08;
-                    double halfH = visualR * (0.090 + 0.098 * smoothstep(dp / 0.50F)) * 1.08;
+                    int puffCount = 26;
+                    double wallR = visualR * (0.76 + 1.48 * Math.pow(dp, 0.52));
+                    double halfW = visualR * (0.28 + 0.22 * smoothstep(dp / 0.36F));
+                    double halfH = visualR * (0.105 + 0.105 * smoothstep(dp / 0.50F));
                     for (int i = 0; i < puffCount; i++) {
                         float hj = hashFloat(seed + i * 19 + 307);
                         float hw = hashFloat(seed + i * 41 + 317);
-                        double ringOffset = switch (i % 3) {
-                            case 0 -> 1.0;
-                            case 1 -> 0.86;
-                            default -> 0.72;
-                        };
-                        double ang = i * (Math.PI * 2.0 / puffCount) + seedNorm * 3.14 + (i % 3) * 0.09 + (hj - 0.5) * 0.14;
-                        double rCur = wallR * ringOffset * (0.91 + 0.16 * hj);
-                        double curW = halfW * (0.86 + 0.30 * hw);
-                        double curH = halfH * (0.84 + 0.34 * ((i % 3) * 0.35 + hj * 0.30));
-                        Vec3 puffCenter = relTarget.add(Math.cos(ang) * rCur, curH * (0.86 + 0.18 * hw), Math.sin(ang) * rCur);
+                        double ringOffset = (i % 2 == 0) ? 1.0 : 0.84;
+                        double ang = i * (Math.PI * 2.0 / puffCount) + seedNorm * 3.14 + (i % 2) * 0.11 + (hj - 0.5) * 0.14;
+                        double rCur = wallR * ringOffset * (0.92 + 0.14 * hj);
+                        double curW = halfW * (0.88 + 0.28 * hw);
+                        double curH = halfH * (0.86 + 0.30 * hj);
+                        Vec3 puffCenter = relTarget.add(Math.cos(ang) * rCur, curH * (0.84 + 0.16 * hw), Math.sin(ang) * rCur);
                         float puffSeed = ((i * 53 + Math.abs(seed % 89)) % 100) / 100.0F;
-                        emitBillboardQuad(dustVc, mat, puffCenter, camRight, camUp, curW, curH, dp, puffSeed, 1.0F, dFade * 0.90F);
+                        emitBillboardQuad(dustVc, mat, puffCenter, camRight, camUp, curW, curH, dp, puffSeed, 1.0F, dFade * 0.86F);
                     }
                 }
             }
 
-            // 20 Wispy Soot-Smoke Trails launching outward through the fireball (Type 0.50, dt = 1.5..124)
+            // 12 Wispy Soot-Smoke Ejecta Puffs launching outward through the blast (Type 0.50, dt = 1.5..124)
             if (safeDt >= 1.5F && safeDt < 124.0F) {
                 float sp = (safeDt - 1.5F) / 122.5F;
                 float smokeAlpha = smoothstep(sp / 0.08F) * (1.0F - smoothstep(0.45F, 0.94F, sp));
                 float tSec = safeDt * 0.032F;
-                int chunkCount = 20;
+                int chunkCount = 12;
                 for (int i = 0; i < chunkCount; i++) {
                     float h1 = hashFloat(seed + i * 29 + 401);
                     float h2 = hashFloat(seed + i * 47 + 409);
                     float h3 = hashFloat(seed + i * 61 + 419);
                     double ang = h1 * Math.PI * 2.0 + i * 0.72;
-                    double vH = visualR * (0.44 + 0.56 * h2);
-                    double vU = visualR * (0.46 + 0.58 * h3);
-                    double gx = Math.cos(ang) * (visualR * 0.24 + vH * tSec / (1.0 + tSec * 0.60));
-                    double gz = Math.sin(ang) * (visualR * 0.24 + vH * tSec / (1.0 + tSec * 0.60));
+                    double vH = visualR * (0.46 + 0.56 * h2);
+                    double vU = visualR * (0.48 + 0.58 * h3);
+                    double gx = Math.cos(ang) * (visualR * 0.26 + vH * tSec / (1.0 + tSec * 0.60));
+                    double gz = Math.sin(ang) * (visualR * 0.26 + vH * tSec / (1.0 + tSec * 0.60));
                     double gy = 1.2 + vU * tSec - 0.5 * 9.5 * tSec * tSec;
                     if (gy < 0.25) continue;
-                    double cSz = (0.70 + 0.90 * h1 + sp * 0.80) * 1.08;
+                    double cSz = (0.82 + 0.96 * h1 + sp * 0.84);
                     Vec3 scPos = relTarget.add(gx, gy, gz);
-                    emitBillboardQuad(dustVc, mat, scPos, camRight, camUp, cSz * 1.15, cSz * 0.92, sp, h2, 0.50F, smokeAlpha * 0.45F);
+                    emitBillboardQuad(dustVc, mat, scPos, camRight, camUp, cSz * 1.15, cSz * 0.92, sp, h2, 0.50F, smokeAlpha * 0.44F);
                 }
             }
 
@@ -686,26 +648,55 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
             emitBillboardQuad(vortexVc, mat, skyApex, camRight, camUp, radius * 0.62, radius * 0.62, 0.96F, 0.10F, 0.98F, flareAlpha * 0.94F);
         }
 
-        // 4. Stage 3 (t = 15.0 .. 50.0): Heavens Pillar Descent -> Ground Compression -> Gradual Fade Together with 8 Sky Rings
+        // 4. Stage 3 (t = 15.0 .. 50.0): 3D Cross-Plane Heavens Pillar -> Needle Pinch -> "Ma" Vacuum Implosion Singularity
         if (t >= 15.0F && t < 50.0F) {
             float vAge = t - 15.0F;
             float strikeReach = Mth.clamp(vAge / 4.2F, 0.06F, 1.0F);
             Vec3 headPos = skyApex.lerp(groundTip, strikeReach);
 
-            float preDetPulse = (t < 29.0F) ? smoothstep((t - 18.5F) / 9.5F) : 1.0F;
-            // Exact same fade window (t = 26..50) as the 8 stacked sky magic rings
+            // Aggressive needle constriction during the "Ma" Vacuum Implosion (t = 19.2..27.6) before detonation snap!
+            float implodePinch = (t < 28.4F) ? smoothstep((t - 19.2F) / 8.2F) : 1.0F;
             float pillarFade = 1.0F - smoothstep((t - 26.0F) / 24.0F);
-            float widePhase = (0.62F + 0.38F * preDetPulse) * pillarFade;
-            double beamHalfW = radius * (0.044 + 0.28 * widePhase) * (0.35F + 0.65F * pillarFade);
-            float pinkTint = 0.45F * widePhase;
-            emitSoftBloomBeamQuad(vortexVc, mat, skyApex, headPos, relCam, beamHalfW, pinkTint, 0.15F, pillarFade * 0.98F);
+            float widePhase = Mth.lerp(implodePinch, 1.0F, 0.26F) * pillarFade;
+            double beamHalfW = radius * (0.042 + 0.26 * widePhase) * (0.35F + 0.65F * pillarFade);
+            float pinkTint = 0.46F * (0.45F + 0.55F * implodePinch) * pillarFade;
+            emitCrossedPlasmaPillar(vortexVc, mat, skyApex, headPos, relCam, beamHalfW, pinkTint, 0.15F, pillarFade * 0.98F);
 
-            // Pre-detonation ground contact compression singularity right before the dome erupts (t = 18.8 .. 28.8)
-            if (t >= 18.8F && t < 28.8F && bloom > 0.004F) {
+            // Pre-detonation "Ma" Vacuum Implosion Singularity + 24 Inward-Sucking Crimson-Gold Needles (t = 18.8 .. 28.4)
+            float impScale = SpellMath.computeExplosionImplosionCoreScale(t);
+            if (impScale > 0.005F && bloom > 0.004F) {
                 float cp = Mth.clamp((t - 18.8F) / 9.2F, 0.0F, 1.0F);
-                double coreR = radius * (0.18 + 0.38 * cp * cp);
-                emitBillboardQuad(vortexVc, mat, relTarget.add(0.0, 0.45, 0.0), camRight, camUp, coreR, coreR, 0.96F, 0.10F, 0.98F, (0.35F + 0.65F * cp) * (1.0F - smoothstep((t - 27.6F) / 1.2F)));
-                emitHorizDiscQuad(vortexVc, mat, relTarget.add(0.0, 0.16, 0.0), coreR * 1.45, 0.0, 0.88F, 0.10F, 0.98F, (0.28F + 0.62F * cp));
+                float impFade = 1.0F - smoothstep((t - 27.7F) / 0.7F);
+                double coreR = radius * impScale;
+                Vec3 singCenter = relTarget.add(0.0, 0.55, 0.0);
+                // Blinding compressed white-gold core + tighter crimson pressure ring around singularity
+                emitBillboardQuad(vortexVc, mat, singCenter, camRight, camUp, coreR * 1.45, coreR * 1.45, 0.52F + 0.36F * cp, 0.10F, 0.98F, (0.48F + 0.52F * cp) * impFade);
+                emitBillboardQuad(vortexVc, mat, singCenter, camRight, camUp, coreR * 0.78, coreR * 0.78, 0.98F, 0.10F, 0.98F, (0.65F + 0.35F * cp) * impFade);
+                emitHorizDiscQuad(vortexVc, mat, relTarget.add(0.0, 0.16, 0.0), coreR * 1.85, 0.0, 0.88F, 0.50F, 0.98F, (0.42F + 0.56F * cp) * impFade);
+
+                // 24 Inward-Sucking Crimson-White Vacuum Needles racing into the ground singularity (t = 19.4..27.9)
+                if (t >= 19.4F && t < 27.9F) {
+                    float suckEnv = smoothstep((t - 19.4F) / 1.4F) * impFade;
+                    int needleCount = 24;
+                    for (int n = 0; n < needleCount; n++) {
+                        float hn1 = hashFloat(seed + n * 31 + 503);
+                        float hn2 = hashFloat(seed + n * 53 + 521);
+                        float hn3 = hashFloat(seed + n * 73 + 541);
+                        float cyc = ((t - 19.4F) * (0.24F + 0.14F * hn2) + n / (float) needleCount) % 1.0F;
+                        float accel = cyc * cyc;
+                        double theta = hn1 * Math.PI * 2.0 + n * 0.618;
+                        double elev = (0.04 + 0.58 * hn3) * (Math.PI * 0.5);
+                        Vec3 dir = new Vec3(Math.cos(elev) * Math.cos(theta), Math.sin(elev), Math.cos(elev) * Math.sin(theta));
+                        double rHead = radius * Mth.lerp(accel, 1.55, 0.06);
+                        double len = radius * (0.14 + 0.24 * (1.0 - accel)) * (0.65 + 0.55 * hn2);
+                        Vec3 pOuter = singCenter.add(dir.scale(rHead + len));
+                        Vec3 pInner = singCenter.add(dir.scale(Math.max(0.15, rHead)));
+                        float na = suckEnv * (float) Math.sin(cyc * Math.PI) * 0.92F;
+                        if (na > 0.02F) {
+                            emitSoftBloomBeamQuad(vortexVc, mat, pOuter, pInner, relCam, 0.10 + 0.10 * hn1, 0.25F, 0.85F, na);
+                        }
+                    }
+                }
             }
         }
 
@@ -769,16 +760,16 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
 
         ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.EXPLOSION_VORTEX_RING, Math.max(0.5F, bloom));
 
-        // 6. Coaxial Smoke Rings on Diagonal Beam + Cascading Vertical Beam Halo Rings + Pre-Blast Seismic Rings
+        // 6. Coaxial Smoke Rings on Diagonal Beam (synced strictly with diagonal beam fade!) + Cascading Vertical Rings + Vacuum Rings
         if (t < 38.0F) {
             VertexConsumer ringVc = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
-            if (t < 16.5F && relStart.distanceToSqr(skyApex) > 4.0) {
-                float diagFade = 1.0F - smoothstep((t - 8.0F) / 8.5F);
+            if (t < 13.5F && relStart.distanceToSqr(skyApex) > 4.0) {
+                float diagFade = 1.0F - smoothstep((t - 7.5F) / 6.0F);
                 Vec3 diagAxis = skyApex.subtract(relStart).normalize();
-                double adv = smoothstep(t / 16.5F);
-                emitCoaxialBeamRing(ringVc, mat, relStart.lerp(skyApex, 0.12 + 0.26 * adv), diagAxis, 1.50 + t * 0.14, 0.15, 28, 1.00F, 0.88F, 0.42F, diagFade * 0.82F);
-                emitCoaxialBeamRing(ringVc, mat, relStart.lerp(skyApex, 0.32 + 0.30 * adv), diagAxis, 1.25 + t * 0.12, 0.13, 28, 1.00F, 0.80F, 0.30F, diagFade * 0.70F);
-                emitCoaxialBeamRing(ringVc, mat, relStart.lerp(skyApex, 0.54 + 0.32 * adv), diagAxis, 1.05 + t * 0.10, 0.11, 28, 1.00F, 0.72F, 0.22F, diagFade * 0.58F);
+                double adv = smoothstep(t / 13.5F);
+                emitCoaxialBeamRing(ringVc, mat, relStart.lerp(skyApex, 0.12 + 0.26 * adv), diagAxis, 1.50 + t * 0.14, 0.15, 28, 1.00F, 0.86F, 0.36F, diagFade * 0.78F);
+                emitCoaxialBeamRing(ringVc, mat, relStart.lerp(skyApex, 0.32 + 0.30 * adv), diagAxis, 1.25 + t * 0.12, 0.13, 28, 1.00F, 0.76F, 0.26F, diagFade * 0.66F);
+                emitCoaxialBeamRing(ringVc, mat, relStart.lerp(skyApex, 0.54 + 0.32 * adv), diagAxis, 1.05 + t * 0.10, 0.11, 28, 1.00F, 0.66F, 0.18F, diagFade * 0.54F);
             }
             if (t >= 15.5F && t < 38.0F) {
                 float ringAge = t - 15.5F;
@@ -790,14 +781,14 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                     emitThinHorizRing(ringVc, mat, relTarget.add(0.0, ry, 0.0), rr, 0.15 * rLife, 32, 1.0F, 0.86F, 0.28F, rLife * 0.86F);
                 }
             }
-            // Fast pre-detonation seismic compression rings racing across ground right before boom (t = 19.0 .. 28.2)
+            // Twin inward-collapsing ground vacuum rings sucking energy into the singularity right before boom (t = 19.0 .. 28.2)
             if (t >= 19.0F && t < 28.2F) {
                 float sp = (t - 19.0F) / 9.2F;
-                float sa = (float) Math.sin(sp * Math.PI) * 0.90F;
-                double sR1 = radius * (0.72 - 0.54 * smoothstep(sp));
-                double sR2 = radius * (0.12 + 0.78 * sp);
-                emitThinHorizRing(ringVc, mat, relTarget.add(0.0, 0.18, 0.0), Math.max(0.5, sR1), 0.24, 36, 1.0F, 0.94F, 0.58F, sa);
-                emitThinHorizRing(ringVc, mat, relTarget.add(0.0, 0.14, 0.0), sR2, 0.20, 36, 1.0F, 0.68F, 0.22F, sa * 0.76F);
+                float sa = (float) Math.sin(sp * Math.PI) * 0.92F;
+                double sR1 = radius * Mth.lerp(smoothstep(sp), 1.32, 0.14);
+                double sR2 = radius * Mth.lerp(sp * sp, 0.92, 0.08);
+                emitThinHorizRing(ringVc, mat, relTarget.add(0.0, 0.18, 0.0), Math.max(0.45, sR1), 0.24, 36, 1.0F, 0.94F, 0.58F, sa);
+                emitThinHorizRing(ringVc, mat, relTarget.add(0.0, 0.14, 0.0), Math.max(0.35, sR2), 0.18, 36, 1.0F, 0.52F, 0.16F, sa * 0.80F);
             }
             ZoltraakRenderPass.endBatchWithBloom(buffers, ZoltraakRenderTypes.LIGHT, Math.max(0.45F, bloom));
         }
@@ -1039,10 +1030,10 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
             }
         }
 
-        // 5. 3D Fireball Dome + Equatorial Rim + Ground Flash HDR bloom for Iris / Complementary (dt = 0..126)
-        if (dt >= 0.0F && dt < 126.0F) {
-            float p = Mth.clamp(dt / 126.0F, 0.0F, 1.0F);
-            float glowFade = (float) Math.exp(-dt * 0.016) * (1.0F - smoothstep((p - 0.54F) / 0.46F));
+        // 5. 3D Fireball Dome + Equatorial Rim + Ground Flash HDR bloom for Iris / Photon (calibrated to preserve 3D ash & magma detail!)
+        if (dt >= 0.0F && dt < 96.0F) {
+            float p = Mth.clamp(dt / 96.0F, 0.0F, 1.0F);
+            float glowFade = (float) Math.exp(-dt * 0.038) * (1.0F - smoothstep((p - 0.52F) / 0.48F));
             if (glowFade > 0.012F) {
                 float fg = ZoltraakRenderPass.irisFadeGuard(glowFade);
                 float growth = (float) Math.pow(Mth.clamp(dt / 16.0F, 0.0F, 1.0F), 0.34);
@@ -1052,22 +1043,26 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                 // Ground ignition bloom ring
                 ZoltraakRenderPass.emitFeatheredRing(
                         quadVc, mat, relTarget.add(0.0, 0.18, 0.0), axU, axV,
-                        domeR * 0.54, domeR * 1.12, domeR * 1.70, 28,
-                        0.98F * fg, 0.62F * fg, 0.16F * fg, glowFade * 0.66F
+                        domeR * 0.58, domeR * 1.12, domeR * 1.66, 28,
+                        0.98F * fg, 0.56F * fg, 0.14F * fg, glowFade * 0.54F
                 );
 
-                // Silhouette outer halo ring facing camera so shaderpack blooms the fireball rim cleanly
+                // Silhouette outer halo ring facing camera so shaderpack blooms the fireball rim cleanly without blowing out interior ash folds
                 ZoltraakRenderPass.emitFeatheredRing(
-                        quadVc, mat, relTarget.add(0.0, domeR * 0.38, 0.0), camRight, camUp,
-                        domeR * 0.78, domeR * 0.96, domeR * 1.16, 28,
-                        0.98F * fg, 0.48F * fg, 0.09F * fg, glowFade * 0.60F
+                        quadVc, mat, relTarget.add(0.0, domeR * 0.40, 0.0), camRight, camUp,
+                        domeR * 0.82, domeR * 0.98, domeR * 1.16, 28,
+                        0.98F * fg, 0.44F * fg, 0.08F * fg, glowFade * 0.46F
                 );
 
-                // Center starburst flare for peak flash
-                ZoltraakRenderPass.emitFeatheredStarBurst(
-                        quadVc, mat, relTarget.add(0.0, domeR * 0.46, 0.0), camRight, camUp, domeR * 1.04,
-                        0.98F * fg, 0.72F * fg, 0.24F * fg, glowFade * 0.74F
-                );
+                // Brief peak ignition flash starburst (decays rapidly over dt = 0..14 so mushroom cloud details stay razor-readable!)
+                float flashStar = (float) Math.exp(-dt * 0.20) * glowFade;
+                if (flashStar > 0.015F) {
+                    float fsg = ZoltraakRenderPass.irisFadeGuard(flashStar);
+                    ZoltraakRenderPass.emitFeatheredStarBurst(
+                            quadVc, mat, relTarget.add(0.0, domeR * 0.46, 0.0), camRight, camUp, domeR * 0.96,
+                            0.98F * fsg, 0.72F * fsg, 0.24F * fsg, flashStar * 0.52F
+                    );
+                }
             }
         }
 
@@ -1121,8 +1116,105 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
     }
 
     /**
-     * Emits the 8 stacked fiery sky vortex rings above the blast target matching the reference
-     * silhouette (+10 blocks lifted off ground with alternating lower bulge and upper crown).
+     * Emits a true 3D crossed multi-plane plasma column (2 orthogonal world-space vertical planes
+     * + 1 camera-facing bloom ribbon) so the vertical Heavens Pillar holds cylindrical volume even from straight below.
+     */
+    private static void emitCrossedPlasmaPillar(
+            VertexConsumer vc, Matrix4f mat, Vec3 start, Vec3 end, Vec3 relCam,
+            double halfW, float progressTint, float seedMode, float alpha
+    ) {
+        emitSoftBloomBeamQuad(vc, mat, start, end, relCam, halfW, progressTint, seedMode, alpha * 0.82F);
+        float rc = Mth.clamp(progressTint, 0.0F, 1.0F);
+        float gc = Mth.clamp(seedMode, 0.0F, 1.0F);
+        float ac = Mth.clamp(alpha * 0.68F, 0.0F, 1.0F);
+        double wCross = halfW * 0.84;
+        // Orthogonal X plane
+        emitBeamPlane(vc, mat, start, end, wCross, 0.0, 0.0, rc, gc, ac);
+        // Orthogonal Z plane
+        emitBeamPlane(vc, mat, start, end, 0.0, 0.0, wCross, rc, gc, ac);
+    }
+
+    private static void emitBeamPlane(
+            VertexConsumer vc, Matrix4f mat, Vec3 start, Vec3 end,
+            double sx, double sy, double sz, float rc, float gc, float ac
+    ) {
+        vc.addVertex(mat, (float) (start.x - sx), (float) (start.y - sy), (float) (start.z - sz)).setUv(0.0F, 0.0F).setColor(rc, gc, 0.92F, ac);
+        vc.addVertex(mat, (float) (end.x - sx), (float) (end.y - sy), (float) (end.z - sz)).setUv(1.0F, 0.0F).setColor(rc, gc, 0.92F, ac);
+        vc.addVertex(mat, (float) (end.x + sx), (float) (end.y + sy), (float) (end.z + sz)).setUv(1.0F, 1.0F).setColor(rc, gc, 0.92F, ac);
+        vc.addVertex(mat, (float) (start.x + sx), (float) (start.y + sy), (float) (start.z + sz)).setUv(0.0F, 1.0F).setColor(rc, gc, 0.92F, ac);
+    }
+
+    /**
+     * Emits a sculpted 3D aerodynamic Wilson Mach Condensation Cloud Toroid via EXPLOSION_DOME (shellLayer = 0.0).
+     * Encodes tube elevation in vUv.y (0 = fireball-facing underside, 1 = sunlit upper crest) and smooth outward normals.
+     */
+    private static void emitWilsonCondensationTorus(
+            VertexConsumer vc, Matrix4f mat, Vec3 center,
+            double majorR, double tubeR, float progress, float heatFlash, float fade,
+            float animPhase, float angleOffset
+    ) {
+        int rings = 14;
+        int sectors = 36;
+        double tubeXZ = tubeR * 1.50;
+        double tubeY = tubeR * 0.44;
+        float cr = Mth.clamp(progress, 0.0F, 1.0F);
+        float cg = Mth.clamp(heatFlash, 0.0F, 1.0F);
+        float ca = Mth.clamp(fade, 0.0F, 1.0F);
+
+        for (int ri = 0; ri < rings; ri++) {
+            double phi1 = (ri / (double) rings) * Math.PI * 2.0;
+            double phi2 = ((ri + 1) / (double) rings) * Math.PI * 2.0;
+            for (int si = 0; si < sectors; si++) {
+                float u1 = si / (float) sectors;
+                float u2 = (si + 1) / (float) sectors;
+                double th1 = u1 * Math.PI * 2.0 + angleOffset + animPhase * 0.18;
+                double th2 = u2 * Math.PI * 2.0 + angleOffset + animPhase * 0.18;
+
+                emitWilsonTorusVert(vc, mat, center, majorR, tubeXZ, tubeY, animPhase, phi1, th1, u1, cr, cg, ca);
+                emitWilsonTorusVert(vc, mat, center, majorR, tubeXZ, tubeY, animPhase, phi1, th2, u2, cr, cg, ca);
+                emitWilsonTorusVert(vc, mat, center, majorR, tubeXZ, tubeY, animPhase, phi2, th2, u2, cr, cg, ca);
+
+                emitWilsonTorusVert(vc, mat, center, majorR, tubeXZ, tubeY, animPhase, phi1, th1, u1, cr, cg, ca);
+                emitWilsonTorusVert(vc, mat, center, majorR, tubeXZ, tubeY, animPhase, phi2, th2, u2, cr, cg, ca);
+                emitWilsonTorusVert(vc, mat, center, majorR, tubeXZ, tubeY, animPhase, phi2, th1, u1, cr, cg, ca);
+            }
+        }
+    }
+
+    private static void emitWilsonTorusVert(
+            VertexConsumer vc, Matrix4f mat, Vec3 center,
+            double majorR, double tubeXZ, double tubeY, float animPhase,
+            double phi, double th, float u, float cr, float cg, float ca
+    ) {
+        double cp = Math.cos(phi);
+        double sp = Math.sin(phi);
+        double ct = Math.cos(th);
+        double st = Math.sin(th);
+
+        double billow = 1.0 + 0.22 * Math.sin(th * 5.0 + animPhase * 1.4)
+                + 0.14 * Math.cos(th * 9.0 - phi * 2.0 - animPhase * 1.9)
+                + 0.08 * Math.sin(th * 13.0 + phi * 1.5 + animPhase * 1.1);
+        double localR = majorR + cp * tubeXZ * billow;
+        float px = (float) (center.x + localR * st);
+        float py = (float) (center.y + sp * tubeY * billow);
+        float pz = (float) (center.z + localR * ct);
+
+        double nx = (cp / Math.max(tubeXZ, 0.05)) * st;
+        double ny = sp / Math.max(tubeY, 0.05);
+        double nz = (cp / Math.max(tubeXZ, 0.05)) * ct;
+        double nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nLen > 1.0E-5) {
+            nx /= nLen;
+            ny /= nLen;
+            nz /= nLen;
+        }
+        float vElev = (float) (0.5 + 0.5 * sp);
+        vc.addVertex(mat, px, py, pz).setUv(u, vElev).setColor(cr, cg, 0.0F, ca).setNormal((float) nx, (float) ny, (float) nz);
+    }
+
+    /**
+     * Emits the 8 stacked 4-archetype 100%-transparent fiery sky vortex rings above the blast target
+     * matching the reference silhouette (+10 blocks lifted off ground with alternating lower bulge and upper crown).
      */
     public static void emitSkyVortexColumn(
             VertexConsumer vc, Matrix4f mat, Vec3 center, double radius,
@@ -1136,11 +1228,12 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
             float ringReveal = smoothstep((castProgress - appearStart) / 0.14F);
             if (ringReveal <= 0.01F) continue;
 
-            float layerFade = alpha * ringReveal * (0.52F + 0.48F * (i / denom));
+            float layerFade = alpha * ringReveal * (0.56F + 0.44F * (i / denom));
             double r = getSkyRingRadius(radius, i) * scaleMult * (0.76 + 0.24 * ringReveal);
             Vec3 pos = center.add(0.0, getSkyRingY(radius, i), 0.0);
             double dirSpin = (i % 2 == 0 ? 1.0 : -1.15) * spinPhase + i * 0.72;
-            emitHorizDiscQuad(vc, mat, pos, r, dirSpin, castProgress, (seedNorm + i * 0.17F) % 1.0F, 0.5F, layerFade);
+            float tierSeed = SpellMath.computeExplosionRingArchetypeSeed(i);
+            emitHorizDiscQuad(vc, mat, pos, r, dirSpin, castProgress, tierSeed, 0.5F, layerFade);
         }
     }
 
@@ -1421,8 +1514,8 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
             float timeSec,
             float lobeAmp
     ) {
-        int rings = 30;
-        int sectors = 56;
+        int rings = 20;
+        int sectors = 36;
         double minPhi = -0.32 * (Math.PI * 0.5);
         double maxPhi = Math.PI * 0.5;
         double xzFlare = shellLayer <= 0.35F ? (1.06 + 0.04 * progress) : 1.04;

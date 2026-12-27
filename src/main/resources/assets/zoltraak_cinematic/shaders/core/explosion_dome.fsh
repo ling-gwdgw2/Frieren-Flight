@@ -154,72 +154,35 @@ void main() {
         return;
     }
 
-    // 3. Boiling Cel-Shaded Cellular Fireball Core (1x fbm3 + analytic curl warp + 2x worley3 + 1x valNoise3)
-    vec3 q = L * 3.4 + vec3(0.0, -t * 0.45, 0.0);
-    float nWobble = fbm3(q);
-    vec3 warp = sin(q.yzx * 1.45 + vec3(0.0, 2.094, 4.189)) * 0.32 + vec3(nWobble - 0.5) * 0.45;
-    float boilCell = worley3(L * 4.4 + warp + vec3(0.0, -t * 0.52, 0.0));
-    float boilFine = valNoise3(L * 8.6 + warp * 0.65 + vec3(0.0, -t * 0.88, 0.0));
-    float cellular = clamp(boilCell * 0.70 + boilFine * 0.30, 0.0, 1.0);
+    // 3. Sculpted Wind-Sheared 3D Anime Wilson Mach Condensation Vapor Collar (ragged swirling cloud lobes, zero donut look!)
+    // vUv.y = 0 at fireball-facing underside, 1 at sunlit upper crest; L = outward tube normal in world space
+    float theta = vUv.x * 6.2831853;
+    vec3 torusCoord = vec3(cos(theta) * 3.4, elev * 2.6 - t * 0.48, sin(theta) * 3.4) + L * 1.85;
+    float vaporNoise = fbm3(torusCoord);
+    float shearStreak = valNoise3(vec3(cos(theta) * 7.2, elev * 1.4 - t * 0.72, sin(theta) * 7.2) + L * 0.85);
+    float billowTex = clamp(vaporNoise * 0.64 + shearStreak * 0.36, 0.0, 1.0);
 
-    // Organic boiling ground-root feathering: eliminates any flat knife-cut equator at terrain contact
-    float rootTurbulence = (nWobble * 0.58 + boilFine * 0.42 - 0.5) * 0.26;
-    float rootMerge = smoothstep(-0.20, 0.26, L.y + rootTurbulence)
-                    * smoothstep(0.0, 0.16, elev + (nWobble - 0.5) * 0.10);
+    // Wide organic cloud carving right from t=0 so the Mach ring reads as ragged supersonic condensation mist, not a closed donut
+    float limbSoft = smoothstep(0.10, 0.54 + ndotvAA * 2.2 + (1.0 - billowTex) * 0.28, ndotv);
+    float cloudCarve = smoothstep(0.28 + progress * 0.42, 0.76 + progress * 0.16, billowTex * 0.86 + elev * 0.14);
 
-    // Organic turbulent outer limb feathering: dissolves hard sphere rim into the exterior blast corona
-    float innerLimbFade = smoothstep(0.02, 0.22 + (1.0 - cellular) * 0.18, ndotv);
-
-    float fresnelRim = pow(max(1.0 - ndotv, 1.0e-5), 2.6);
-    float poleCap = smoothstep(0.70, 0.94, elev);
-
-    // Distance- & camera-invariant world-space finite-difference relief along fixed top-lit sun direction
+    // 2-Band Studio MADHOUSE cel-shaded condensation vapor + warm fireball underside bounce glow
     vec3 sunDir = normalize(vec3(0.35, 0.88, 0.32));
-    vec3 tanSun = sunDir - L * dot(sunDir, L);
-    float boilCellLit = worley3((L + tanSun * 0.045) * 4.4 + warp + vec3(0.0, -t * 0.52, 0.0));
-    float bumpRelief = clamp((boilCell - boilCellLit) * 2.4, -0.45, 0.45);
-    float animeLight = clamp(0.52 + dot(L, sunDir) * 0.34 + bumpRelief, 0.0, 1.0);
+    float sunTerm = clamp(dot(L, sunDir) * 0.45 + 0.50 + (billowTex - 0.5) * 0.40, 0.0, 1.0);
+    float celCrest = smoothstep(0.44, 0.68, sunTerm + elev * 0.22);
 
-    // 4-tier anime cel-stepped plasma ramp: Crimson Rim -> Tangerine -> Lemon Gold -> Incandescent White-Hot
-    float celBand1 = smoothstep(0.32, 0.44, cellular * 0.72 + animeLight * 0.38);
-    float celBand2 = smoothstep(0.62, 0.74, cellular * 0.65 + animeLight * 0.35 + heatFlash * 0.42 + poleCap * 0.22);
-    float creviceHot = pow(max(1.0 - boilCell, 1.0e-5), 2.4) * (1.0 - smoothstep(0.28, 0.62, progress));
+    vec3 peachShadow = vec3(0.78, 0.60, 0.48);
+    vec3 pureIvory = vec3(1.04, 1.00, 0.94);
+    vec3 coolMist = vec3(0.66, 0.62, 0.60);
+    vec3 undersideFire = vec3(1.12, 0.48, 0.12);
 
-    vec3 crimsonRim = vec3(1.06, 0.16, 0.02);
-    vec3 tangerineOrange = vec3(1.08, 0.44, 0.03);
-    vec3 lemonYellow = vec3(1.18, 0.98, 0.24);
-    vec3 whiteHot = vec3(1.32, 1.26, 0.96);
+    vec3 vaporCol = mix(peachShadow, pureIvory, celCrest);
+    float underMask = (1.0 - smoothstep(0.08, 0.58, elev)) * (1.0 - smoothstep(0.22, 0.72, progress));
+    vaporCol = mix(vaporCol, undersideFire, clamp(underMask * (0.54 + 0.30 * heatFlash), 0.0, 0.68));
+    vaporCol = mix(vaporCol, coolMist, smoothstep(0.46, 0.92, progress) * 0.64);
 
-    vec3 fireCol = mix(crimsonRim, tangerineOrange, celBand1);
-    fireCol = mix(fireCol, lemonYellow, celBand2);
-    fireCol = mix(fireCol, whiteHot, clamp(heatFlash * 0.78 + creviceHot * 0.52 + poleCap * 0.28 * (1.0 - progress), 0.0, 1.0));
-    fireCol = mix(fireCol, crimsonRim, clamp(fresnelRim * 0.82, 0.0, 1.0));
-    // Subtle screen-space stabilized golden plasma rim sheen along the inner silhouette edge
-    float rimSheen = (1.0 - smoothstep(0.14, 0.36 + ndotvAA, ndotv)) * smoothstep(0.03, 0.15 + ndotvAA, ndotv)
-                   * (0.55 + 0.45 * cellular) * (1.0 - smoothstep(0.18, 0.50, progress));
-    fireCol += vec3(0.34, 0.20, 0.05) * rimSheen;
+    float toroidAlpha = clamp(limbSoft * cloudCarve * (0.58 + 0.34 * billowTex) * frontOnly * fade * ColorModulator.a, 0.0, 1.0);
+    if (toroidAlpha < 0.008) discard;
 
-    // Blend bottom crater skirt softly toward deep crimson-amber warmth
-    float craterSkirtMix = 1.0 - smoothstep(-0.04, 0.28, L.y + (nWobble - 0.5) * 0.12);
-    fireCol = mix(fireCol, vec3(1.02, 0.22, 0.03), craterSkirtMix * 0.68);
-
-    // Cooling turbulent ash takeover + incandescent crevices handing off cleanly into the 3D raymarched mushroom cloud
-    float sootTakeover = smoothstep(0.18, 0.46, progress);
-    float plumeBreakup = clamp(cellular * 0.62 + nWobble * 0.38, 0.0, 1.0);
-    vec3 darkAsh = vec3(0.16, 0.10, 0.08);
-    vec3 magmaGlow = vec3(1.14, 0.52, 0.08);
-    vec3 sootCol = mix(darkAsh, magmaGlow, clamp(creviceHot * 1.25 + (1.0 - smoothstep(0.25, 0.58, progress)) * plumeBreakup * 0.55, 0.0, 1.0));
-
-    vec3 surfaceCol = mix(fireCol, sootCol, sootTakeover * smoothstep(0.18, 0.56, plumeBreakup));
-
-    float dissolveProgress = smoothstep(0.22, 0.62, progress);
-    float plumeSurvival = elev * 0.22 + plumeBreakup * 0.64 + boilFine * 0.18;
-    float cutoff = dissolveProgress * 1.18;
-    float plumeAlpha = smoothstep(cutoff - 0.20, cutoff + 0.10, plumeSurvival);
-
-    float lateFade = 1.0 - smoothstep(0.28, 0.64, progress);
-    float domeAlpha = clamp(rootMerge * innerLimbFade * plumeAlpha * lateFade * frontOnly * fade * ColorModulator.a, 0.0, 1.0);
-    if (domeAlpha < 0.010) discard;
-
-    fragColor = vec4(surfaceCol * ColorModulator.rgb, domeAlpha);
+    fragColor = vec4(vaporCol * ColorModulator.rgb, toroidAlpha);
 }

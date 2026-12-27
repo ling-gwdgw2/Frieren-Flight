@@ -1016,16 +1016,20 @@ public final class ZoltraakClientLightCollector {
                     }
                 }
 
-                // Stage 4 Pre-Detonation Compression Core & Sunburst Fireball Detonation
+                // Stage 4 Pre-Detonation "Ma" Vacuum Implosion Singularity & Sunburst Fireball Detonation
                 if (t >= 18.8f && exp.blastProgress() < 0.96f) {
                     float bp = exp.blastProgress();
                     float liftFrac = bp >= 0.0f ? (0.36f + 0.28f * bp) : 0.06f;
                     Vec3 firePos = exp.blastWorld().add(0.0, Math.max(1.4, visualR * liftFrac), 0.0);
+                    float implosionScale = bp < 0.0f
+                            ? com.frierenflight.zoltraakcinematic.logic.SpellMath.computeExplosionImplosionCoreScale(t)
+                            : 0.0f;
+                    float implodePinch = bp < 0.0f ? Mth.clamp((t - 21.2f) / 6.4f, 0.0f, 1.0f) : 0.0f;
                     float fireEnv = bp >= 0.0f
                             ? (1.0f - smooth01((bp - 0.12f) / 0.84f)) * (1.0f + 0.95f * (float) Math.exp(-bp * 5.5))
-                            : smooth01((t - 18.8f) / 9.2f) * 0.95f;
+                            : smooth01((t - 18.8f) / 9.2f) * (0.85f + 0.55f * implodePinch);
                     if (fireEnv > 0.01f) {
-                        float hotMix = bp >= 0.0f ? (float) Math.exp(-bp * 6.5) : 0.45f;
+                        float hotMix = bp >= 0.0f ? (float) Math.exp(-bp * 6.5) : Mth.lerp(implodePinch, 0.45f, 0.94f);
                         float fPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
                                 Mth.lerp(hotMix, 1.38f, 1.65f),
                                 Mth.lerp(hotMix, 0.46f, 1.18f),
@@ -1033,12 +1037,15 @@ public final class ZoltraakClientLightCollector {
                                 SCRATCH_LIN_RGB
                         );
                         float fireInten = computeExplosionFireballIntensity(fireEnv, visualR, glowMult, fPeak);
+                        float softRad = bp >= 0.0f
+                                ? Math.min(18.0f, Math.max(2.2f, visualR * 0.42f))
+                                : Mth.clamp(visualR * Math.max(0.09f, implosionScale * 0.65f), 1.35f, 9.0f);
                         emitter.emitPoint(
                                 firePos.x, firePos.y, firePos.z,
                                 Math.min(512.0f, Math.max(110.0f, visualR * 5.8f)),
                                 SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
                                 fireInten,
-                                Math.min(18.0f, Math.max(2.2f, visualR * 0.42f)), true,
+                                softRad, true,
                                 Math.min(1.5f, fireEnv) * distFactor,
                                 420.0 * Mth.clamp(fireEnv, 0.5f, 1.5f)
                         );
@@ -1148,9 +1155,13 @@ public final class ZoltraakClientLightCollector {
             float hotMix
     ) {
         if (skyActivity <= 0.01f || glowMult <= 0.001f) return;
-        double ringY = ExplosionMagicRenderer.getSkyRingY(baseRadius, 1);
-        double spotY = ExplosionMagicRenderer.getSkyRingY(baseRadius, 2);
-        Vec3 ringPos = blastWorld.add(0.0, ringY, 0.0);
+        // Distribute light evenly across the full 8-ring sky column (Mid-Lower Bulge Ring 3 + Grand Top Crown Ring 7 + Mid-Column Spot Ring 4)
+        // with balanced volumetric fog weights so light doesn't pool into a giant orange fog cloud exclusively at the bottom rings!
+        double lowerRingY = ExplosionMagicRenderer.getSkyRingY(baseRadius, 3);
+        double crownRingY = ExplosionMagicRenderer.getSkyRingY(baseRadius, 7);
+        double spotY = ExplosionMagicRenderer.getSkyRingY(baseRadius, 4);
+        Vec3 lowerRingPos = blastWorld.add(0.0, lowerRingY, 0.0);
+        Vec3 crownRingPos = blastWorld.add(0.0, crownRingY, 0.0);
         Vec3 spotPos = blastWorld.add(0.0, spotY, 0.0);
 
         float sPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
@@ -1159,40 +1170,53 @@ public final class ZoltraakClientLightCollector {
                 Mth.lerp(hotMix, 0.08f, 0.34f),
                 SCRATCH_LIN_RGB
         );
-        float ringInten = computeExplosionSkyRingIntensity(skyActivity, ringY, glowMult, sPeak);
-        float ringOuterR = (float) Mth.clamp(baseRadius * 0.65, 5.0, 20.0);
-        float ringMaxR = (float) Math.min(512.0, Math.max(120.0, ringY * 3.4 + ringOuterR * 1.6));
+        float lowerRingInten = Math.min(24.0f, computeExplosionSkyRingIntensity(skyActivity, lowerRingY, glowMult, sPeak) * 0.72f);
+        float lowerOuterR = (float) Mth.clamp(baseRadius * 0.72, 6.0, 20.0);
+        float lowerMaxR = (float) Math.min(512.0, Math.max(120.0, lowerRingY * 3.0 + lowerOuterR * 1.6));
         double ringPriority = 240.0 * Mth.clamp(skyActivity, 0.4f, 1.35f);
 
         if (abiV20) {
+            // 1. Mid-Lower Bulge Ring (Ring 3): gentle atmospheric scatter + warm ground glow
             emitter.emitRing(
-                    ringPos.x, ringPos.y, ringPos.z,
+                    lowerRingPos.x, lowerRingPos.y, lowerRingPos.z,
                     0.0f, -1.0f, 0.0f,
-                    ringOuterR, ringOuterR * 0.48f, true, ringMaxR,
-                    SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], ringInten,
-                    false, 0.65f * Math.min(1.2f, skyActivity) * distFactor, ringPriority
+                    lowerOuterR, lowerOuterR * 0.48f, true, lowerMaxR,
+                    SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], lowerRingInten,
+                    false, 0.24f * Math.min(1.2f, skyActivity) * distFactor, ringPriority
             );
+            // 2. Top Grand Astrolabe Crown Ring (Ring 7): lights the upper night sky & volumetric atmosphere cleanly
+            float crownOuterR = (float) Mth.clamp(baseRadius * 1.05, 8.0, 26.0);
+            float crownInten = Math.min(22.0f, computeExplosionSkyRingIntensity(skyActivity, lowerRingY, glowMult, sPeak) * 0.62f);
+            float crownMaxR = (float) Math.min(512.0, Math.max(110.0, crownRingY * 1.6 + crownOuterR * 2.0));
+            emitter.emitRing(
+                    crownRingPos.x, crownRingPos.y, crownRingPos.z,
+                    0.0f, -1.0f, 0.0f,
+                    crownOuterR, crownOuterR * 0.52f, true, crownMaxR,
+                    SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], crownInten,
+                    false, 0.26f * Math.min(1.2f, skyActivity) * distFactor, ringPriority * 0.92
+            );
+            // 3. Mid-Column Focused Downward Sky Beacon SPOT (Ring 4): crisp crimson-gold target spotlight without dense bottom fog soup
             if (skyActivity > 0.04f) {
-                float spotInten = computeExplosionSkySpotIntensity(skyActivity, spotY, glowMult, sPeak);
-                float spotMaxR = (float) Math.min(512.0, spotY * 3.2 + Math.max(48.0, baseRadius * 2.2));
-                float spotSoftR = Mth.clamp(visualR * 0.20f, 1.8f, 8.0f);
+                float spotInten = Math.min(24.0f, computeExplosionSkySpotIntensity(skyActivity, spotY, glowMult, sPeak) * 0.62f);
+                float spotMaxR = (float) Math.min(512.0, spotY * 2.8 + Math.max(48.0, baseRadius * 2.0));
+                float spotSoftR = Mth.clamp(visualR * 0.22f, 2.0f, 8.0f);
                 emitter.emitSpot(
                         spotPos.x, spotPos.y, spotPos.z,
                         0.0f, -1.0f, 0.0f,
-                        spotMaxR, 22.0f, 46.0f,
+                        spotMaxR, 16.0f, 38.0f,
                         SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], spotInten,
-                        spotSoftR, 1.15f, true,
-                        0.72f * Math.min(1.2f, skyActivity) * distFactor,
+                        spotSoftR, 1.25f, true,
+                        0.22f * Math.min(1.2f, skyActivity) * distFactor,
                         270.0 * Mth.clamp(skyActivity, 0.4f, 1.35f)
                 );
             }
         } else {
-            float fallbackInten = Math.min(31.0f, ringInten * 1.25f);
+            float fallbackInten = Math.min(26.0f, lowerRingInten * 1.20f);
             emitter.emitPoint(
-                    ringPos.x, ringPos.y, ringPos.z,
-                    ringMaxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
+                    lowerRingPos.x, lowerRingPos.y, lowerRingPos.z,
+                    lowerMaxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
                     fallbackInten, Mth.clamp(visualR * 0.25f, 2.0f, 8.0f), false,
-                    0.70f * Math.min(1.2f, skyActivity) * distFactor, ringPriority
+                    0.32f * Math.min(1.2f, skyActivity) * distFactor, ringPriority
             );
         }
     }

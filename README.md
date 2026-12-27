@@ -44,7 +44,7 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 | `defense` | **Defensive Magic (防御魔法)** | `ordinary_magic` | Deploys a *Frieren*-style prismatic crystal glass hex shield (`61` cells) or **360° Geodesic Crystal Dome** (`492` cells) with staggered hex-ripple assembly, elastic impact recoil, analytic glass fractures, and 3D tumbling crystal shard shatter, while still allowing offensive casting. |
 | `flight` | **Flight Magic (飛行魔法)** | `ordinary_magic` | Free 3D aerial flight with dynamic mana consumption based on altitude and sprint speed, HUD readout, and camera turn-tilt. |
 | `gargantua` | **Gargantua: Event Horizon** | `black_hole` | 4.0-second incantation summoning a supermassive black hole rendered with an **Adaptive Schwarzschild Geodesic** engine (zero grain, seamless edge-on parallax, fixed `8.0°` horizon-level tilt, 2-phase Keplerian flow), entity/projectile/item pull (zero terrain/time mutation), and an **Analytic Relativistic Hypernova** detonation with helical GRB polar jets. |
-| `explosion` | **Explosion Magic** | `irons_spellbooks:fire` | 5.5-second Crimson Demon-style incantation channeling stacked sky vortex rings before unleashing a sky strike, sunburst blast dome, optional volcanic crater (`false` by default), full mana drain, and brief exhaustion. |
+| `explosion` | **Explosion Magic** | `irons_spellbooks:fire` | 5.5-second Crimson Demon-style incantation channeling 8 stacked 4-archetype sky vortex circles before unleashing a 3D crossed Heavens Pillar, `"Ma"` Vacuum Implosion, Adaptive Sphere-Traced 3D mushroom cloud with sculpted 3D Wilson Mach condensation toroids, daytime Sky Eclipse & 2-beat Nakamura Sakuga impact frame, optional volcanic crater (`false` by default), full mana drain, and brief exhaustion. |
 
 ### 2. Boss Encounter & Unsealing Ritual
 - **Qual, Elder Sage of Corruption (`qual_boss`)**: Multi-phase aerial boss (`2000` base HP + player scaling) featuring 4-tier combat AI (`QualCataclysmicGoal`, `QualAntiBarrierGoal` with anti-shield Shadow Blink, `QualCombatGoal`, `QualFollowPlayerGoal`).
@@ -145,7 +145,7 @@ python build_multiloader.py --target forge --verify
 # Run the full verification suite standalone on existing JARs (ASM bytecode/Mixin links, shaders, config parity, Python + Java unit tests)
 python build_multiloader.py --test
 
-# Run fast Python (24) + Pure-Java (59) unit tests without rebuilding Forge
+# Run fast Python (24) + Pure-Java (62) unit tests without rebuilding Forge
 python build_multiloader.py --unit-test
 python build_multiloader.py --python-tests
 ```

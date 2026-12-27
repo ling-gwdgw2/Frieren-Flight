@@ -2,6 +2,7 @@
 package com.frierenflight.zoltraakcinematic.test;
 
 import com.frierenflight.zoltraakcinematic.client.renderer.ExplosionChargeRenderer;
+import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -347,5 +348,68 @@ public final class ExplosionChargeBufferContractTest {
         int totalStarMeshes = full.flushedVertices.getOrDefault(BatchKind.LIGHT, 0) / 24;
         Assertions.assertEquals(totalStarMeshes + expectedNonStarArcDots, totalHaloQuads,
                 "Every 4-point star mesh must have an exact 1:1 matching Mode 5 bloom halo quad");
+    }
+
+    @UnitTest
+    void skyRingArchetypeSeedsCoverAllFourDistinctTiers() {
+        boolean[] seenTier = new boolean[4];
+        for (int i = 0; i < 8; i++) {
+            float seed = SpellMath.computeExplosionRingArchetypeSeed(i);
+            Assertions.assertTrue(seed >= 0.0F && seed < 1.0F, "Ring seed must lie in [0, 1): " + seed);
+            // Verify 8-bit RGBA quantization keeps the seed strictly inside its intended [0..3] shader bucket
+            float quantized = Math.round(seed * 255.0F) / 255.0F;
+            int tier = (int) Math.floor(Math.min(0.999F, Math.max(0.0F, quantized)) * 4.0F);
+            Assertions.assertTrue(tier >= 0 && tier < 4, "Quantized tier out of range: " + tier);
+            seenTier[tier] = true;
+        }
+        for (int t = 0; t < 4; t++) {
+            Assertions.assertTrue(seenTier[t], "All 4 sky ring sacred geometry archetypes must be represented (missing tier " + t + ")");
+        }
+        // Top apex crown ring (index 7) must be Archetype 0 (Grand 12-Point Astrolabe Crown)
+        Assertions.assertEquals(0, (int) Math.floor(SpellMath.computeExplosionRingArchetypeSeed(7) * 4.0F),
+                "Top sky crown ring must map to Archetype 0");
+    }
+
+    @UnitTest
+    void implosionCoreScalePeaksThenPinchesInwardBeforeDetonation() {
+        Assertions.assertEquals(0.0F, SpellMath.computeExplosionImplosionCoreScale(18.0F),
+                "Implosion scale must be 0 before strike arrival");
+        float strike = SpellMath.computeExplosionImplosionCoreScale(19.5F);
+        float peak = SpellMath.computeExplosionImplosionCoreScale(21.2F);
+        float midPinch = SpellMath.computeExplosionImplosionCoreScale(25.0F);
+        float finalPinpoint = SpellMath.computeExplosionImplosionCoreScale(27.6F);
+        Assertions.assertTrue(peak > strike && peak >= 0.50F,
+                "Implosion core must flare wide on pillar impact (strike=" + strike + ", peak=" + peak + ")");
+        Assertions.assertTrue(midPinch < peak && finalPinpoint < midPinch && finalPinpoint > 0.05F && finalPinpoint <= 0.15F,
+                "Implosion core must pinch strictly inward before detonation (peak=" + peak + ", mid=" + midPinch + ", end=" + finalPinpoint + ")");
+        Assertions.assertEquals(0.0F, SpellMath.computeExplosionImplosionCoreScale(28.5F),
+                "Implosion scale must drop cleanly to 0 after detonation snap");
+    }
+
+    @UnitTest
+    void wilsonTorusProfileExpandsRisesAndFadesCleanly() {
+        double[] out = new double[4];
+        for (boolean isCrown : new boolean[] { false, true }) {
+            SpellMath.computeExplosionWilsonTorus(0.5F, isCrown, 22.0, out);
+            Assertions.assertEquals(0.0, out[3], "Wilson torus alpha must be 0 before start tick");
+
+            double prevY = -1.0;
+            double prevMajor = -1.0;
+            float[] ticks = isCrown ? new float[] { 6.0F, 30.0F, 75.0F, 120.0F } : new float[] { 5.0F, 35.0F, 85.0F, 135.0F };
+            for (float dt : ticks) {
+                SpellMath.computeExplosionWilsonTorus(dt, isCrown, 22.0, out);
+                Assertions.assertTrue(Double.isFinite(out[0]) && Double.isFinite(out[1]) && Double.isFinite(out[2]) && Double.isFinite(out[3]),
+                        "Wilson torus outputs must be finite at dt=" + dt);
+                Assertions.assertTrue(out[0] > prevY && out[1] > prevMajor && out[2] > 0.2,
+                        "Wilson torus must rise and expand monotonically (isCrown=" + isCrown + ", dt=" + dt + ")");
+                Assertions.assertTrue(out[3] > 0.0 && out[3] <= 1.0,
+                        "Wilson torus alpha must be in (0, 1] while active (dt=" + dt + ", a=" + out[3] + ")");
+                prevY = out[0];
+                prevMajor = out[1];
+            }
+
+            SpellMath.computeExplosionWilsonTorus(160.0F, isCrown, 22.0, out);
+            Assertions.assertEquals(0.0, out[3], "Wilson torus alpha must return to 0 after expiry");
+        }
     }
 }

@@ -603,4 +603,89 @@ public final class SpellMath {
         out[1] = vy * cosA + cy * sinA + ay * dot * oneMinusCos;
         out[2] = vz * cosA + cz * sinA + az * dot * oneMinusCos;
     }
+
+    /**
+     * Maps each of the 8 stacked Explosion sky vortex rings to one of 4 clean archetype seed bands
+     * (centered inside 8-bit RGBA quantization buckets so VertexConsumer color packing never drifts):
+     * <ul>
+     *   <li>Ring 7 (Apex Crown): {@code 0.08f} (Archetype 0 — 12-Point Astrolabe Crown)</li>
+     *   <li>Rings 3, 5: {@code 0.33f} (Archetype 1 — Double-Stroke Hexagram Seal)</li>
+     *   <li>Rings 2, 4, 6: {@code 0.58f} (Archetype 2 — Sacred Octagram Vernier Gear)</li>
+     *   <li>Rings 0, 1 (Lower Aperture): {@code 0.83f} (Archetype 3 — Triple Focus Aperture)</li>
+     * </ul>
+     */
+    public static float computeExplosionRingArchetypeSeed(int ringIndex) {
+        int idx = Math.floorMod(ringIndex, 8);
+        return switch (idx) {
+            case 7 -> 0.08f;
+            case 3, 5 -> 0.33f;
+            case 2, 4, 6 -> 0.58f;
+            default -> 0.83f;
+        };
+    }
+
+    /**
+     * Governs the pre-detonation "Ma" Vacuum Implosion singularity radius fraction ({@code radius * scale})
+     * across {@code t in [18.8, 28.4]}: briefly flares wide on vertical pillar strike ({@code 18.8..21.2}),
+     * then violently pinches inward to a scorching white-gold pinpoint ({@code 0.54 -> 0.11}) right before detonation.
+     */
+    public static float computeExplosionImplosionCoreScale(float t) {
+        if (t < 18.8f || t >= 28.4f) {
+            return 0.0f;
+        }
+        if (t < 21.2f) {
+            float p = Mth.clamp((t - 18.8f) / 2.4f, 0.0f, 1.0f);
+            return Mth.lerp(easeOutCubic(p), 0.16f, 0.54f);
+        }
+        if (t < 27.6f) {
+            float p = Mth.clamp((t - 21.2f) / 6.4f, 0.0f, 1.0f);
+            float squeeze = p * p * (0.45f + 0.55f * p);
+            return Mth.lerp(squeeze, 0.54f, 0.11f);
+        }
+        float holdP = Mth.clamp((t - 27.6f) / 0.8f, 0.0f, 1.0f);
+        return Mth.lerp(holdP, 0.11f, 0.08f);
+    }
+
+    /**
+     * Evaluates the sculpted 3D Wilson Mach Condensation Cloud Toroid profile for Stage 4 Explosion detonation.
+     * Writes {@code [centerY, majorRadius, tubeRadius, alpha]} into {@code out[0..3]}.
+     */
+    public static void computeExplosionWilsonTorus(float dt, boolean isCrown, double visualR, double[] out) {
+        double safeR = Math.max(2.0d, visualR);
+        float startDt = isCrown ? 5.0f : 3.0f;
+        float duration = isCrown ? 133.0f : 152.0f;
+        if (dt <= startDt || dt >= startDt + duration) {
+            out[0] = 0.0d;
+            out[1] = 0.0d;
+            out[2] = 0.0d;
+            out[3] = 0.0d;
+            return;
+        }
+        float p = Mth.clamp((dt - startDt) / duration, 0.0f, 1.0f);
+        float fadeInEnd = isCrown ? 0.08f : 0.07f;
+        float fadeOutStart = isCrown ? 0.42f : 0.48f;
+        float fadeIn = Mth.clamp(p / fadeInEnd, 0.0f, 1.0f);
+        fadeIn = fadeIn * fadeIn * (3.0f - 2.0f * fadeIn);
+        float fadeOutT = Mth.clamp((p - fadeOutStart) / (1.0f - fadeOutStart), 0.0f, 1.0f);
+        float fadeOut = 1.0f - (fadeOutT * fadeOutT * (3.0f - 2.0f * fadeOutT));
+        float alpha = fadeIn * fadeOut;
+
+        double grow = Math.pow(p, isCrown ? 0.48d : 0.52d);
+        float riseEase = easeOutCubic(p);
+        float tubeGrowT = Mth.clamp(p / (isCrown ? 0.42f : 0.45f), 0.0f, 1.0f);
+        float tubeGrow = tubeGrowT * tubeGrowT * (3.0f - 2.0f * tubeGrowT);
+        float tubeThinT = Mth.clamp((p - (isCrown ? 0.58f : 0.62f)) / (isCrown ? 0.42f : 0.38f), 0.0f, 1.0f);
+        float tubeThin = 1.0f - (isCrown ? 0.34f : 0.30f) * (tubeThinT * tubeThinT * (3.0f - 2.0f * tubeThinT));
+
+        if (isCrown) {
+            out[0] = safeR * (0.62d + 0.58d * riseEase);
+            out[1] = safeR * (0.44d + 0.52d * grow);
+            out[2] = safeR * (0.064d + 0.062d * tubeGrow) * tubeThin;
+        } else {
+            out[0] = safeR * (0.30d + 0.28d * riseEase);
+            out[1] = safeR * (0.56d + 0.64d * grow);
+            out[2] = safeR * (0.074d + 0.072d * tubeGrow) * tubeThin;
+        }
+        out[3] = alpha;
+    }
 }

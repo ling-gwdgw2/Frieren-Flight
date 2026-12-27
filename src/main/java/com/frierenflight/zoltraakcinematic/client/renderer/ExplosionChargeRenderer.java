@@ -519,7 +519,7 @@ public final class ExplosionChargeRenderer {
                     );
                 }
 
-                // 1d. Two smaller crimson vortex rings hovering directly above the caster (Mode 1) - constant spin & zero cancel pop
+                // 1d. Two smaller crimson vortex rings hovering directly above the caster (Mode 1 — Archetype 1 & 2)
                 double ringLift = releasing ? 0.65 * op : 0.0;
                 double ringWiden = releasing ? (1.0 + 0.12 * op) : 1.0;
                 if (p > 0.10F) {
@@ -527,7 +527,7 @@ public final class ExplosionChargeRenderer {
                     ExplosionMagicRenderer.emitHorizDiscQuad(
                             vortexVc, mat, casterPos.add(0.0, 4.4 + ringLift * 0.7, 0.0),
                             2.5 * ringWiden * (0.72 + 0.28 * cRing1), time * 0.058,
-                            p, 0.37F, 0.5F, cRing1 * fade * 0.92F
+                            p, 0.33F, 0.5F, cRing1 * fade * 0.92F
                     );
                 }
                 if (p > 0.20F) {
@@ -535,11 +535,11 @@ public final class ExplosionChargeRenderer {
                     ExplosionMagicRenderer.emitHorizDiscQuad(
                             vortexVc, mat, casterPos.add(0.0, 7.8 + ringLift, 0.0),
                             4.2 * ringWiden * (0.72 + 0.28 * cRing2), -time * 0.048,
-                            p, 0.61F, 0.5F, cRing2 * fade * 0.95F
+                            p, 0.58F, 0.5F, cRing2 * fade * 0.95F
                     );
                 }
 
-                // 1e. 8 Stacked Fiery Sky Vortex Rings + Gathering Pre-Ignition Core + Inter-Ring Lightning Arcs
+                // 1e. 8 Stacked 4-Archetype 100%-Transparent Sky Vortex Rings + Gathering Pre-Ignition Core + Inter-Ring Lightning Arcs
                 // Hold skyScale = 1.0F steady once revealed so handoff into ExplosionMagicRenderer (scale 1.0 -> 0.72) has zero pop/jump!
                 if (!skyRingsHandedOff && p > 0.12F) {
                     float skyAlpha = firedRelease ? 0.98F : fade * 0.98F;
@@ -578,23 +578,6 @@ public final class ExplosionChargeRenderer {
                             float seedMode = 0.42F + 0.26F * hb2;
                             ExplosionMagicRenderer.emitSoftBloomBeamQuad(
                                     vortexVc, mat, pA, pB, Vec3.ZERO, boltW, 0.22F, seedMode, arcCharge * (shadersActive ? 0.72F : 0.92F)
-                            );
-                        }
-                    }
-                    // Per-ring soft crimson bloom backdrop (strictly synced to each ring's appearStart & ringReveal)
-                    float skyBloomBase = (firedRelease ? 1.0F : fade) * (shadersActive ? 0.16F : 0.20F);
-                    if (skyBloomBase > 0.008F) {
-                        int nRings = ExplosionMagicRenderer.SKY_RING_HEIGHT_FACTORS.length;
-                        float denom = Math.max(1.0F, nRings - 1.0F);
-                        for (int i = 0; i < nRings; i++) {
-                            float appearStart = 0.12F + i * (0.36F / denom);
-                            float ringReveal = ExplosionMagicRenderer.smoothstep((p - appearStart) / 0.14F);
-                            if (ringReveal <= 0.01F) continue;
-                            double ry = ExplosionMagicRenderer.getSkyRingY(radius, i);
-                            double rr = ExplosionMagicRenderer.getSkyRingRadius(radius, i) * 1.15 * (0.76 + 0.24 * ringReveal);
-                            ExplosionMagicRenderer.emitHorizDiscQuad(
-                                    vortexVc, mat, targetRel.add(0.0, ry, 0.0), rr, 0.0,
-                                    0.48F, 0.10F, 0.98F, skyBloomBase * ringReveal * (0.50F + 0.50F * (i / denom))
                             );
                         }
                     }

@@ -73,41 +73,41 @@ float sdTorus(vec3 p, vec2 t) {
     return length(q) - t.y;
 }
 
-// Shared base SDF for Rising Toroidal Cap + Fire Stem + Ground Base Surge (0 noise hashes)
+// Shared base SDF for 3-Phase Anime Mushroom Cloud: Pressurized Ignition -> Toroidal Anvil Cap + Fire Stem + Base Surge (0 noise hashes)
 float evalMushroomBaseSdf(
     vec3 p, float progress, float grow, float rise,
     out float capY, out float torusR, out float torusTube, out float stemRadius
 ) {
-    // 1. Rising Mushroom Cap (starts low wide fireball, buoys upward into flattened toroidal anvil cap)
-    capY = mix(-0.18, 0.38, rise);
-    float capRadXZ = mix(0.34, 0.62, grow);
-    float capRadY = mix(0.32, 0.23, smoothstep(0.14, 0.72, progress));
+    // 1. Rising Mushroom Cap (starts as blazing pressurized fireball sphere, towers into deeply undercut volcanic anvil)
+    capY = mix(-0.18, 0.48, rise);
+    float capRadXZ = mix(0.42, 0.66, grow);
+    float capRadY = mix(0.38, 0.26, smoothstep(0.14, 0.72, progress));
     vec3 capP = p - vec3(0.0, capY, 0.0);
     float dCapDome = (length(vec3(capP.x / capRadXZ, capP.y / capRadY, capP.z / capRadXZ)) - 1.0) * min(capRadXZ, capRadY);
-    torusR = capRadXZ * 0.62;
-    torusTube = mix(0.12, 0.20, smoothstep(0.10, 0.65, progress));
-    float dCapRing = sdTorus(capP + vec3(0.0, 0.05 * rise, 0.0), vec2(torusR, torusTube));
-    float dCap = smin(dCapDome, dCapRing, 0.14);
+    torusR = capRadXZ * 0.64;
+    torusTube = mix(0.11, 0.21, smoothstep(0.08, 0.62, progress));
+    float dCapRing = sdTorus(capP + vec3(0.0, 0.065 * rise, 0.0), vec2(torusR, torusTube));
+    float dCap = smin(dCapDome, dCapRing, 0.13);
 
-    // 2. Central Rising Pyroclastic Fire Stem connecting crater floor to mushroom underside
-    float stemTop = capY + 0.06;
-    float stemBottom = -0.44;
+    // 2. Central Rising Pyroclastic Fire Stem connecting crater floor to mushroom underside bowl
+    float stemTop = capY + 0.04;
+    float stemBottom = -0.45;
     float stemY = clamp(p.y, stemBottom, stemTop);
     float stemNormH = clamp((p.y - stemBottom) / max(stemTop - stemBottom, 0.05), 0.0, 1.0);
     float invStemH = 1.0 - stemNormH;
-    float stemFlare = 1.0 + 0.45 * (invStemH * invStemH) + 0.22 * (stemNormH * stemNormH * stemNormH);
-    stemRadius = mix(0.24, 0.14, smoothstep(0.05, 0.75, progress)) * stemFlare;
+    float stemFlare = 1.0 + 0.50 * (invStemH * invStemH) + 0.20 * (stemNormH * stemNormH * stemNormH);
+    stemRadius = mix(0.24, 0.125, smoothstep(0.06, 0.72, progress)) * stemFlare;
     float dStem = length(vec3(p.x, p.y - stemY, p.z)) - stemRadius;
 
     // 3. Rolling Pyroclastic Ground Base Surge Torus hugging terrain seamlessly
     float progClamp = clamp(progress, 0.0, 1.0);
     float surgeGrow = progClamp > 1.0e-6 ? pow(progClamp, 0.46) : 0.0;
-    float surgeR = mix(0.22, 0.68, surgeGrow);
-    float surgeTube = mix(0.11, 0.14, smoothstep(0.0, 0.40, progress)) * (1.0 - 0.35 * smoothstep(0.65, 1.0, progress));
+    float surgeR = mix(0.22, 0.70, surgeGrow);
+    float surgeTube = mix(0.11, 0.145, smoothstep(0.0, 0.38, progress)) * (1.0 - 0.36 * smoothstep(0.66, 1.0, progress));
     float dSurge = sdTorus(p - vec3(0.0, -0.35, 0.0), vec2(surgeR, surgeTube));
 
-    float sdfBase = smin(dCap, dStem, 0.16);
-    return smin(sdfBase, dSurge, 0.14);
+    float sdfBase = smin(dCap, dStem, 0.14);
+    return smin(sdfBase, dSurge, 0.13);
 }
 
 // Exact curved poloidal roll around cap torus + buoyant stem rise + outward base surge roll
@@ -115,7 +115,7 @@ vec3 advectMushroomPos(
     vec3 p, vec2 radDirXZ, vec2 toroPos, float axisSafe,
     float capWeight, float stemWeight, float surgeWeight, float ph
 ) {
-    float rollAng = ph * 1.18;
+    float rollAng = ph * 1.24;
     float cRoll = cos(rollAng);
     float sRoll = sin(rollAng);
     vec2 rotToro = vec2(
@@ -124,97 +124,82 @@ vec3 advectMushroomPos(
     );
     vec2 deltaToro = rotToro - toroPos;
     vec3 capDisp = vec3(radDirXZ * (deltaToro.x * axisSafe), deltaToro.y) * capWeight;
-    vec3 stemDisp = vec3(0.0, -ph * 0.40 * stemWeight, 0.0);
-    vec3 surgeDisp = vec3(radDirXZ * (-ph * 0.26 * axisSafe), -ph * 0.06) * surgeWeight;
+    vec3 stemDisp = vec3(0.0, -ph * 0.42 * stemWeight, 0.0);
+    vec3 surgeDisp = vec3(radDirXZ * (-ph * 0.28 * axisSafe), -ph * 0.06) * surgeWeight;
     return p + capDisp + stemDisp + surgeDisp;
 }
 
 // Fast 2-octave cauliflower billow (16 hashes per phase, zero coordinate tearing)
 float evalPyroBillow(vec3 p) {
     float w1 = worleyBillow3(p);
-    float d2 = snoise3(p * 2.25 + vec3(7.3, 13.1, 4.7));
-    return clamp(w1 * 0.72 + d2 * 0.28, 0.0, 1.0);
+    float d2 = snoise3(p * 2.30 + vec3(7.3, 13.1, 4.7));
+    return clamp(w1 * 0.74 + d2 * 0.26, 0.0, 1.0);
 }
 
-// Multi-part Anime Mushroom Cloud SDF: Rising Toroidal Cap + Fire Stem + Ground Base Surge
-float evalMushroomField(vec3 p, float progress, float grow, float rise, float seedShift, float sec, out float heat, out float billow, out float outSdfBase) {
+// Evaluates volumetric cauliflower density & magma crevice heat ONLY when inside the SDF skin envelope
+float evalMushroomSkin(
+    vec3 p, float sdfBase, float capY, float torusR, float torusTube, float stemRadius,
+    float progress, float grow, float rise, float seedShift, float sec,
+    out float heat, out float billow
+) {
     float rBound = length(p);
-    if (rBound > 0.96 || p.y < -0.58) {
-        heat = 0.0;
-        billow = 0.0;
-        outSdfBase = 1.0;
-        return 0.0;
-    }
-
-    float capY, torusR, torusTube, stemRadius;
-    float sdfBase = evalMushroomBaseSdf(p, progress, grow, rise, capY, torusR, torusTube, stemRadius);
-    outSdfBase = sdfBase;
-
-    // Exact conservative SDF early-out: max outward noise displacement is (1.0 - 0.38) * 0.30 = 0.186,
-    // and density is strictly 0 when displacedSdf >= 0.12 (0.186 + 0.12 = 0.306 < 0.32).
-    if (sdfBase > 0.32) {
-        heat = 0.0;
-        billow = 0.0;
-        return 0.0;
-    }
-
     vec3 capP = p - vec3(0.0, capY, 0.0);
 
     // 2-phase variance-preserved toroidal curl-roll advection + buoyant stem rise (zero shear at any sec)
     float rXZ = length(p.xz);
     vec2 radDirXZ = rXZ > 1.0e-5 ? (p.xz / rXZ) : vec2(1.0, 0.0);
     float axisSafe = smoothstep(0.02, 0.16, rXZ);
-    vec2 toroPos = vec2(rXZ - torusR, capP.y + 0.05 * rise);
+    vec2 toroPos = vec2(rXZ - torusR, capP.y + 0.065 * rise);
     float toroDist = length(toroPos);
     float capNorm = toroDist / max(torusTube * 2.15, 0.26);
-    float capWeight = exp(-capNorm * capNorm) * smoothstep(-0.32, -0.06, capP.y + 0.05 * rise);
+    float capWeight = exp(-capNorm * capNorm) * smoothstep(-0.32, -0.06, capP.y + 0.065 * rise);
     float surgeNorm = (p.y + 0.35) / 0.18;
     float surgeWeight = exp(-surgeNorm * surgeNorm) * smoothstep(0.14, 0.34, rXZ);
     float stemWeight = clamp(1.0 - capWeight, 0.0, 1.0) * (1.0 - surgeWeight * 0.75);
 
     // sec * 0.50 completes 120.0 exact integer cycles per 240s wrap (zero temporal discontinuity)
-    float flowClock = progress * 1.40 + sec * 0.50;
+    float flowClock = progress * 1.45 + sec * 0.50;
     float ph0 = fract(flowClock);
     float ph1 = fract(flowClock + 0.5);
     float phBlend = abs(ph0 * 2.0 - 1.0);
 
-    float qScale = 3.70 - 0.65 * progress;
+    float qScale = 3.85 - 0.65 * progress;
     vec3 q0Base = advectMushroomPos(p, radDirXZ, toroPos, axisSafe, capWeight, stemWeight, surgeWeight, ph0) * qScale + vec3(seedShift);
     vec3 q1Base = advectMushroomPos(p, radDirXZ, toroPos, axisSafe, capWeight, stemWeight, surgeWeight, ph1) * qScale + vec3(seedShift) + vec3(13.7, 7.3, 19.1);
-    // Evaluate each phase independently and blend scalar outputs (eliminates phase-wrap coordinate strobing)
     vec3 warp0 = sin(q0Base.yzx * 1.15 + vec3(0.0, 2.094, 4.189)) * 0.26;
     vec3 warp1 = sin(q1Base.yzx * 1.15 + vec3(1.57, 3.665, 5.760)) * 0.26;
     float f0 = evalPyroBillow(q0Base + warp0);
     float f1 = evalPyroBillow(q1Base + warp1);
     float w0 = 1.0 - phBlend;
     float invStd = inversesqrt(max(w0 * w0 + phBlend * phBlend, 0.5));
-    float f = clamp(0.5 + (mix(f0, f1, phBlend) - 0.5) * mix(1.0, invStd, 0.70), 0.0, 1.0);
-    float lobe = smoothstep(0.10, 0.84, f);
+    float f = clamp(0.5 + (mix(f0, f1, phBlend) - 0.5) * mix(1.0, invStd, 0.72), 0.0, 1.0);
+    float lobe = smoothstep(0.12, 0.82, f);
 
-    // Cauliflower knuckles push outward while pinched crevices carve inward
-    float displacedSdf = sdfBase - (lobe - 0.38) * mix(0.22, 0.30, grow);
+    // Sculpted cauliflower knuckles push outward while pinched crevices carve inward
+    float displacedSdf = sdfBase - (lobe - 0.38) * mix(0.22, 0.31, grow);
 
     // Smooth sphere boundary + sub-ground feathering (zero hard clip on terrain or sphere edge)
     float boundSoft = 1.0 - smoothstep(0.76, 0.96, rBound);
     float groundSoft = smoothstep(-0.54, -0.36, p.y + (f - 0.5) * 0.10);
-    float baseDensity = (1.0 - smoothstep(-0.10, 0.12, displacedSdf)) * boundSoft * groundSoft;
+    float baseDensity = (1.0 - smoothstep(-0.08, 0.10, displacedSdf)) * boundSoft * groundSoft;
 
     // Late-stage wispy turbulent smoke dissolution
-    float erodeCut = smoothstep(0.50, 0.98, progress) * 0.68;
-    float erodeMask = smoothstep(erodeCut * 0.60, erodeCut + 0.28, f);
-    float density = baseDensity * mix(1.0, erodeMask, smoothstep(0.46, 0.82, progress));
+    float erodeCut = smoothstep(0.52, 0.98, progress) * 0.68;
+    float erodeMask = smoothstep(erodeCut * 0.58, erodeCut + 0.26, f);
+    float density = baseDensity * mix(1.0, erodeMask, smoothstep(0.48, 0.84, progress));
 
-    // Incandescent core plasma & pinched Worley magma fissures glowing violently from inside ash folds
-    float crevice = pow(max(1.0 - lobe, 1.0e-5), 2.1);
-    float distCore = length(p - vec3(0.0, mix(-0.16, 0.20, rise * 0.65), 0.0));
-    float coreScale = max(0.16, mix(0.46, 0.22, progress));
-    float coreHeat = exp(-pow(max(distCore / coreScale, 1.0e-5), 1.85)) * (1.65 - 1.05 * progress);
+    // Incandescent ignition fireball + glowing core stem + searing Worley magma fissures inside dark ash folds
+    // Calibrated so sculpted volcanic ash billows & crimson magma cracks emerge vividly within ~10-16 ticks even under Photon HDR bloom!
+    float crevice = pow(max(1.0 - lobe, 1.0e-5), 2.45);
+    float distCore = length(p - vec3(0.0, mix(-0.14, 0.20, rise * 0.60), 0.0));
+    float coreScale = max(0.15, mix(0.44, 0.20, progress));
+    float coreHeat = exp(-pow(max(distCore / coreScale, 1.0e-5), 1.95)) * (1.36 - 0.96 * progress);
     float stemNormR = length(p.xz) / max(stemRadius * 1.15, 0.06);
-    float stemHeat = exp(-(stemNormR * stemNormR)) * (1.0 - smoothstep(-0.44, capY + 0.22, p.y) * 0.35) * (1.25 - 0.88 * progress);
-    float fissureHeat = crevice * (1.0 - smoothstep(-0.16, 0.06, displacedSdf)) * (1.95 - 1.35 * progress);
-    float ignitionBurst = exp(-progress * 6.5) * 2.15 * (1.0 - smoothstep(-0.06, 0.14, displacedSdf));
+    float stemHeat = exp(-(stemNormR * stemNormR)) * (1.0 - smoothstep(-0.44, capY + 0.16, p.y) * 0.42) * (1.15 - 0.84 * progress);
+    float fissureHeat = crevice * (1.0 - smoothstep(-0.12, 0.05, displacedSdf)) * (1.95 - 1.38 * progress);
+    float ignitionBurst = exp(-progress * 11.0) * 1.85 * (1.0 - smoothstep(-0.05, 0.13, displacedSdf));
 
-    heat = clamp(coreHeat + stemHeat * 0.58 + fissureHeat + ignitionBurst, 0.0, 2.8);
+    heat = clamp(coreHeat + stemHeat * 0.55 + fissureHeat + ignitionBurst, 0.0, 2.4);
     billow = lobe;
     return density;
 }
@@ -269,67 +254,92 @@ void main() {
         maxTravel = -2.0 * b;
     }
 
-    const int STEPS = 24;
-    float stepSize = maxTravel / float(STEPS);
+    // Adaptive Sphere-Tracing: leaps across empty air with 0 noise hashes, concentrating fine steps strictly inside the cloud skin!
+    const int MAX_ITERS = 30;
+    float fineStep = maxTravel / 36.0;
     // Pure spatial IGN dither (frameOffset = 0.0) eliminates frame-to-frame smoke strobing without TAA
     float jitter = ign(gl_FragCoord.xy, 0.0);
-    float travel = stepSize * jitter;
+    float travel = fineStep * jitter;
     float seedShift = 3.7 + seedNorm * 29.0;
-    float grow = progress > 1.0e-6 ? pow(progress, 0.38) : 0.0;
+    float grow = progress > 1.0e-6 ? pow(progress, 0.36) : 0.0;
     float rise = smoothstep(0.08, 0.92, progress);
 
     vec3 lightDir = normalize(vec3(0.40, 0.88, 0.25));
-    // Henyey-Greenstein forward scattering bias for glowing anime smoke rims
+    // Henyey-Greenstein forward scattering + anime backlit rim boost
     float cosTheta = dot(rd, lightDir);
-    float hgPhase = 0.72 + 0.42 * (0.55 / pow(max(1.30 - 1.10 * cosTheta, 0.15), 1.5));
+    float hgPhase = 0.74 + 0.44 * (0.55 / pow(max(1.30 - 1.10 * cosTheta, 0.15), 1.5));
 
     vec4 sum = vec4(0.0);
 
-    for (int i = 0; i < STEPS; i++) {
+    for (int i = 0; i < MAX_ITERS; i++) {
         if (sum.a > 0.96 || travel >= maxTravel) break;
         vec3 p = pStart + rd * travel;
 
-        float heat, billow, sdfBase;
-        float den = evalMushroomField(p, progress, grow, rise, seedShift, sec, heat, billow, sdfBase);
+        if (length(p) > 0.96 || p.y < -0.58) {
+            travel += fineStep * 1.5;
+            continue;
+        }
+
+        float capY, torusR, torusTube, stemRadius;
+        float sdfBase = evalMushroomBaseSdf(p, progress, grow, rise, capY, torusR, torusTube, stemRadius);
+
+        // Conservative 0-hash empty-space leap (max outward billow displacement + transition < 0.30)
+        if (sdfBase > 0.30) {
+            travel += max(fineStep * 1.35, (sdfBase - 0.22) * 0.85);
+            continue;
+        }
+
+        float heat, billow;
+        float den = evalMushroomSkin(p, sdfBase, capY, torusR, torusTube, stemRadius, progress, grow, rise, seedShift, sec, heat, billow);
 
         if (den > 0.014) {
-            // Temporally rock-solid 0-hash directional SDF self-shadowing + local cauliflower knuckle relief
+            // Temporally rock-solid 0-hash directional SDF self-shadowing + sculpted cauliflower knuckle relief
             float dCapY, dTorusR, dTorusTube, dStemR;
             float sdfLit = evalMushroomBaseSdf(p + lightDir * 0.12, progress, grow, rise, dCapY, dTorusR, dTorusTube, dStemR);
-            float macroShadow = clamp((sdfLit - sdfBase) * 4.2, -0.35, 0.55);
-            float knuckleLit = (billow - 0.42) * 0.52;
-            float rawShadow = clamp(0.40 + macroShadow + knuckleLit + clamp(p.y * 0.40 + 0.14, -0.10, 0.40), 0.08, 1.25);
+            float macroShadow = clamp((sdfLit - sdfBase) * 4.5, -0.38, 0.58);
+            float knuckleLit = (billow - 0.42) * 0.58;
+            float rawShadow = clamp(0.38 + macroShadow + knuckleLit + clamp(p.y * 0.42 + 0.14, -0.12, 0.42), 0.06, 1.30);
 
-            // Stylized anime cel-stepped luminance shelving mixed with smooth volumetric lighting
-            float celShelf = smoothstep(0.26, 0.40, rawShadow) * 0.46 + smoothstep(0.62, 0.76, rawShadow) * 0.54;
-            float litFactor = mix(rawShadow, celShelf * 1.12, 0.50);
+            // Studio MADHOUSE / Nakamura 3-Band Volumetric Cel-Shading (Charcoal-Indigo -> Terracotta -> Cream-Amber)
+            float bandMid = smoothstep(0.24, 0.36, rawShadow);
+            float bandTop = smoothstep(0.64, 0.78, rawShadow);
+            float litFactor = mix(rawShadow, bandMid * 0.48 + bandTop * 0.62, 0.62);
 
-            // Internal underside fire-bounce illuminating bottom of mushroom cap & base surge
-            float underFire = clamp(exp(-length(p - vec3(0.0, -0.25, 0.0)) * 2.2) * (1.30 - 0.85 * progress), 0.0, 1.0);
+            // Intense molten underside fire-bounce lighting up the concave bowl under the mushroom cap & base surge
+            float underDist = length(p - vec3(0.0, -0.22, 0.0));
+            float underBowl = 1.0 - smoothstep(capY - 0.16, capY + 0.08, p.y);
+            float underFire = clamp(exp(-underDist * 2.0) * (0.72 + 0.45 * underBowl) * (1.38 - 0.88 * progress), 0.0, 1.15);
 
-            // Anime volcanic ash & blackbody magma palette (crimson/tangerine/lemon-gold/cream-white)
-            vec3 darkVolcanicAsh = vec3(0.08, 0.055, 0.055);
-            vec3 warmLitSmoke = vec3(0.76, 0.58, 0.44) * litFactor * hgPhase + vec3(1.06, 0.44, 0.08) * underFire * 0.82;
-            vec3 deepCrimsonFlame = vec3(1.06, 0.18, 0.03) * (1.05 + 0.35 * heatFlash);
-            vec3 moltenGold = vec3(1.22, 0.86, 0.18) * (1.10 + 0.45 * heatFlash);
-            vec3 whiteIncandescent = vec3(1.42, 1.32, 1.02) * (1.15 + 0.55 * heatFlash);
+            // Backlit silhouette rim-glow along outer translucent edge of smoke knuckles
+            float rimEdge = smoothstep(0.0, 0.22, sdfBase + 0.08) * (1.0 - smoothstep(0.55, 0.96, progress));
 
-            vec3 smokeCol = mix(darkVolcanicAsh, warmLitSmoke, clamp(litFactor * 0.78, 0.0, 1.0));
-            vec3 sampleRgb = mix(smokeCol, deepCrimsonFlame, smoothstep(0.20, 0.58, heat));
-            sampleRgb = mix(sampleRgb, moltenGold, smoothstep(0.56, 1.12, heat));
-            sampleRgb = mix(sampleRgb, whiteIncandescent, smoothstep(1.10, 1.85, heat));
+            vec3 deepIndigoAsh = vec3(0.055, 0.042, 0.066);
+            vec3 warmTerracotta = vec3(0.56, 0.35, 0.26);
+            vec3 sunlitCream = vec3(0.92, 0.78, 0.58);
+            vec3 deepCrimsonFlame = vec3(1.02, 0.14, 0.02) * (1.00 + 0.24 * heatFlash);
+            vec3 moltenGold = vec3(1.08, 0.74, 0.14) * (1.02 + 0.28 * heatFlash);
+            vec3 whiteIncandescent = vec3(1.18, 1.10, 0.86) * (1.04 + 0.30 * heatFlash);
+
+            vec3 smokeCol = mix(deepIndigoAsh, warmTerracotta, bandMid);
+            smokeCol = mix(smokeCol, sunlitCream * hgPhase, bandTop * 0.78);
+            smokeCol = mix(smokeCol, smokeCol * (0.75 + 0.35 * litFactor), 0.35);
+            smokeCol += vec3(1.02, 0.38, 0.06) * underFire * 0.76 + vec3(0.96, 0.44, 0.12) * rimEdge * 0.22;
+
+            vec3 sampleRgb = mix(smokeCol, deepCrimsonFlame, smoothstep(0.24, 0.62, heat));
+            sampleRgb = mix(sampleRgb, moltenGold, smoothstep(0.62, 1.18, heat));
+            sampleRgb = mix(sampleRgb, whiteIncandescent, smoothstep(1.18, 1.85, heat));
 
             float nearLo = min(0.6, boundR * 0.15);
             float nearHi = min(2.2, boundR * 0.45);
             float nearEyeFade = smoothstep(nearLo, nearHi, (travel + tEnt) * boundR);
-            float sigma = mix(9.6, 5.4, smoothstep(0.35, 1.0, progress));
-            float sampleAlpha = 1.0 - exp(-max(den * nearEyeFade * stepSize * sigma, 0.0));
+            float sigma = mix(11.8, 6.4, smoothstep(0.35, 1.0, progress));
+            float sampleAlpha = 1.0 - exp(-max(den * nearEyeFade * fineStep * sigma, 0.0));
             float oneMinusA = 1.0 - sum.a;
             sum.rgb += sampleRgb * sampleAlpha * oneMinusA;
             sum.a += sampleAlpha * oneMinusA;
         }
 
-        travel += stepSize;
+        travel += fineStep;
     }
 
     float finalAlpha = clamp(sum.a * fade * ColorModulator.a, 0.0, 1.0);

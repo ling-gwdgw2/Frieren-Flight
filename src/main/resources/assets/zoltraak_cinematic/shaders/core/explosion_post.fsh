@@ -318,18 +318,22 @@ void main() {
         color = applySoftTerrainLight(color, terrainGlow);
     }
 
-    // 3. Atmospheric Sky Eclipse (Chant / Pre-Strike) & Horizon Mie Forward-Scattering Glow
+    // 3. Atmospheric Sky Eclipse (Chant / Pre-Strike / Vacuum Implosion) & Horizon Mie Forward-Scattering Glow
     if (isActualSky) {
         float skyLuma = dot(color, vec3(0.299, 0.587, 0.114));
-        float darkSkyMask = 1.0 - smoothstep(0.26, 0.72, skyLuma);
+        // Protect warm glowing magic rings/beams & solar glare while letting bright blue daytime sky eclipse dramatically!
+        float warmth = max(color.r - color.b, 0.0);
+        float fireProtect = smoothstep(0.22, 0.58, warmth) * smoothstep(0.40, 0.82, skyLuma);
+        float sunProtect = smoothstep(0.92, 0.99, skyLuma);
+        float eclipseSkyMask = clamp(1.0 - max(fireProtect, sunProtect), 0.0, 1.0);
 
-        // Dramatic pre-detonation sky eclipse (makes golden sky rings blaze with high contrast)
-        float eclipseCharge = smoothstep(0.32, 1.0, chargeInt) * 0.42;
-        float eclipseStrike = (normT >= 0.0 && dt < 1.0) ? (0.42 + 0.18 * smoothstep(14.0, 28.0, normT)) : 0.0;
-        float eclipseFade = (dt >= 0.0) ? (1.0 - smoothstep(0.0, 12.0, dt)) * 0.48 : 0.0;
-        float eclipseAmt = clamp(max(eclipseCharge, max(eclipseStrike, eclipseFade)), 0.0, 0.62) * distFactor * darkSkyMask;
+        // Dramatic pre-detonation crimson-indigo sky eclipse (deepens further during t=18.8..28 Vacuum Implosion)
+        float eclipseCharge = smoothstep(0.28, 1.0, chargeInt) * 0.48;
+        float eclipseStrike = (normT >= 0.0 && dt < 1.0) ? (0.48 + 0.26 * smoothstep(14.0, 27.6, normT)) : 0.0;
+        float eclipseFade = (dt >= 0.0) ? (1.0 - smoothstep(0.0, 14.0, dt)) * 0.54 : 0.0;
+        float eclipseAmt = clamp(max(eclipseCharge, max(eclipseStrike, eclipseFade)), 0.0, 0.74) * distFactor * eclipseSkyMask;
         if (eclipseAmt > 0.004) {
-            vec3 eclipseCol = color * vec3(0.58, 0.42, 0.60) + vec3(0.06, 0.012, 0.025);
+            vec3 eclipseCol = color * vec3(0.50, 0.28, 0.44) + vec3(0.085, 0.014, 0.028);
             color = mix(color, eclipseCol, eclipseAmt);
         }
 
@@ -387,7 +391,7 @@ void main() {
         color *= (1.0 - 0.34 * holdP * vig * distFactor);
     }
 
-    // 6. Anime Sakuga "Nakamura Impact Frame" Snap (dt = 0..4.5)
+    // 6. Upgraded 2-Beat Anime Sakuga "Nakamura Impact Frame" Snap (dt = 0..4.5)
     if (impactFlag > 0.5 && flashStrength > 0.01 && dt >= 0.0 && dt < 4.5) {
         float luma = dot(color, vec3(0.299, 0.587, 0.114));
         vec2 toCore = (vUv - blastUv) * vec2(aspect, 1.0);
@@ -396,25 +400,32 @@ void main() {
         if (dot(toCore, toCore) > 1.0e-8) {
             ang = atan(toCore.y, toCore.x);
         }
-        // Crisp anime radial shock lines radiating from the detonation center
-        float rayWave = max(0.0, 0.5 + 0.5 * sin(ang * 26.0 + floor(dt * 2.0) * 1.9));
-        float rayWave2 = rayWave * rayWave;
-        float rays = (rayWave2 * rayWave2) * smoothstep(0.10, 0.85, radCore);
+        // Jagged 2-frequency anime impact speed needles radiating from detonation epicenter
+        float beatStep = floor(dt * 3.0);
+        float ray1 = max(0.0, 0.5 + 0.5 * sin(ang * 24.0 + beatStep * 1.9));
+        float ray2 = max(0.0, 0.5 + 0.5 * sin(ang * 58.0 - beatStep * 2.7 + radCore * 4.0));
+        float needleA = ray1 * ray1 * ray1 * ray1;
+        float needleB = ray2 * ray2 * ray2;
+        float rays = (needleA * 0.70 + needleB * 0.45) * smoothstep(0.08, 0.72, radCore);
 
-        if (dt < 2.0) {
-            // Beat 1 (0..2 ticks): High-contrast posterized crimson-black vs blinding white-gold snap
-            float snapEnv = sin(clamp(dt / 2.0, 0.0, 1.0) * 3.14159265) * flashStrength * distFactor;
-            float thresh = smoothstep(0.34, 0.62, luma + exp(-radCore * 2.4) * 0.45 + rays * 0.28);
-            vec3 inkShadow = vec3(0.04, 0.01, 0.015);
-            vec3 blindingCore = vec3(1.22, 1.08, 0.82);
-            vec3 impactFrameCol = mix(inkShadow, blindingCore, thresh);
-            color = mix(color, impactFrameCol, clamp(snapEnv * 0.68, 0.0, 0.72));
+        if (dt < 1.8) {
+            // Beat 1 (0..1.8 ticks): Crisp 3-tone Ink-Void Black / Crimson-Scarlet silhouette / Blinding Cream-White snap
+            float snapEnv = sin(clamp(dt / 1.8, 0.0, 1.0) * 3.14159265) * flashStrength * distFactor;
+            float val = luma + exp(-radCore * 2.2) * 0.50 + rays * 0.34;
+            float crimsonBand = smoothstep(0.28, 0.44, val);
+            float whiteBand = smoothstep(0.46, 0.62, val);
+            vec3 inkVoid = vec3(0.03, 0.008, 0.025);
+            vec3 crimsonEdge = vec3(0.86, 0.09, 0.04);
+            vec3 blindingCore = vec3(1.24, 1.16, 0.96);
+            vec3 impactFrameCol = mix(inkVoid, crimsonEdge, crimsonBand);
+            impactFrameCol = mix(impactFrameCol, blindingCore, whiteBand);
+            color = mix(color, impactFrameCol, clamp(snapEnv * 0.84, 0.0, 0.86));
         } else {
-            // Beat 2 (2..4.5 ticks): Warm golden-white exposure release back into full color
-            float relP = clamp((dt - 2.0) / 2.5, 0.0, 1.0);
+            // Beat 2 (1.8..4.5 ticks): Crisp golden-white exposure release back into full color & god rays
+            float relP = clamp((dt - 1.8) / 2.7, 0.0, 1.0);
             float relEnv = (1.0 - relP) * (1.0 - relP) * flashStrength * distFactor;
-            float coreBloom = mix(0.32, 0.92, inFront * exp(-radCore * 1.6));
-            color = mix(color, vec3(1.06, 0.94, 0.70), clamp(relEnv * coreBloom * 0.52, 0.0, 0.55));
+            float coreBloom = mix(0.30, 0.96, inFront * exp(-radCore * 1.55));
+            color = mix(color, vec3(1.10, 0.96, 0.74), clamp(relEnv * coreBloom * 0.56, 0.0, 0.58));
         }
     }
 
