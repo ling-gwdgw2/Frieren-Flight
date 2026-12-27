@@ -75,6 +75,8 @@ public class ZoltraakCinematicClientEvents {
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onRenderGui);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onClientTick);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onLevelUnload);
+        NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onClientLoggingIn);
+        NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageArrayRenderer::renderArray);
         NeoForge.EVENT_BUS.addListener(com.frierenflight.zoltraakcinematic.client.renderer.ExplosionChargeRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(com.frierenflight.zoltraakcinematic.client.renderer.ExplosionMagicRenderer::onRenderLevelStage);
@@ -214,6 +216,16 @@ public class ZoltraakCinematicClientEvents {
         event.register(KEY_DEFENSE);
         event.register(KEY_FLIGHT);
         event.register(KEY_CONFIG);
+    }
+
+    public static void onClientLoggingIn(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) {
+        if (Minecraft.getInstance().isLocalServer()) {
+            com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.clearSyncedSnapshot();
+        }
+    }
+
+    public static void onClientLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.clearSyncedSnapshot();
     }
 
     public static void onLevelUnload(net.neoforged.neoforge.event.level.LevelEvent.Unload event) {

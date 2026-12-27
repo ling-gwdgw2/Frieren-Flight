@@ -28,7 +28,7 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 - **Procedural Vector Geometry (Blaze3D & JOML)**: Real-time dynamic ribbons, tapered cylinders, 6-layer Z-parallax procedural SDF magic circles, wide 24-circle barrage arrays, layered blast debris/embers, and Class-I Frequency-7 geodesic shields (`492` cells / `1,470` edges).
 - **29 Original GLSL 150 Core Shaders (87 files)**: Studio MADHOUSE-inspired 4-layer HDR cel-glow beams, 24 fps 4-stage motion choreography + Sakuga impact frame post-processor (`zoltraak_impact_frame`), 4-pass `GL_RGBA16F` relativistic black hole pipeline (`gargantua`, `gargantua_bloom_down`, `gargantua_bloom_up`, `gargantua_composite`), lensing previews, pyroclastic impact domes (`zoltraak_blast_dome`, `zoltraak_pyroclast`), stylized Explosion Magic pipelines (`explosion_dome`, `explosion_dust_wave`, `explosion_post`, `explosion_pyroclast`, `explosion_vortex_ring`), hexagonal barriers, shockwaves, and unsealing rituals.
 - **Universal `AFTER_LEVEL` Rendering, Iris/Oculus & Arcane Light Bridge ABI v2.0**: Universal deferred rendering prevents Vanilla water, ice, clouds, weather, and Fabulous! Graphics from occluding spells; automatic Iris/Oculus Dual-Pass Emissive Bridge (`ShaderCompatibility`, `ZoltraakRenderPass`), native Video Settings integration for **Sodium** (NeoForge 1.21.1) and **Embeddium** (Forge 1.20.1), and optional Zero-GC **Arcane Light Bridge (`1.1.0+`)** soft-depend streaming physically calibrated `POINT` / `CAPSULE` / `SPOT` / `RING` / `DISC` PBR lights, 3D voxel shadows, and water reflections directly to supported shaderpacks.
-- **Keyframe Camera Rig & Custom Anime Audio Suite**: Smooth cutscene camera control (`CinematicRigController`) and **11** custom Mono 44.1 kHz `.ogg` sound assets covering Zoltraak, Gargantua, and Explosion phases (`17` sound events total, with Qual boss events using vanilla sounds), with full **English (`en_us`) & Thai (`th_th`)** localization (`245` keys).
+- **Keyframe Camera Rig & Custom Anime Audio Suite**: Smooth cutscene camera control (`CinematicRigController`) and **11** custom Mono 44.1 kHz `.ogg` sound assets covering Zoltraak, Gargantua, and Explosion phases (`17` sound events total, with Qual boss events using vanilla sounds), with full **English (`en_us`) & Thai (`th_th`)** localization (`250` keys).
 
 ---
 
@@ -47,7 +47,7 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 | `explosion` | **Explosion Magic** | `irons_spellbooks:fire` | 5.5-second Crimson Demon-style incantation channeling 8 stacked 4-archetype sky vortex circles before unleashing a 3D crossed Heavens Pillar, `"Ma"` Vacuum Implosion, Adaptive Sphere-Traced 3D mushroom cloud with sculpted 3D Wilson Mach condensation toroids, daytime Sky Eclipse & 2-beat Nakamura Sakuga impact frame, optional volcanic crater (`false` by default), full mana drain, and brief exhaustion. |
 
 ### 2. Boss Encounter & Unsealing Ritual
-- **Qual, Elder Sage of Corruption (`qual_boss`)**: Multi-phase aerial boss (`2000` base HP + player scaling) featuring 4-tier combat AI (`QualCataclysmicGoal`, `QualAntiBarrierGoal` with anti-shield Shadow Blink, `QualCombatGoal`, `QualFollowPlayerGoal`).
+- **Qual, Elder Sage of Corruption (`qual_boss`)**: Multi-phase aerial boss (`750` base HP + `350` HP per nearby player, Armor `18`, Toughness `6`) featuring 4-tier combat AI (`QualCataclysmicGoal`, `QualAntiBarrierGoal` with anti-shield Shadow Blink, `QualCombatGoal`, `QualFollowPlayerGoal`).
 - **Qual's Sealing Stone (`qual_sealing_stone`)**: Indestructible ritual monolith block that initiates a 5-second unsealing ceremony before awakening Qual.
 
 ### 3. Items, Curios & Relics (11 ไอเทม)
@@ -55,10 +55,10 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 - **Curios Relics**: `Ring of the Mirror Lotus` (`mirror_lotus_ring`), `Mana Concealment Pendant` (`mana_concealment_pendant`), `Qual's Core of Corruption` (`corruption_core`), `Chronos Time Watch` (`chronos_dilatation_watch` — activates a Time Dilation Field)
 - **Progression & Utility**: `Horn of Corruption` (`horn_of_corruption`), `Scroll of Black Hole` (`gargantua_scroll`), `Qual's Sealing Stone` (`qual_sealing_stone`), `Qual Spawn Egg` (`qual_spawn_egg`)
 
-### 4. Visual Settings Studio & Configuration (`93` Options: `34` Client + `59` Common/Server)
+### 4. Visual Settings Studio, SMP Rules, S2C Config Sync & Public Gameplay Events API (`111` Options: `34` Client + `77` Common/Server)
 - **In-Game Client Settings (Real-Time — `zoltraak_cinematic-client.toml`)**: Press `\` (**Backslash**, chosen to avoid colliding with Iris's default `K` key) or open **Mods → Zoltraak → Config** (or **Video Settings → Zoltraak** on **Sodium** / **Embeddium**) to tune first-person barrier/circle visibility (`CENTER_FADE` / `MINIMAL` / `EDGE_ONLY` / `FULL`), per-spell glow brightness (`0%–200%`), Gargantua raymarch quality (`Low` to `Ultra`, 100% native full-res across all tiers), Explosion particle/flare counts, screen flashes, camera shake, cutscenes, and mod sound volume live without restarting.
-- **Gameplay & Server Balance (`zoltraak_cinematic-common.toml`)**: Configure spell damage, Zoltraak charge telegraph (`beamChargeTicks`), optional block breaking (`beamBreakBlocks` & `explosionBreakBlocks` default to `false` to protect builds; Zoltraak penetrates `2–4` solid blocks via `beamBreakDepth` when enabled; Gargantua never destroys blocks or alters server world time), Flight mana scaling & auto-fly, Barrier durability, Qual boss stats, relic bonuses, and Explosion crater depth in `config/zoltraak_cinematic-common.toml`.
-- **Need help with config options?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player & server-admin guide covering all `93` options, ready-to-use presets (Performance, Eye Comfort, Shaders, Safe SMP / Anti-Grief, Relaxed Flight), and an FAQ!
+- **SMP Server Balance, S2C Sync & Modpack Extensibility (`zoltraak_cinematic-common.toml`, Datapacks & `api/event/`)**: Configure spell damage/ranges/splash radii, `[server_rules]` (`pvpDamageMultiplier`, per-dimension active Ultimate caps, `disabledSpellDimensions` / `disabledUltimateDimensions` / `disabledFlightDimensions`, hotkey & raid drop toggles, and Gargantua vortex entity cap), optional block breaking (`beamBreakBlocks` & `explosionBreakBlocks` default to `false` and respect claim/spawn protection mods via `BreakEvent` & `ExplosionEvent.Detonate`), Flight mana scaling, Barrier durability, Qual boss stats, and relic bonuses — with **24 client-relevant values automatically synced to remote multiplayer clients** on join and live reload (Protocol `v2`). Modpack developers can further customize gameplay via **6 Datapack tags**, Qual's vanilla loot table (`entities/qual_boss.json`), and **8 native server events** under `com.frierenflight.zoltraakcinematic.api.event.*` for **Java Addons** and **KubeJS** (`NativeEvents` / `ForgeEvents`, using `event.setCanceled(true)`).
+- **Need help with config options or KubeJS event examples?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player, server-admin, and modpack developer guide covering all `111` options, ready-to-use presets, Datapack tags, KubeJS examples, and an FAQ!
 
 ---
 
@@ -93,9 +93,11 @@ All spells integrate directly with **Iron's Spells 'n Spellbooks** progression (
 | **`\`** | **Open Zoltraak Settings** | Opens the live visual/audio configuration studio (see [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)) |
 | **`Spacebar`** | **Skip Cutscene** | Immediately skips any active Great Zoltraak or Gargantua camera cutscene |
 
-### Operator Commands (Permission Level 2)
-- `/singularity` or `/zoltraak singularity` — Summons a Gargantua black hole at your crosshair target.
-- `/gargantua` or `/zoltraak gargantua` — Summons a Gargantua black hole at your crosshair target.
+### Operator Commands
+- `/singularity` or `/zoltraak singularity` *(OP Lv.2)* — Summons a Gargantua black hole at your crosshair target.
+- `/gargantua` or `/zoltraak gargantua` *(OP Lv.2)* — Summons a Gargantua black hole at your crosshair target.
+- `/zoltraak selftest` *(OP Lv.4 / Console)* — Runs the **9-case** live-server integration test suite in an isolated 7×7 force-loaded sky arena (refuses if real players or blocks are present) with full config/block/entity/drop rollback and `[ZOLTRAAK-QA]` structured reporting.
+- `/zoltraak stress [standard|raid] [maxP95Mspt]` *(OP Lv.4 / Console)* — Runs a 200-tick multi-entity combat load benchmark (`standard`: 80 high-HP mobs + Gargantua + Explosion + Barrier; `raid`: 200 high-HP mobs + 2× Gargantuas + 2× Explosions + 4× Barriers + Qual Boss + 24-bolt Barrage volleys) reporting `avg`/`p50`/`p95`/`max` MSPT, heap delta, and post-cleanup leak counts.
 
 ---
 
@@ -145,9 +147,13 @@ python build_multiloader.py --target forge --verify
 # Run the full verification suite standalone on existing JARs (ASM bytecode/Mixin links, shaders, config parity, Python + Java unit tests)
 python build_multiloader.py --test
 
-# Run fast Python (24) + Pure-Java (62) unit tests without rebuilding Forge
+# Run fast Python (28) + Pure-Java (74) unit tests without rebuilding Forge
 python build_multiloader.py --unit-test
 python build_multiloader.py --python-tests
+
+# Automated live Dedicated Server QA & MSPT stress runner (NeoForge 1.21.1 or Forge 1.20.1, zero external pip deps)
+python tools/run_server_test.py --loader neoforge --server-dir "path/to/neoforge-1.21.1-server" --stress standard
+python tools/run_server_test.py --loader forge --server-dir "path/to/forge-1.20.1-server" --stress raid
 ```
 
 Optional cleanup or deployment to local test instance folders:
@@ -163,7 +169,7 @@ python build_multiloader.py --target neoforge --deploy --deploy-dir "path/to/ins
 
 ## Documentation / เอกสารประกอบในโปรเจกต์
 
-- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player & server-admin configuration guide explaining all `93` options (`client.toml` + `common.toml`), recommended presets, and FAQ.
+- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player, server-admin & modpack guide explaining all `111` options (`client.toml` + `common.toml`), recommended presets, Datapack tags, KubeJS/Event API examples, and FAQ.
 - **[`CHANGELOG.md`](CHANGELOG.md)**: Release history and detailed patch notes (v3.0.0, v2.0.3, v2.0.2, v2.0.1 & v2.0.0).
 - **[`ARCHITECTURE.md`](ARCHITECTURE.md)**: Technical architecture, rendering pipeline, dual-loader staging, verification/testing suite, and entity/shader diagrams.
 - **[`LICENSE`](LICENSE)**: Full proprietary license terms (`All Rights Reserved`) with explicit permissions and Thai summary.

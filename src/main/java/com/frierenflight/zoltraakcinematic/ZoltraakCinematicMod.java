@@ -13,8 +13,12 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 
+import com.frierenflight.zoltraakcinematic.platform.Services;
+import net.minecraft.server.MinecraftServer;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 
 @Mod(ZoltraakCinematicMod.MODID)
@@ -41,11 +45,35 @@ public class ZoltraakCinematicMod {
         com.frierenflight.zoltraakcinematic.event.FlightEvents.register();
         com.frierenflight.zoltraakcinematic.command.GargantuaCommands.register();
         modEventBus.addListener(com.frierenflight.zoltraakcinematic.network.ModCinematicNetworking::register);
+        modEventBus.addListener(this::onConfigLoading);
+        modEventBus.addListener(this::onConfigReloading);
 
         modEventBus.addListener(this::buildCreativeModeTabContents);
 
         if (FMLEnvironment.dist == Dist.CLIENT) {
             ClientSetup.registerClientEvents(modEventBus);
+        }
+    }
+
+    private void onConfigLoading(ModConfigEvent.Loading event) {
+        if (event.getConfig().getSpec() != ZoltraakCinematicConfig.SPEC) {
+            return;
+        }
+        ZoltraakCinematicConfig.invalidateCaches();
+    }
+
+    private void onConfigReloading(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() != ZoltraakCinematicConfig.SPEC) {
+            return;
+        }
+        ZoltraakCinematicConfig.invalidateCaches();
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server != null && server.isRunning()) {
+            server.execute(() -> {
+                if (server.isRunning() && server.getPlayerList() != null) {
+                    Services.PLATFORM.syncServerConfigToAll(server);
+                }
+            });
         }
     }
 

@@ -90,6 +90,14 @@ public class DefensiveMagicSpell extends AbstractSpell {
     }
 
     @Override
+    public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity entity, MagicData playerMagicData) {
+        if (!SpellRuleChecks.canCastGeneralSpell(level, entity)) {
+            return false;
+        }
+        return super.checkPreCastConditions(level, spellLevel, entity, playerMagicData);
+    }
+
+    @Override
     public void onCast(Level level, int spellLevel, LivingEntity caster, CastSource castSource, MagicData playerMagicData) {
         if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
             DefenseBarrierEntity existing = DefenseBarrierEntity.find(caster);

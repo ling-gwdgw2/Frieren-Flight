@@ -2,10 +2,13 @@
 package com.frierenflight.zoltraakcinematic.entity;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakDamage;
+import com.frierenflight.zoltraakcinematic.api.event.ExplosionDetonateEvent;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
+import com.frierenflight.zoltraakcinematic.platform.Services;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicTags;
 import com.frierenflight.zoltraakcinematic.spell.ExplosionSpell;
 import io.redspace.ironsspellbooks.damage.DamageSources;
 import net.minecraft.core.BlockPos;
@@ -14,6 +17,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -32,13 +36,17 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * ExplosionMagicEntity
@@ -77,11 +85,61 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
             SynchedEntityData.defineId(ExplosionMagicEntity.class, EntityDataSerializers.FLOAT);
 
     private static final int CRATER_CARVE_SLICES = 4;
+    private static final int CRATER_SCORCH_SLICES = 4;
+
+    // Server-only per-dimension active tracker (never mutated by ClientLevel in Shared-JVM Singleplayer/LAN)
+    private static final com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks.ActiveIdRegistry<ResourceKey<Level>> ACTIVE_EXPLOSIONS =
+            new com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks.ActiveIdRegistry<>();
 
     private UUID casterUuid;
+    private boolean castByPlayer = false;
+    private transient java.lang.ref.WeakReference<LivingEntity> cachedFakeOwner;
     private boolean blastResolved = false;
     private transient CraterJob pendingCrater;
     public transient boolean clientDetonated = false;
+
+    public static int countActiveInLevel(ServerLevel level) {
+        if (level == null) return 0;
+        return ACTIVE_EXPLOSIONS.countAlive(level.dimension(), id -> {
+            Entity e = level.getEntity(id);
+            return e instanceof ExplosionMagicEntity && !e.isRemoved();
+        });
+    }
+
+    public static void clearLevel(ServerLevel level) {
+        if (level != null) {
+            ACTIVE_EXPLOSIONS.clearKey(level.dimension());
+        }
+    }
+
+    public static void clearAll() {
+        ACTIVE_EXPLOSIONS.clearAll();
+    }
+
+    public void onJoinServerLevel(ServerLevel serverLevel) {
+        if (serverLevel != null && !this.isRemoved()) {
+            ACTIVE_EXPLOSIONS.register(serverLevel.dimension(), this.getId());
+        }
+    }
+
+    public void onLeaveServerLevel(ServerLevel serverLevel) {
+        if (serverLevel != null) {
+            ACTIVE_EXPLOSIONS.unregister(serverLevel.dimension(), this.getId());
+        }
+        this.pendingCrater = null;
+    }
+
+    private void registerActiveExplosion() {
+        if (this.level() instanceof ServerLevel serverLevel && !this.isRemoved()) {
+            ACTIVE_EXPLOSIONS.register(serverLevel.dimension(), this.getId());
+        }
+    }
+
+    private void unregisterActiveExplosion() {
+        if (this.level() instanceof ServerLevel serverLevel) {
+            ACTIVE_EXPLOSIONS.unregister(serverLevel.dimension(), this.getId());
+        }
+    }
 
     public ExplosionMagicEntity(EntityType<?> entityType, Level level) {
         super(entityType, level);
@@ -156,6 +214,8 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
     public void setOwner(LivingEntity owner) {
         if (owner != null) {
             this.casterUuid = owner.getUUID();
+            this.castByPlayer = owner instanceof Player;
+            this.cachedFakeOwner = Services.PLATFORM.isFakePlayer(owner) ? new java.lang.ref.WeakReference<>(owner) : null;
             this.entityData.set(DATA_CASTER_ID, owner.getId());
         }
     }
@@ -175,6 +235,13 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         if (id >= 0) {
             Entity byId = this.level().getEntity(id);
             if (byId instanceof LivingEntity living) return living;
+        }
+        if (this.cachedFakeOwner != null) {
+            LivingEntity fake = this.cachedFakeOwner.get();
+            if (fake != null && Services.PLATFORM.isFakePlayer(fake) && fake.isAlive() && !fake.isRemoved()
+                    && fake.level() == this.level()) {
+                return fake;
+            }
         }
         return null;
     }
@@ -219,6 +286,8 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
     public void tick() {
         super.tick();
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
+            // Idempotent registration so NBT-reloaded entities are tracked across both loaders
+            registerActiveExplosion();
             float timeScale = getTimeScale();
             float pitchScale = Mth.clamp(1.0f / timeScale, 0.55f, 1.65f);
             int skyLockTick = Math.max(2, Math.round(7.0f * timeScale));
@@ -254,24 +323,47 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
 
     @Override
     public void remove(RemovalReason reason) {
-        if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel && this.pendingCrater != null) {
-            flushPendingCrater(serverLevel);
-        }
+        unregisterActiveExplosion();
+        // Do not flush pendingCrater on KILLED/UNLOADED/early removal; normal lifetime completion flushes in tick()
+        this.pendingCrater = null;
         super.remove(reason);
     }
 
     private void resolveDetonation(ServerLevel level) {
         Vec3 center = getTargetPos();
-        double radius = getRadius();
-        Entity owner = getOwner();
+        float initialRadius = getRadius();
+        LivingEntity owner = getOwner();
+        float initialBaseDamage = ExplosionSpell.computeBlastDamage(getPower());
+        boolean initialBreakBlocks = ZoltraakCinematicConfig.isExplosionBreakBlocks()
+                && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
+        boolean initialVolcanicCrater = ZoltraakCinematicConfig.isExplosionVolcanicCrater();
+
+        ExplosionDetonateEvent detonateEvent = new ExplosionDetonateEvent(
+                level, this, owner, center, initialBaseDamage, initialRadius, initialBreakBlocks, initialVolcanicCrater
+        );
+        NeoForge.EVENT_BUS.post(detonateEvent);
+        if (detonateEvent.isCanceled()) {
+            return;
+        }
+
+        float resolvedRadius = detonateEvent.getRadius();
+        float resolvedBaseDamage = detonateEvent.getBaseDamage();
+        boolean resolvedBreakBlocks = detonateEvent.isBreakBlocks();
+        boolean resolvedVolcanicCrater = detonateEvent.isVolcanicCrater();
+
+        if (resolvedRadius > 0.01f && Math.abs(resolvedRadius - initialRadius) > 0.01f) {
+            this.entityData.set(DATA_RADIUS, resolvedRadius);
+        }
 
         // Dedicated Megumin-style anime Explosion detonation sound
         level.playSound(null, center.x, center.y, center.z, ModCinematicSounds.EXPLOSION_DETONATE.get(), SoundSource.PLAYERS, 5.0f, 1.0f);
 
-        applyBlastDamage(level, center, radius, owner);
+        if (resolvedRadius > 0.01f && resolvedBaseDamage > 0.001f) {
+            applyBlastDamage(level, center, resolvedRadius, resolvedBaseDamage, owner);
+        }
 
-        if (ZoltraakCinematicConfig.isExplosionBreakBlocks() && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
-            startProgressiveCrater(level, center, radius);
+        if (resolvedBreakBlocks && resolvedRadius > 0.01f) {
+            startProgressiveCrater(level, center, resolvedRadius, resolvedVolcanicCrater);
         }
     }
 
@@ -279,13 +371,12 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeExplosionRadialDamage(baseDamage, dist, reach);
     }
 
-    private void applyBlastDamage(ServerLevel level, Vec3 center, double radius, Entity owner) {
+    private void applyBlastDamage(ServerLevel level, Vec3 center, double radius, float baseDamage, Entity owner) {
         double reach = radius * 1.15;
         AABB bounds = new AABB(
                 center.x - reach, center.y - reach * 0.75, center.z - reach,
                 center.x + reach, center.y + reach * 1.25, center.z + reach
         );
-        float baseDamage = ExplosionSpell.computeBlastDamage(getPower());
         var school = ModCinematicSpells.EXPLOSION.get().getSchoolType();
         DamageSource mobDmgSource = ExplosionDamage.source(level, this, this);
         DamageSource playerDmgSource = owner != null ? ExplosionDamage.source(level, this, owner) : mobDmgSource;
@@ -298,10 +389,12 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         for (Entity e : candidates) {
             LivingEntity target = ZoltraakDamage.resolveLivingTarget(e);
             if (target == null || !target.isAlive() || target instanceof ArmorStand) continue;
+            if (target.getType().is(ModCinematicTags.EntityTypes.SPELL_TARGET_BLACKLIST)) continue;
             if (owner != null && target == owner) continue;
             if (owner != null && respectFF && DamageSources.isFriendlyFireBetween(owner, target)) continue;
             if (target instanceof Player player && (player.isCreative() || player.isSpectator()
-                    || (owner instanceof Player op && !op.canHarmPlayer(player)))) continue;
+                    || (owner instanceof Player op && !op.canHarmPlayer(player))
+                    || (owner == null && this.castByPlayer && !level.getServer().isPvpAllowed()))) continue;
 
             double dist = Math.sqrt(e.getBoundingBox().distanceToSqr(center));
             if (dist > reach) continue;
@@ -330,13 +423,16 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
 
             float dmg = computeRadialDamage(baseDamage, dist, reach);
             if (dmg > 0.0f) {
-                ZoltraakDamage.applyToHitEntity(rawEntity, target, dmg, dmgSource, school, true);
+                ZoltraakDamage.applyToHitEntity(rawEntity, target, dmg, dmgSource, school, true, this.castByPlayer);
             }
         }
     }
 
-    private void startProgressiveCrater(ServerLevel level, Vec3 center, double radius) {
-        double craterR = Math.max(4.0, radius * 0.72);
+    private void startProgressiveCrater(ServerLevel level, Vec3 center, float resolvedRadius, boolean volcanicCrater) {
+        double craterR = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeExplosionCraterRadius(resolvedRadius);
+        if (craterR <= 0.01d) {
+            return;
+        }
         double depth = Math.min(getCraterDepth(), craterR * 0.55);
         int minY = Math.max(level.getMinBuildHeight() + 1, Mth.floor(center.y - depth - 2.0));
         int maxY = Math.min(level.getMaxBuildHeight() - 1, Mth.ceil(center.y + craterR * 0.78));
@@ -345,7 +441,7 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         int minZ = Mth.floor(center.z - craterR);
         int maxZ = Mth.ceil(center.z + craterR);
 
-        this.pendingCrater = new CraterJob(center, craterR, depth, minX, maxX, minY, maxY, minZ, maxZ);
+        this.pendingCrater = new CraterJob(center, craterR, depth, resolvedRadius, volcanicCrater, minX, maxX, minY, maxY, minZ, maxZ);
         // Carve first 25% slice immediately on detonation tick; remaining 3 slices + volcanic scorch run over next 4 ticks while blast flash hides the crater
         advanceCraterJob(level);
     }
@@ -362,11 +458,21 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
             if (bounds[0] <= bounds[1]) {
                 carveCraterSlice(level, job, bounds[0], bounds[1]);
             }
-            if (job.nextSlice >= CRATER_CARVE_SLICES && !ZoltraakCinematicConfig.isExplosionVolcanicCrater()) {
+            if (job.nextSlice >= CRATER_CARVE_SLICES && !job.volcanicCrater) {
+                this.pendingCrater = null;
+            }
+        } else if (job.nextScorchSlice < CRATER_SCORCH_SLICES) {
+            int[] bounds = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeCraterSliceBounds(
+                    job.minX, job.maxX, job.nextScorchSlice, CRATER_SCORCH_SLICES
+            );
+            job.nextScorchSlice++;
+            if (bounds[0] <= bounds[1]) {
+                scorchCraterSlice(level, job, bounds[0], bounds[1]);
+            }
+            if (job.nextScorchSlice >= CRATER_SCORCH_SLICES) {
                 this.pendingCrater = null;
             }
         } else {
-            scorchCraterVolcanic(level, job);
             this.pendingCrater = null;
         }
     }
@@ -377,9 +483,10 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         }
     }
 
-    // Pass 1 slice: Carve parabolic blast bowl for X columns in [sliceMinX..sliceMaxX]
+    // Pass 1 slice: Carve parabolic blast bowl for X columns in [sliceMinX..sliceMaxX] with claim-mod filtering
     private void carveCraterSlice(ServerLevel level, CraterJob job, int sliceMinX, int sliceMaxX) {
         BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
+        List<BlockPos> candidates = new ArrayList<>();
         for (int x = sliceMinX; x <= sliceMaxX; x++) {
             double dx = x + 0.5 - job.center.x;
             int ix = x - job.minX;
@@ -405,19 +512,32 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
                     mPos.set(x, y, z);
                     if (!level.isLoaded(mPos)) continue;
                     BlockState state = level.getBlockState(mPos);
-                    if (state.isAir() || state.hasBlockEntity()) continue;
+                    if (state.isAir() || state.hasBlockEntity()
+                            || state.is(ModCinematicTags.Blocks.EXPLOSION_UNBREAKABLE)) continue;
                     float destroySpeed = state.getDestroySpeed(level, mPos);
                     if (destroySpeed < 0.0f || state.getBlock().getExplosionResistance() >= 900.0f) continue;
 
-                    level.setBlock(mPos, Blocks.AIR.defaultBlockState(), 2);
+                    candidates.add(mPos.immutable());
+                }
+            }
+        }
+
+        if (!candidates.isEmpty()) {
+            List<BlockPos> allowed = Services.PLATFORM.filterExplosionAffectedBlocks(
+                    level, this, getOwner(), job.center, job.resolvedRadius, candidates);
+            BlockState air = Blocks.AIR.defaultBlockState();
+            for (BlockPos bp : allowed) {
+                if (level.isLoaded(bp)) {
+                    level.setBlock(bp, air, 2);
                 }
             }
         }
     }
 
-    // Pass 2: Scorch the carved crater into a volcanic magma core, branching fissures, dark charred stone & scattered fire
-    private void scorchCraterVolcanic(ServerLevel level, CraterJob job) {
-        if (!ZoltraakCinematicConfig.isExplosionVolcanicCrater()) {
+    // Pass 2 slice: Scorch the carved crater slice [sliceMinX..sliceMaxX] into volcanic magma, fissures, charred stone & fire
+    // while filtering all planned surface/wall/fire mutations through ExplosionEvent.Detonate for 2D & 3D claim safety.
+    private void scorchCraterSlice(ServerLevel level, CraterJob job, int sliceMinX, int sliceMaxX) {
+        if (!job.volcanicCrater) {
             return;
         }
 
@@ -434,7 +554,10 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos abovePos = new BlockPos.MutableBlockPos();
 
-        for (int x = job.minX; x <= job.maxX; x++) {
+        Map<BlockPos, BlockState> plannedBlocks = new LinkedHashMap<>();
+        Map<BlockPos, BlockPos> plannedFires = new LinkedHashMap<>();
+
+        for (int x = sliceMinX; x <= sliceMaxX; x++) {
             double dx = x + 0.5 - job.center.x;
             int ix = x - job.minX;
             for (int z = job.minZ; z <= job.maxZ; z++) {
@@ -501,8 +624,8 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
                     chosenSurface = pickScorchedStone(rNorm, nCoarse, nFine, hRand, blackstoneState, basaltState, deepslateState);
                 }
 
-                mPos.set(x, surfaceY, z);
-                level.setBlock(mPos, chosenSurface, 2);
+                BlockPos surfacePos = new BlockPos(x, surfaceY, z);
+                plannedBlocks.put(surfacePos, chosenSurface);
 
                 // Also scorch exposed stepped wall sides on steeper inner crater slopes (no raw dirt seams peeking out)
                 int minNeighborFloor = floorBlockY;
@@ -520,7 +643,7 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
                     BlockState wallMat = (isMagmaFissure && wy == surfaceY - 1 && hRand < 0.45)
                             ? magmaState
                             : pickScorchedStone(rNorm, nCoarse, nFine, columnHash(x, z + wy * 13, seed), blackstoneState, basaltState, deepslateState);
-                    level.setBlock(mPos, wallMat, 2);
+                    plannedBlocks.put(mPos.immutable(), wallMat);
                 }
 
                 // Scattered surface fire on magma veins & charred rock
@@ -529,10 +652,45 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
                             ? (0.14 - rNorm * 0.06)
                             : (0.065 * (1.0 - rNorm * 0.65));
                     double fireRoll = columnHash(x * 3 + 11, z * 5 - 7, seed ^ 0x2F91);
-                    if (fireRoll < fireChance && fireState.canSurvive(level, abovePos)) {
-                        level.setBlock(abovePos, fireState, 2);
+                    if (fireRoll < fireChance) {
+                        plannedFires.put(abovePos.immutable(), surfacePos);
                     }
                 }
+            }
+        }
+
+        if (plannedBlocks.isEmpty() && plannedFires.isEmpty()) {
+            return;
+        }
+
+        List<BlockPos> allCandidates = new ArrayList<>(plannedBlocks.size() + plannedFires.size());
+        allCandidates.addAll(plannedBlocks.keySet());
+        for (BlockPos firePos : plannedFires.keySet()) {
+            if (!plannedBlocks.containsKey(firePos)) {
+                allCandidates.add(firePos);
+            }
+        }
+
+        List<BlockPos> allowedList = Services.PLATFORM.filterExplosionAffectedBlocks(
+                level, this, getOwner(), job.center, job.resolvedRadius, allCandidates);
+        if (allowedList.isEmpty()) {
+            return;
+        }
+        Set<BlockPos> allowedSet = new HashSet<>(allowedList);
+
+        for (Map.Entry<BlockPos, BlockState> entry : plannedBlocks.entrySet()) {
+            BlockPos pos = entry.getKey();
+            if (allowedSet.contains(pos) && level.isLoaded(pos)) {
+                level.setBlock(pos, entry.getValue(), 2);
+            }
+        }
+
+        for (Map.Entry<BlockPos, BlockPos> entry : plannedFires.entrySet()) {
+            BlockPos firePos = entry.getKey();
+            BlockPos surfacePos = entry.getValue();
+            if (allowedSet.contains(firePos) && allowedSet.contains(surfacePos)
+                    && level.isLoaded(firePos) && fireState.canSurvive(level, firePos)) {
+                level.setBlock(firePos, fireState, 2);
             }
         }
     }
@@ -541,6 +699,8 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         final Vec3 center;
         final double depth;
         final double invR2;
+        final float resolvedRadius;
+        final boolean volcanicCrater;
         final int minX;
         final int maxX;
         final int minY;
@@ -552,11 +712,15 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         final int[][] carvedFloor;
         final boolean[][] insideCrater;
         int nextSlice = 0;
+        int nextScorchSlice = 0;
 
-        CraterJob(Vec3 center, double craterR, double depth, int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
+        CraterJob(Vec3 center, double craterR, double depth, float resolvedRadius, boolean volcanicCrater,
+                  int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
             this.center = center;
             this.depth = depth;
             this.invR2 = 1.0 / (craterR * craterR);
+            this.resolvedRadius = resolvedRadius;
+            this.volcanicCrater = volcanicCrater;
             this.minX = minX;
             this.maxX = maxX;
             this.minY = minY;
@@ -571,7 +735,8 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
     }
 
     private static boolean isScorchableTerrain(ServerLevel level, BlockPos pos, BlockState state) {
-        if (state.isAir() || state.hasBlockEntity() || !state.getFluidState().isEmpty()) {
+        if (state.isAir() || state.hasBlockEntity() || !state.getFluidState().isEmpty()
+                || state.is(ModCinematicTags.Blocks.EXPLOSION_UNBREAKABLE)) {
             return false;
         }
         float destroySpeed = state.getDestroySpeed(level, pos);
@@ -616,6 +781,7 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
         if (tag.hasUUID("CasterUuid")) this.casterUuid = tag.getUUID("CasterUuid");
+        this.castByPlayer = tag.getBoolean("CastByPlayer");
         this.blastResolved = tag.getBoolean("BlastResolved");
         this.entityData.set(DATA_START_X, tag.getFloat("SX"));
         this.entityData.set(DATA_START_Y, tag.getFloat("SY"));
@@ -633,6 +799,7 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         if (this.casterUuid != null) tag.putUUID("CasterUuid", this.casterUuid);
+        tag.putBoolean("CastByPlayer", this.castByPlayer);
         tag.putBoolean("BlastResolved", this.blastResolved);
         tag.putFloat("SX", this.entityData.get(DATA_START_X));
         tag.putFloat("SY", this.entityData.get(DATA_START_Y));

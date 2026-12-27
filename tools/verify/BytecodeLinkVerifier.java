@@ -134,6 +134,7 @@ public final class BytecodeLinkVerifier {
         String srgFile = null;
         String mixinConfig = null;
         String refmapFile = null;
+        List<Path> extraJars = new ArrayList<>();
         boolean bufferLifecycleOnly = false;
         boolean distLeakOnly = false;
 
@@ -142,6 +143,7 @@ public final class BytecodeLinkVerifier {
                 case "--target" -> target = args[++i];
                 case "--mod-jar" -> modJar = args[++i];
                 case "--libs-dir" -> libsDir = args[++i];
+                case "--extra-jar" -> extraJars.add(Path.of(args[++i]));
                 case "--srg-mappings" -> srgFile = args[++i];
                 case "--mixin-config" -> mixinConfig = args[++i];
                 case "--refmap" -> refmapFile = args[++i];
@@ -172,12 +174,12 @@ public final class BytecodeLinkVerifier {
         }
 
         if (target == null || modJar == null || libsDir == null) {
-            System.err.println("Usage: BytecodeLinkVerifier --target <neoforge|forge> --mod-jar <jar> --libs-dir <dir> [--srg-mappings <tiny>] [--mixin-config <json>] [--refmap <json>]");
+            System.err.println("Usage: BytecodeLinkVerifier --target <neoforge|forge> --mod-jar <jar> --libs-dir <dir> [--extra-jar <jar>] [--srg-mappings <tiny>] [--mixin-config <json>] [--refmap <json>]");
             System.exit(2);
         }
 
         BytecodeLinkVerifier verifier = new BytecodeLinkVerifier();
-        boolean ok = verifier.run(target, Path.of(modJar), Path.of(libsDir),
+        boolean ok = verifier.run(target, Path.of(modJar), Path.of(libsDir), extraJars,
                 srgFile != null && !srgFile.isEmpty() ? Path.of(srgFile) : null,
                 mixinConfig, refmapFile);
         System.exit(ok ? 0 : 1);
@@ -223,7 +225,7 @@ public final class BytecodeLinkVerifier {
         return false;
     }
 
-    private boolean run(String target, Path modJar, Path libsDir, Path srgPath,
+    private boolean run(String target, Path modJar, Path libsDir, List<Path> extraJars, Path srgPath,
                         String mixinConfig, String refmapFile) throws Exception {
         SrgMappings srg = (srgPath != null) ? loadTinyV2SrgMappings(srgPath) : null;
 
@@ -232,6 +234,11 @@ public final class BytecodeLinkVerifier {
         for (File jar : depJars) {
             boolean isNamedMc = "forge".equals(target) && jar.getName().equals("forge-1.20.1-minecraft-merged.jar");
             indexJar(jar.toPath(), isNamedMc, false);
+        }
+        for (Path extraJar : extraJars) {
+            if (Files.isRegularFile(extraJar)) {
+                indexJar(extraJar, false, false);
+            }
         }
 
         // 2. Translate named Forge MC merged jar symbols into true runtime SRG symbols

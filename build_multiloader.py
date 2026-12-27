@@ -63,6 +63,18 @@ EXPECTED_RECIPES = [
 
 CURIOS_SLOTS = ['charm', 'necklace', 'ring', 'spellbook']
 
+EXPECTED_BLOCK_TAGS = [
+    'beam_unbreakable',
+    'explosion_unbreakable',
+]
+
+EXPECTED_ENTITY_TYPE_TAGS = [
+    'gargantua_immune',
+    'spell_target_blacklist',
+    'time_dilation_immune',
+    'time_dilation_boss',
+]
+
 REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/lang/en_us.json',
     'assets/zoltraak_cinematic/lang/th_th.json',
@@ -79,13 +91,17 @@ REQUIRED_ASSETS = [
 NEOFORGE_ONLY_FILES = {
     'NeoForgePlatformHelper.java',
     'ModCinematicNetworking.java',
+    'ServerConfigSyncPayload.java',
     'ZoltraakSodiumConfig.java',
     'NeoForgeClientRenderHooks.java',
 }
 
 NEOFORGE_ONLY_CLASSES = [
     'com/frierenflight/zoltraakcinematic/platform/neoforge/NeoForgePlatformHelper.class',
+    'com/frierenflight/zoltraakcinematic/platform/neoforge/NeoForgePlatformHelper$QaFakePlayer.class',
     'com/frierenflight/zoltraakcinematic/network/ModCinematicNetworking.class',
+    'com/frierenflight/zoltraakcinematic/network/ServerConfigSyncPayload.class',
+    'com/frierenflight/zoltraakcinematic/network/ServerConfigSyncPayload$ClientHandler.class',
     'com/frierenflight/zoltraakcinematic/compat/sodium/ZoltraakSodiumConfig.class',
     'com/frierenflight/zoltraakcinematic/client/NeoForgeClientRenderHooks.class',
 ]
@@ -98,6 +114,18 @@ NEOFORGE_ONLY_BYTECODE_MARKERS = [
     b'ByteBufferBuilder',
     b'Matrix4fStack',
     b'ConfigEntryPointForge',
+    b'ICancellableEvent',
+]
+
+EXPECTED_PUBLIC_EVENTS = [
+    ('ZoltraakBeamImpactEvent', True),
+    ('DefenseBarrierAbsorbEvent', True),
+    ('DefenseBarrierBreakEvent', False),
+    ('GargantuaDetonateEvent', True),
+    ('ExplosionDetonateEvent', True),
+    ('FlightManaDrainEvent', True),
+    ('QualUnsealEvent', True),
+    ('QualPhaseChangeEvent', False),
 ]
 
 VANILLA_DAMAGE_MESSAGE_IDS = frozenset({
@@ -122,6 +150,9 @@ TARGET_SPECS = {
         'curios_tag_dir': 'data/curios/tags/item',
         'recipe_dir': f'data/{MOD_ID}/recipe',
         'recipe_result_key': 'id',
+        'block_tag_dir': f'data/{MOD_ID}/tags/block',
+        'entity_tag_dir': f'data/{MOD_ID}/tags/entity_type',
+        'loot_table_dir': f'data/{MOD_ID}/loot_table',
     },
     'forge': {
         'label': 'Forge 1.20.1',
@@ -134,6 +165,9 @@ TARGET_SPECS = {
         'curios_tag_dir': 'data/curios/tags/items',
         'recipe_dir': f'data/{MOD_ID}/recipes',
         'recipe_result_key': 'item',
+        'block_tag_dir': f'data/{MOD_ID}/tags/blocks',
+        'entity_tag_dir': f'data/{MOD_ID}/tags/entity_types',
+        'loot_table_dir': f'data/{MOD_ID}/loot_tables',
     },
 }
 
@@ -263,6 +297,30 @@ def adapt_common_source_for_forge(filename, code):
     code = code.replace('net.neoforged.neoforge.common.DeferredSpawnEggItem', 'net.minecraftforge.common.ForgeSpawnEggItem')
 
     # 5. Events & Bus
+    # IMPORTANT: Adapt ICancellableEvent -> @Cancelable BEFORE rewriting 'net.neoforged.bus.api.'!
+    if 'ICancellableEvent' in code:
+        code = code.replace(
+            'import net.neoforged.bus.api.ICancellableEvent;',
+            'import net.minecraftforge.eventbus.api.Cancelable;',
+        )
+
+        def _adapt_cancellable_decl(match):
+            prefix = match.group(1)
+            ifaces = [s.strip() for s in match.group(2).split(',') if s.strip()]
+            remaining = [s for s in ifaces if s != 'ICancellableEvent']
+            if len(remaining) == len(ifaces):
+                return match.group(0)
+            if remaining:
+                return f'@Cancelable\n{prefix}implements {", ".join(remaining)}'
+            return f'@Cancelable\n{prefix.rstrip()}'
+
+        code = re.sub(
+            r'(public\s+(?:(?:static|abstract|final)\s+)*class\s+\w+(?:<[^>{]+>)?\s+extends\s+[\w.$]+(?:<[^>{]+>)?\s+)implements\s+([^{]+?)(?=\s*\{)',
+            _adapt_cancellable_decl,
+            code,
+        )
+    code = code.replace('net.neoforged.fml.event.config.ModConfigEvent', 'net.minecraftforge.fml.event.config.ModConfigEvent')
+    code = code.replace('net.neoforged.neoforge.server.ServerLifecycleHooks', 'net.minecraftforge.server.ServerLifecycleHooks')
     code = code.replace(
         'import net.neoforged.neoforge.client.event.ClientTickEvent;\n',
         'import net.minecraftforge.event.TickEvent;\nimport net.minecraftforge.event.TickEvent.ClientTickEvent;\n',
@@ -512,6 +570,22 @@ def adapt_recipe_for_forge(raw_bytes):
     return (json.dumps(data, indent=2) + '\n').encode('utf-8')
 
 
+def adapt_forge_resource_path(rel_posix):
+    """Adapt a NeoForge 1.21.1 resource directory path (POSIX) into MC 1.20.1 Forge layout sequentially."""
+    path = rel_posix
+    if path.startswith('data/neoforge/tags/'):
+        path = 'data/forge/tags/' + path[len('data/neoforge/tags/'):]
+    if path == f'data/{MOD_ID}/recipe' or path.startswith(f'data/{MOD_ID}/recipe/'):
+        path = f'data/{MOD_ID}/recipes' + path[len(f'data/{MOD_ID}/recipe'):]
+    if path == f'data/{MOD_ID}/loot_table' or path.startswith(f'data/{MOD_ID}/loot_table/'):
+        path = f'data/{MOD_ID}/loot_tables' + path[len(f'data/{MOD_ID}/loot_table'):]
+    if path.startswith('data/'):
+        path = re.sub(r'/tags/item(?=/|$)', '/tags/items', path)
+        path = re.sub(r'/tags/block(?=/|$)', '/tags/blocks', path)
+        path = re.sub(r'/tags/entity_type(?=/|$)', '/tags/entity_types', path)
+    return path
+
+
 def copy_forge_resources(bin_dir):
     """Copy common resources adapted for MC 1.20.1, then apply Forge overrides."""
     common_res = os.path.join(BASE_DIR, 'src', 'main', 'resources')
@@ -521,15 +595,7 @@ def copy_forge_resources(bin_dir):
         for root, _, files in os.walk(common_res):
             rel = os.path.relpath(root, common_res)
             rel_posix = '' if rel == '.' else rel.replace(os.sep, '/')
-
-            if rel_posix == f'data/{MOD_ID}/recipe':
-                target_posix = f'data/{MOD_ID}/recipes'
-            elif rel_posix.startswith('data/neoforge/tags/'):
-                target_posix = rel_posix.replace('data/neoforge/tags/', 'data/forge/tags/', 1)
-            elif rel_posix.startswith('data/') and re.search(r'/tags/item(?=/|$)', rel_posix):
-                target_posix = re.sub(r'/tags/item(?=/|$)', '/tags/items', rel_posix)
-            else:
-                target_posix = rel_posix
+            target_posix = adapt_forge_resource_path(rel_posix)
 
             target_root = os.path.join(bin_dir, *target_posix.split('/')) if target_posix else bin_dir
             os.makedirs(target_root, exist_ok=True)
@@ -539,7 +605,7 @@ def copy_forge_resources(bin_dir):
                     continue
                 src = os.path.join(root, fname)
                 dst = os.path.join(target_root, fname)
-                if rel_posix == f'data/{MOD_ID}/recipe' and fname.endswith('.json'):
+                if (rel_posix == f'data/{MOD_ID}/recipe' or rel_posix.startswith(f'data/{MOD_ID}/recipe/')) and fname.endswith('.json'):
                     with open(src, 'rb') as rf:
                         adapted = adapt_recipe_for_forge(rf.read())
                     with open(dst, 'wb') as wf:
@@ -623,6 +689,18 @@ def deploy_jar(out_jar, label, jar_prefix, env_var, deploy_dirs=None):
 # ==============================================================================
 # 1. NEOFORGE 1.21.1 BUILDER
 # ==============================================================================
+def _find_neoforge_fallback_jars():
+    """Return shared Mojang compile-only JARs from libs_forge/ missing in libs/ (e.g., authlib)."""
+    libs_dir = os.path.join(BASE_DIR, 'libs')
+    existing = os.listdir(libs_dir) if os.path.isdir(libs_dir) else []
+    extras = []
+    if not any(f.lower().startswith('authlib') and f.lower().endswith('.jar') for f in existing):
+        candidate = os.path.join(BASE_DIR, 'libs_forge', 'authlib.jar')
+        if os.path.exists(candidate):
+            extras.append(candidate)
+    return extras
+
+
 def build_neoforge(deploy=False, deploy_dirs=None):
     """Compile and package the NeoForge 1.21.1 JAR."""
     print("\n==================================================")
@@ -633,7 +711,8 @@ def build_neoforge(deploy=False, deploy_dirs=None):
     bin_dir = os.path.join(BASE_DIR, 'build', 'neoforge', 'classes')
     nf_client = os.path.join(BASE_DIR, 'libs', 'neoforge-21.1.248-client.jar')
     nf_univ = os.path.join(BASE_DIR, 'libs', 'neoforge-21.1.248-universal.jar')
-    libs_cp = f"{nf_client}{os.pathsep}{nf_univ}{os.pathsep}" + os.path.join(BASE_DIR, 'libs', '*')
+    cp_parts = [nf_client, nf_univ, os.path.join(BASE_DIR, 'libs', '*')] + _find_neoforge_fallback_jars()
+    libs_cp = os.pathsep.join(cp_parts)
     src_dir = os.path.join(BASE_DIR, 'src', 'main', 'java')
     res_dir = os.path.join(BASE_DIR, 'src', 'main', 'resources')
 
@@ -1677,6 +1756,54 @@ def _verify_data_and_recipes(rep, z, names, target_key, spec):
         f"Damage type issues: {dmg_issues}",
     )
 
+    # Verify Datapack block & entity_type tags in loader-native singular/plural directories
+    block_tag_dir = spec['block_tag_dir']
+    entity_tag_dir = spec['entity_tag_dir']
+    wrong_block_dir = f'data/{MOD_ID}/tags/' + ('blocks/' if target_key == 'neoforge' else 'block/')
+    wrong_entity_dir = f'data/{MOD_ID}/tags/' + ('entity_types/' if target_key == 'neoforge' else 'entity_type/')
+    tag_issues = []
+    for tname in EXPECTED_BLOCK_TAGS:
+        tp = f'{block_tag_dir}/{tname}.json'
+        if tp not in names:
+            tag_issues.append(f"missing:{tp}")
+        else:
+            tdata = json.loads(z.read(tp).decode('utf-8'))
+            if not isinstance(tdata.get('values'), list):
+                tag_issues.append(f"invalid_values:{tp}")
+    for tname in EXPECTED_ENTITY_TYPE_TAGS:
+        tp = f'{entity_tag_dir}/{tname}.json'
+        if tp not in names:
+            tag_issues.append(f"missing:{tp}")
+        else:
+            tdata = json.loads(z.read(tp).decode('utf-8'))
+            if not isinstance(tdata.get('values'), list):
+                tag_issues.append(f"invalid_values:{tp}")
+    stale_tag_paths = [
+        n for n in names
+        if n.startswith(wrong_block_dir) or n.startswith(wrong_entity_dir)
+    ]
+    total_dp_tags = len(EXPECTED_BLOCK_TAGS) + len(EXPECTED_ENTITY_TYPE_TAGS)
+    rep.check(
+        not tag_issues and not stale_tag_paths,
+        f"Datapack gameplay tags: All {total_dp_tags} block/entity_type tags verified in {block_tag_dir}/ & {entity_tag_dir}/",
+        f"Datapack tag issues: issues={tag_issues}, wrong_dir={stale_tag_paths}",
+    )
+
+    # Verify Qual Boss vanilla loot table in loader-native loot_table/ vs loot_tables/ directory
+    loot_dir = spec['loot_table_dir']
+    wrong_loot_dir = f'data/{MOD_ID}/' + ('loot_tables/' if target_key == 'neoforge' else 'loot_table/')
+    qual_loot_path = f'{loot_dir}/entities/qual_boss.json'
+    stale_loot_paths = [n for n in names if n.startswith(wrong_loot_dir)]
+    qual_loot_ok = False
+    if qual_loot_path in names:
+        ql_data = json.loads(z.read(qual_loot_path).decode('utf-8'))
+        qual_loot_ok = isinstance(ql_data.get('pools'), list) and len(ql_data['pools']) >= 2
+    rep.check(
+        qual_loot_ok and not stale_loot_paths,
+        f"Boss loot table: {qual_loot_path} verified (Datapack / LootJS compatible, zero wrong-dir files)",
+        f"Boss loot table issue: path={qual_loot_path} ok={qual_loot_ok}, wrong_dir={stale_loot_paths}",
+    )
+
 
 def _verify_config_ui_parity(rep):
     """Verify every client config field is exposed across Vanilla, Sodium, and Embeddium settings screens."""
@@ -1768,6 +1895,9 @@ def _verify_bytecode_links(rep, target_key, spec, jar_file):
         '--libs-dir', libs_dir,
         '--mixin-config', spec['mixin_file'],
     ]
+    if target_key == 'neoforge':
+        for extra_jar in _find_neoforge_fallback_jars():
+            cmd.extend(['--extra-jar', extra_jar])
     if target_key == 'forge':
         cmd.extend(['--srg-mappings', os.path.join(BASE_DIR, 'tools', 'remapper', 'mappings-srg.tiny')])
     if spec['refmap_file']:
@@ -1824,7 +1954,7 @@ def run_java_unit_tests():
 
     nf_client = os.path.join(BASE_DIR, 'libs', 'neoforge-21.1.248-client.jar')
     nf_univ = os.path.join(BASE_DIR, 'libs', 'neoforge-21.1.248-universal.jar')
-    cp_entries = [prod_cp, nf_client, nf_univ, os.path.join(BASE_DIR, 'libs', '*')]
+    cp_entries = [prod_cp, nf_client, nf_univ, os.path.join(BASE_DIR, 'libs', '*')] + _find_neoforge_fallback_jars()
     for extra_jar in ('night-config-core.jar', 'night-config-toml.jar'):
         candidate = os.path.join(BASE_DIR, 'libs_forge', extra_jar)
         if os.path.exists(candidate):
@@ -1876,6 +2006,55 @@ def run_java_unit_tests():
 
 
 def _verify_loader_specifics(rep, z, names, target_key, spec):
+    # Verify all 8 public gameplay API events & S2C ServerBalanceSnapshot exist with proper cancellability metadata
+    event_issues = []
+    for ev_name, is_cancellable in EXPECTED_PUBLIC_EVENTS:
+        ev_cls = f'com/frierenflight/zoltraakcinematic/api/event/{ev_name}.class'
+        if ev_cls not in names:
+            event_issues.append(f"missing:{ev_name}")
+            continue
+        raw = z.read(ev_cls)
+        if is_cancellable:
+            expected_marker = b'Lnet/minecraftforge/eventbus/api/Cancelable;' if target_key == 'forge' else b'net/neoforged/bus/api/ICancellableEvent'
+            if expected_marker not in raw:
+                event_issues.append(f"cancel_marker:{ev_name}")
+        else:
+            if b'Lnet/minecraftforge/eventbus/api/Cancelable;' in raw or b'net/neoforged/bus/api/ICancellableEvent' in raw:
+                event_issues.append(f"unexpected_cancel_marker:{ev_name}")
+    rep.check(
+        not event_issues,
+        f"Public Gameplay Events API: All {len(EXPECTED_PUBLIC_EVENTS)} events verified in api/event/ (6 cancellable + 2 observational)",
+        f"Public Gameplay Events API issues: {event_issues}",
+    )
+
+    snap_ok = (
+        'com/frierenflight/zoltraakcinematic/config/ServerBalanceSnapshot.class' in names
+        and 'com/frierenflight/zoltraakcinematic/config/ServerBalanceSnapshot$BufCodec.class' in names
+        and (
+            ('com/frierenflight/zoltraakcinematic/forge/network/ForgeServerConfigSyncPacket.class' in names
+             and 'com/frierenflight/zoltraakcinematic/forge/network/ForgeServerConfigSyncPacket$ClientHandler.class' in names)
+            if target_key == 'forge'
+            else ('com/frierenflight/zoltraakcinematic/network/ServerConfigSyncPayload.class' in names
+                  and 'com/frierenflight/zoltraakcinematic/network/ServerConfigSyncPayload$ClientHandler.class' in names)
+        )
+    )
+    rep.check(
+        snap_ok,
+        f"S2C Config Sync ({spec['label']}): ServerBalanceSnapshot + isolated ClientHandler packet verified",
+        "S2C Config Sync packet or ServerBalanceSnapshot missing from JAR!",
+    )
+
+    qa_ok = (
+        'com/frierenflight/zoltraakcinematic/qa/QaMetrics.class' in names
+        and 'com/frierenflight/zoltraakcinematic/qa/ZoltraakServerSelfTest.class' in names
+        and 'com/frierenflight/zoltraakcinematic/platform/SelfTestPlayerHandle.class' in names
+    )
+    rep.check(
+        qa_ok,
+        f"Live-Server QA Harness ({spec['label']}): ZoltraakServerSelfTest + QaMetrics + SelfTestPlayerHandle verified",
+        "Live-Server QA Harness classes missing from JAR!",
+    )
+
     if target_key == 'forge':
         for cls_name in (
             'com/frierenflight/zoltraakcinematic/event/FlightController.class',
@@ -1890,7 +2069,11 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
                 f"Forge SRG remapping missing or class absent: {cls_name}",
             )
 
-        excluded_present = [c for c in NEOFORGE_ONLY_CLASSES if c in names]
+        excluded_prefixes = [c[:-6] + '$' for c in NEOFORGE_ONLY_CLASSES if c.endswith('.class') and '$' not in c]
+        excluded_present = sorted({
+            n for n in names
+            if n in NEOFORGE_ONLY_CLASSES or any(n.startswith(pref) for pref in excluded_prefixes)
+        })
         leaks = []
         for entry in sorted(n for n in names if n.endswith('.class')):
             data = z.read(entry)

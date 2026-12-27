@@ -281,7 +281,7 @@ public final class ExplosionChargeRenderer {
                     float stepPerTick = 1.0F / Math.max(20.0F, (float) ZoltraakCinematicConfig.getExplosionCastTimeTicks());
                     state.smoothedProgress = Mth.clamp(state.smoothedProgress + stepPerTick, 0.0F, 0.98F);
                 }
-                Vec3 rawTarget = ExplosionSpell.computeTargetPosition(mc.level, living, partial, ExplosionSpell.CAST_RANGE);
+                Vec3 rawTarget = ExplosionSpell.computeTargetPosition(mc.level, living, partial, ZoltraakCinematicConfig.getExplosionCastRange());
                 double dtSec = (state.lastTargetNanos > 0L)
                         ? Mth.clamp((nowNanos - state.lastTargetNanos) * 1.0e-9d, 0.0d, 0.1d)
                         : (1.0d / 60.0d);
@@ -300,7 +300,7 @@ public final class ExplosionChargeRenderer {
                     state.anchorCasterWorld = living.getPosition(partial);
                     state.anchorStaffWorld = ZoltraakCinematicBeamEntity.getStaffAnchorPos(living, partial);
                     state.anchorTargetWorld = state.smoothedTarget != null ? state.smoothedTarget
-                            : ExplosionSpell.computeTargetPosition(mc.level, living, partial, ExplosionSpell.CAST_RANGE);
+                            : ExplosionSpell.computeTargetPosition(mc.level, living, partial, ZoltraakCinematicConfig.getExplosionCastRange());
                 }
             }
 
@@ -433,7 +433,7 @@ public final class ExplosionChargeRenderer {
                 Vec3 targetWorld = releasing && state.anchorTargetWorld != null
                         ? state.anchorTargetWorld
                         : (state.smoothedTarget != null ? state.smoothedTarget
-                        : ExplosionSpell.computeTargetPosition(mc.level, caster, partial, ExplosionSpell.CAST_RANGE));
+                        : ExplosionSpell.computeTargetPosition(mc.level, caster, partial, ZoltraakCinematicConfig.getExplosionCastRange()));
 
                 Vec3 casterPos = casterWorld.subtract(camPos);
                 Vec3 staffRel = staffWorld.subtract(camPos);

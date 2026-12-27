@@ -2,15 +2,18 @@
 package com.frierenflight.zoltraakcinematic.entity;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakDamage;
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
 import io.redspace.ironsspellbooks.damage.DamageSources;
 import io.redspace.ironsspellbooks.entity.spells.AbstractMagicProjectile;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -21,6 +24,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.ClipContext;
@@ -29,15 +33,50 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class DefenseBarrierEntity extends Entity {
-    private static final EntityDataAccessor<CompoundTag> STATE =
-            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.COMPOUND_TAG);
+    private static final EntityDataAccessor<Integer> DATA_OWNER_ID =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_MODE =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_DURATION =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> DATA_CAPACITY =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_MAXIMUM =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Long> DATA_BIRTH_TICK =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Long> DATA_BREAK_TICK =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Long> DATA_DISSOLVE_TICK =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Long> DATA_UPGRADE_TICK =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Long> DATA_HIT_TICK =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Vector3f> DATA_NORMAL =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.VECTOR3);
+    private static final EntityDataAccessor<Vector3f> DATA_HIT_LOCAL =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.VECTOR3);
+    private static final EntityDataAccessor<Vector3f> DATA_HIT_UV =
+            SynchedEntityData.defineId(DefenseBarrierEntity.class, EntityDataSerializers.VECTOR3);
+
+    /**
+     * Server-only per-dimension registry of active barrier entity IDs for O(1) fast-path skips
+     * in global damage hooks and projectile scans. Mutated strictly on {@link ServerLevel} so
+     * shared-JVM client entity removals / unloads can never corrupt server state.
+     */
+    private static final com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks.ActiveIdRegistry<ResourceKey<Level>> ACTIVE_BARRIERS =
+            new com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks.ActiveIdRegistry<>();
 
     public static final double CELL_RADIUS = com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.CELL_RADIUS;
     public static final double BARRIER_RADIUS = com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.BARRIER_RADIUS;
@@ -51,6 +90,29 @@ public final class DefenseBarrierEntity extends Entity {
         return com.frierenflight.zoltraakcinematic.logic.BarrierGeometry.isPerimeterCell(cell);
     }
 
+    public static boolean hasActiveBarriers(Level level) {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return true;
+        }
+        return ACTIVE_BARRIERS.hasAnyAlive(serverLevel.dimension(), id -> {
+            Entity e = serverLevel.getEntity(id);
+            return e instanceof DefenseBarrierEntity barrier
+                    && !barrier.isRemoved()
+                    && !barrier.isDissolving()
+                    && barrier.capacity() > 0.0F;
+        });
+    }
+
+    public static void clearLevel(ServerLevel level) {
+        if (level != null) {
+            ACTIVE_BARRIERS.clearKey(level.dimension());
+        }
+    }
+
+    public static void clearAll() {
+        ACTIVE_BARRIERS.clearAll();
+    }
+
     private UUID ownerUUID;
     private VisualPose lastVisualPose;
 
@@ -59,6 +121,30 @@ public final class DefenseBarrierEntity extends Entity {
         this.noPhysics = true;
         this.setNoGravity(true);
         this.noCulling = true;
+    }
+
+    public void onJoinServerLevel(ServerLevel serverLevel) {
+        if (serverLevel != null && !this.isRemoved() && this.capacity() > 0.0F && !isDissolving()) {
+            ACTIVE_BARRIERS.register(serverLevel.dimension(), this.getId());
+        }
+    }
+
+    public void onLeaveServerLevel(ServerLevel serverLevel) {
+        if (serverLevel != null) {
+            ACTIVE_BARRIERS.unregister(serverLevel.dimension(), this.getId());
+        }
+    }
+
+    private void registerActiveBarrier() {
+        if (this.level() instanceof ServerLevel serverLevel && !this.isRemoved()) {
+            ACTIVE_BARRIERS.register(serverLevel.dimension(), this.getId());
+        }
+    }
+
+    private void unregisterActiveBarrier() {
+        if (this.level() instanceof ServerLevel serverLevel) {
+            ACTIVE_BARRIERS.unregister(serverLevel.dimension(), this.getId());
+        }
     }
 
     @Override
@@ -93,7 +179,7 @@ public final class DefenseBarrierEntity extends Entity {
     }
 
     public static DefenseBarrierEntity create(ServerLevel level, LivingEntity caster, float capacity, int mode) {
-        int defaultDuration = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrierDurationTicks();
+        int defaultDuration = ZoltraakCinematicConfig.getBarrierDurationTicks();
         return create(level, caster, capacity, mode, defaultDuration);
     }
 
@@ -101,22 +187,22 @@ public final class DefenseBarrierEntity extends Entity {
         DefenseBarrierEntity entity = new DefenseBarrierEntity(ModCinematicEntities.DEFENSE_BARRIER.get(), level);
         entity.ownerUUID = caster.getUUID();
 
-        float scaledCapacity = capacity * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrierHpScale();
-
-        CompoundTag tag = new CompoundTag();
-        tag.putInt("Owner", caster.getId());
-        tag.putFloat("Capacity", scaledCapacity);
-        tag.putFloat("Maximum", scaledCapacity);
-        tag.putLong("Birth", level.getGameTime());
-        tag.putInt("Duration", duration);
-        tag.putInt("Mode", mode);
-
+        float scaledCapacity = capacity * (float) ZoltraakCinematicConfig.getBarrierHpScale();
         Vec3 look = caster.getLookAngle().normalize();
-        tag.putDouble("NX", look.x);
-        tag.putDouble("NY", look.y);
-        tag.putDouble("NZ", look.z);
 
-        entity.entityData.set(STATE, tag);
+        entity.entityData.set(DATA_OWNER_ID, caster.getId());
+        entity.entityData.set(DATA_MODE, mode);
+        entity.entityData.set(DATA_DURATION, duration);
+        entity.entityData.set(DATA_CAPACITY, scaledCapacity);
+        entity.entityData.set(DATA_MAXIMUM, scaledCapacity);
+        entity.entityData.set(DATA_BIRTH_TICK, level.getGameTime());
+        entity.entityData.set(DATA_BREAK_TICK, -1L);
+        entity.entityData.set(DATA_DISSOLVE_TICK, -1L);
+        entity.entityData.set(DATA_UPGRADE_TICK, -1L);
+        entity.entityData.set(DATA_HIT_TICK, -1L);
+        entity.entityData.set(DATA_NORMAL, new Vector3f((float) look.x, (float) look.y, (float) look.z));
+        entity.entityData.set(DATA_HIT_LOCAL, new Vector3f(0.0F, 0.0F, 0.0F));
+        entity.entityData.set(DATA_HIT_UV, new Vector3f(0.0F, 0.0F, 0.0F));
 
         if (mode == MODE_DOME) {
             entity.setPos(caster.getX(), caster.getY() + 0.9, caster.getZ());
@@ -130,7 +216,7 @@ public final class DefenseBarrierEntity extends Entity {
     }
 
     public static DefenseBarrierEntity find(LivingEntity owner) {
-        if (owner == null) return null;
+        if (owner == null || !hasActiveBarriers(owner.level())) return null;
         for (DefenseBarrierEntity e : owner.level().getEntitiesOfClass(DefenseBarrierEntity.class, owner.getBoundingBox().inflate(10.0))) {
             if (e.active() && (owner.getUUID().equals(e.ownerUUID) || e.owner() == owner)) {
                 return e;
@@ -141,9 +227,9 @@ public final class DefenseBarrierEntity extends Entity {
 
     public LivingEntity owner() {
         if (!(this.level() instanceof ServerLevel serverLevel)) {
-            CompoundTag t = this.entityData.get(STATE);
-            if (t.contains("Owner")) {
-                Entity e = this.level().getEntity(t.getInt("Owner"));
+            int id = this.entityData.get(DATA_OWNER_ID);
+            if (id >= 0) {
+                Entity e = this.level().getEntity(id);
                 return e instanceof LivingEntity living ? living : null;
             }
             return null;
@@ -153,38 +239,36 @@ public final class DefenseBarrierEntity extends Entity {
     }
 
     public float capacity() {
-        return this.entityData.get(STATE).getFloat("Capacity");
+        return this.entityData.get(DATA_CAPACITY);
     }
 
     public float maximum() {
-        return Math.max(1.0F, this.entityData.get(STATE).getFloat("Maximum"));
+        return Math.max(1.0F, this.entityData.get(DATA_MAXIMUM));
     }
 
     public int mode() {
-        return this.entityData.get(STATE).getInt("Mode");
+        return this.entityData.get(DATA_MODE);
     }
 
     public float age(float partial) {
-        CompoundTag t = this.entityData.get(STATE);
-        long birth = t.contains("Birth") ? t.getLong("Birth") : (t.contains("Start") ? t.getLong("Start") : this.level().getGameTime());
-        return (float) (this.level().getGameTime() - birth) + partial;
+        long birth = this.entityData.get(DATA_BIRTH_TICK);
+        long ref = (birth >= 0L) ? birth : this.level().getGameTime();
+        return (float) (this.level().getGameTime() - ref) + partial;
     }
 
     public boolean isDissolving() {
-        CompoundTag t = this.entityData.get(STATE);
-        return t.contains("Break") || t.contains("Dissolve");
+        return this.entityData.get(DATA_BREAK_TICK) >= 0L || this.entityData.get(DATA_DISSOLVE_TICK) >= 0L;
     }
 
     /** Returns {@code true} when the barrier shattered from damage rather than peacefully expiring. */
     public boolean isBroken() {
-        CompoundTag t = this.entityData.get(STATE);
-        return t.contains("Break") || this.capacity() <= 0.001F;
+        return this.entityData.get(DATA_BREAK_TICK) >= 0L || this.capacity() <= 0.001F;
     }
 
     /** Ticks elapsed since upgrading from a directional shield into a 360-degree dome (100 if spawned as dome). */
     public float upgradeAge(float partial) {
-        CompoundTag t = this.entityData.get(STATE);
-        return t.contains("UpgradeTick") ? (float) (this.level().getGameTime() - t.getLong("UpgradeTick")) + partial : 100.0F;
+        long upgradeTick = this.entityData.get(DATA_UPGRADE_TICK);
+        return upgradeTick >= 0L ? (float) (this.level().getGameTime() - upgradeTick) + partial : 100.0F;
     }
 
     public boolean active() {
@@ -193,8 +277,13 @@ public final class DefenseBarrierEntity extends Entity {
     }
 
     public Vec3 normal() {
-        CompoundTag t = this.entityData.get(STATE);
-        return new Vec3(t.getDouble("NX"), t.getDouble("NY"), t.getDouble("NZ")).normalize();
+        Vector3f n = this.entityData.get(DATA_NORMAL);
+        double lenSqr = (double) n.x * n.x + (double) n.y * n.y + (double) n.z * n.z;
+        if (lenSqr < 1.0E-6) {
+            return new Vec3(0.0, 0.0, 1.0);
+        }
+        double inv = 1.0 / Math.sqrt(lenSqr);
+        return new Vec3(n.x * inv, n.y * inv, n.z * inv);
     }
 
     public Vec3 right() {
@@ -208,42 +297,48 @@ public final class DefenseBarrierEntity extends Entity {
     }
 
     public float hitAge(float partial) {
-        CompoundTag t = this.entityData.get(STATE);
-        return t.contains("Hit") ? (float) (this.level().getGameTime() - t.getLong("Hit")) + partial : 100.0F;
+        long hitTick = this.entityData.get(DATA_HIT_TICK);
+        return hitTick >= 0L ? (float) (this.level().getGameTime() - hitTick) + partial : 100.0F;
     }
 
     public Vec3 hitPoint() {
-        CompoundTag t = this.entityData.get(STATE);
-        return new Vec3(t.getDouble("HX"), t.getDouble("HY"), t.getDouble("HZ"));
+        Vector3f local = this.entityData.get(DATA_HIT_LOCAL);
+        return this.position().add(local.x, local.y, local.z);
     }
 
     public float fade(float partial) {
-        CompoundTag t = this.entityData.get(STATE);
-        if (t.contains("Break")) {
-            return Math.max(0.0F, 1.0F - ((float) (this.level().getGameTime() - t.getLong("Break")) + partial) / 12.0F);
-        } else if (t.contains("Dissolve")) {
-            return Math.max(0.0F, 1.0F - ((float) (this.level().getGameTime() - t.getLong("Dissolve")) + partial) / 12.0F);
-        } else {
-            int duration = t.contains("Duration") ? t.getInt("Duration") : 300;
-            float remaining = duration - this.age(partial);
-            if (remaining < 12.0F) {
-                return Math.max(0.0F, remaining / 12.0F);
-            }
-            return 1.0F;
+        long breakTick = this.entityData.get(DATA_BREAK_TICK);
+        if (breakTick >= 0L) {
+            return Mth.clamp(1.0F - ((float) (this.level().getGameTime() - breakTick) + partial) / 12.0F, 0.0F, 1.0F);
         }
+        long dissolveTick = this.entityData.get(DATA_DISSOLVE_TICK);
+        if (dissolveTick >= 0L) {
+            return Mth.clamp(1.0F - ((float) (this.level().getGameTime() - dissolveTick) + partial) / 12.0F, 0.0F, 1.0F);
+        }
+        int duration = this.entityData.get(DATA_DURATION);
+        if (duration <= 0) {
+            duration = 300;
+        }
+        float remaining = duration - this.age(partial);
+        if (remaining < 12.0F) {
+            return Mth.clamp(remaining / 12.0F, 0.0F, 1.0F);
+        }
+        return 1.0F;
     }
 
     public void refresh(float newCapacity, int desiredMode, int newDuration) {
-        float scaledCapacity = newCapacity * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrierHpScale();
-        CompoundTag t = this.entityData.get(STATE).copy();
-        t.putLong("Birth", this.level().getGameTime());
-        t.remove("Dissolve");
-        t.remove("Break");
-        t.putInt("Mode", desiredMode);
-        t.putInt("Duration", newDuration);
-        t.putFloat("Capacity", Math.max(capacity(), scaledCapacity));
-        t.putFloat("Maximum", Math.max(maximum(), scaledCapacity));
-        this.entityData.set(STATE, t);
+        float scaledCapacity = newCapacity * (float) ZoltraakCinematicConfig.getBarrierHpScale();
+        this.entityData.set(DATA_BIRTH_TICK, this.level().getGameTime());
+        this.entityData.set(DATA_BREAK_TICK, -1L);
+        this.entityData.set(DATA_DISSOLVE_TICK, -1L);
+        if (desiredMode == MODE_DIRECTIONAL) {
+            this.entityData.set(DATA_UPGRADE_TICK, -1L);
+        }
+        this.entityData.set(DATA_MODE, desiredMode);
+        this.entityData.set(DATA_DURATION, newDuration);
+        this.entityData.set(DATA_CAPACITY, Math.max(capacity(), scaledCapacity));
+        this.entityData.set(DATA_MAXIMUM, Math.max(maximum(), scaledCapacity));
+        registerActiveBarrier();
         if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.1F, 1.5F);
             serverLevel.playSound(null, this.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.8F, 1.8F);
@@ -254,16 +349,14 @@ public final class DefenseBarrierEntity extends Entity {
      * Converts an active directional barrier into a 360-degree dome without restoring lost health or extending duration.
      */
     public void upgradeToDome(float newDomeCapacity) {
-        float scaledDomeMax = newDomeCapacity * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrierHpScale();
-        CompoundTag t = this.entityData.get(STATE).copy();
-        float oldMax = Math.max(1.0F, t.getFloat("Maximum"));
-        float oldCap = Math.max(0.0F, t.getFloat("Capacity"));
+        float scaledDomeMax = newDomeCapacity * (float) ZoltraakCinematicConfig.getBarrierHpScale();
+        float oldMax = Math.max(1.0F, this.entityData.get(DATA_MAXIMUM));
+        float oldCap = Math.max(0.0F, this.entityData.get(DATA_CAPACITY));
         float remainingFraction = Mth.clamp(oldCap / oldMax, 0.0F, 1.0F);
-        t.putInt("Mode", MODE_DOME);
-        t.putLong("UpgradeTick", this.level().getGameTime());
-        t.putFloat("Maximum", scaledDomeMax);
-        t.putFloat("Capacity", Math.min(oldCap, scaledDomeMax * remainingFraction));
-        this.entityData.set(STATE, t);
+        this.entityData.set(DATA_MODE, MODE_DOME);
+        this.entityData.set(DATA_UPGRADE_TICK, this.level().getGameTime());
+        this.entityData.set(DATA_MAXIMUM, scaledDomeMax);
+        this.entityData.set(DATA_CAPACITY, Math.min(oldCap, scaledDomeMax * remainingFraction));
         if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.3F, 1.5F);
             serverLevel.playSound(null, this.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.9F, 1.8F);
@@ -272,9 +365,8 @@ public final class DefenseBarrierEntity extends Entity {
 
     public void dismiss() {
         if (this.active() && this.level() instanceof ServerLevel) {
-            CompoundTag copy = this.entityData.get(STATE).copy();
-            copy.putLong("Dissolve", this.level().getGameTime());
-            this.entityData.set(STATE, copy);
+            this.entityData.set(DATA_DISSOLVE_TICK, this.level().getGameTime());
+            unregisterActiveBarrier();
         }
     }
 
@@ -309,20 +401,15 @@ public final class DefenseBarrierEntity extends Entity {
     }
 
     public Vec3 visualHit(VisualPose pose) {
-        CompoundTag t = this.entityData.get(STATE);
-        if (!t.contains("Hit")) {
+        if (this.entityData.get(DATA_HIT_TICK) < 0L) {
             return Vec3.ZERO;
         }
         if (this.mode() == MODE_DOME) {
-            if (t.contains("HitX") && t.contains("HitY") && t.contains("HitZ")) {
-                return new Vec3(t.getDouble("HitX"), t.getDouble("HitY"), t.getDouble("HitZ"));
-            }
-            return this.hitPoint().subtract(this.position());
+            Vector3f local = this.entityData.get(DATA_HIT_LOCAL);
+            return new Vec3(local.x, local.y, local.z);
         }
-        Vec3 diff = this.hitPoint().subtract(this.position());
-        double x = t.contains("HitU") ? t.getDouble("HitU") : diff.dot(this.right());
-        double y = t.contains("HitV") ? t.getDouble("HitV") : diff.dot(this.up());
-        return pose.right().scale(x).add(pose.up().scale(y));
+        Vector3f uv = this.entityData.get(DATA_HIT_UV);
+        return pose.right().scale(uv.x).add(pose.up().scale(uv.y));
     }
 
     /**
@@ -359,7 +446,13 @@ public final class DefenseBarrierEntity extends Entity {
 
     public boolean friendly(Entity source) {
         LivingEntity c = this.owner();
-        return source != null && c != null && (source == c || source.isAlliedTo(c) || c.isAlliedTo(source) || DamageSources.isFriendlyFireBetween(source, c));
+        if (source == null || c == null) {
+            return false;
+        }
+        if (source == c || source.isAlliedTo(c) || c.isAlliedTo(source) || DamageSources.isFriendlyFireBetween(source, c)) {
+            return true;
+        }
+        return source instanceof Player sp && c instanceof Player cp && !sp.canHarmPlayer(cp);
     }
 
     public float absorb(float amount, Vec3 point) {
@@ -367,28 +460,35 @@ public final class DefenseBarrierEntity extends Entity {
             return 0.0F;
         }
 
-        float taken = Math.min(this.capacity(), amount);
-        CompoundTag t = this.entityData.get(STATE).copy();
-        float newCap = this.capacity() - taken;
-        t.putFloat("Capacity", newCap);
-        t.putLong("Hit", this.level().getGameTime());
-        t.putDouble("HX", point.x);
-        t.putDouble("HY", point.y);
-        t.putDouble("HZ", point.z);
+        if (this.level() instanceof ServerLevel serverLevel) {
+            com.frierenflight.zoltraakcinematic.api.event.DefenseBarrierAbsorbEvent absorbEvent =
+                    new com.frierenflight.zoltraakcinematic.api.event.DefenseBarrierAbsorbEvent(
+                            serverLevel, this, this.owner(), point, amount
+                    );
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(absorbEvent);
+            if (absorbEvent.isCanceled()) {
+                return 0.0F;
+            }
+            amount = absorbEvent.getAbsorbAmount();
+            if (amount <= 0.0F) {
+                return 0.0F;
+            }
+        }
 
+        float taken = Math.min(this.capacity(), amount);
+        float newCap = this.capacity() - taken;
         Vec3 localHit = point.subtract(this.position());
-        t.putDouble("HitX", localHit.x);
-        t.putDouble("HitY", localHit.y);
-        t.putDouble("HitZ", localHit.z);
-        t.putDouble("HitU", localHit.dot(this.right()));
-        t.putDouble("HitV", localHit.dot(this.up()));
+
+        this.entityData.set(DATA_CAPACITY, newCap);
+        this.entityData.set(DATA_HIT_TICK, this.level().getGameTime());
+        this.entityData.set(DATA_HIT_LOCAL, new Vector3f((float) localHit.x, (float) localHit.y, (float) localHit.z));
+        this.entityData.set(DATA_HIT_UV, new Vector3f((float) localHit.dot(this.right()), (float) localHit.dot(this.up()), 0.0F));
 
         boolean broken = newCap <= 0.001f;
         if (broken) {
-            t.putLong("Break", this.level().getGameTime());
+            this.entityData.set(DATA_BREAK_TICK, this.level().getGameTime());
+            unregisterActiveBarrier();
         }
-
-        this.entityData.set(STATE, t);
 
         if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.playSound(
@@ -401,6 +501,11 @@ public final class DefenseBarrierEntity extends Entity {
             );
             if (broken) {
                 serverLevel.playSound(null, point.x, point.y, point.z, SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 1.0F, 1.2F);
+                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(
+                        new com.frierenflight.zoltraakcinematic.api.event.DefenseBarrierBreakEvent(
+                                serverLevel, this, this.owner(), point, taken
+                        )
+                );
             }
         }
 
@@ -410,17 +515,13 @@ public final class DefenseBarrierEntity extends Entity {
     private void follow(LivingEntity caster) {
         Vec3 n = caster.getLookAngle().normalize();
         this.setPos(this.clippedCenter(caster, caster.getEyePosition(), n));
-        CompoundTag current = this.entityData.get(STATE);
-        double dx = n.x - current.getDouble("NX");
-        double dy = n.y - current.getDouble("NY");
-        double dz = n.z - current.getDouble("NZ");
-        // Skip full CompoundTag copy & SynchedEntityData dirtiness unless normal changed noticeably
-        if (!current.contains("NX") || (dx * dx + dy * dy + dz * dz) > 2.5E-5) {
-            CompoundTag t = current.copy();
-            t.putDouble("NX", n.x);
-            t.putDouble("NY", n.y);
-            t.putDouble("NZ", n.z);
-            this.entityData.set(STATE, t);
+        Vector3f current = this.entityData.get(DATA_NORMAL);
+        double dx = n.x - current.x;
+        double dy = n.y - current.y;
+        double dz = n.z - current.z;
+        // Skip dirtying DATA_NORMAL on micro mouse jitter (~1.8 deg threshold); client visualPose tracks owner live
+        if ((dx * dx + dy * dy + dz * dz) > 1.0E-3) {
+            this.entityData.set(DATA_NORMAL, new Vector3f((float) n.x, (float) n.y, (float) n.z));
         }
     }
 
@@ -431,63 +532,54 @@ public final class DefenseBarrierEntity extends Entity {
         if (this.level() instanceof ServerLevel serverLevel) {
             LivingEntity caster = this.owner();
             if (caster != null && caster.isAlive() && !caster.isSpectator() && this.fade(0.0F) > 0.0F) {
-                CompoundTag stateTag = this.entityData.get(STATE);
-                if (!stateTag.contains("Owner") || stateTag.getInt("Owner") != caster.getId()) {
-                    CompoundTag syncedOwner = stateTag.copy();
-                    syncedOwner.putInt("Owner", caster.getId());
-                    this.entityData.set(STATE, syncedOwner);
-                    stateTag = syncedOwner;
+                if (this.entityData.get(DATA_OWNER_ID) != caster.getId()) {
+                    this.entityData.set(DATA_OWNER_ID, caster.getId());
                 }
-                int duration = stateTag.contains("Duration") ? stateTag.getInt("Duration") : 300;
+                int duration = this.entityData.get(DATA_DURATION);
+                if (duration <= 0) {
+                    duration = 300;
+                }
 
                 // When duration is reached, start graceful dissolve
-                if (this.age(0.0F) >= duration && !stateTag.contains("Dissolve") && !stateTag.contains("Break")) {
-                    CompoundTag copy = stateTag.copy();
-                    copy.putLong("Dissolve", this.level().getGameTime());
-                    this.entityData.set(STATE, copy);
+                if (this.age(0.0F) >= duration && !isDissolving()) {
+                    this.entityData.set(DATA_DISSOLVE_TICK, this.level().getGameTime());
+                    unregisterActiveBarrier();
                 }
 
                 if (this.active()) {
+                    registerActiveBarrier();
                     if (mode() == MODE_DOME) {
                         this.setPos(caster.getX(), caster.getY() + 0.9, caster.getZ());
                     } else {
                         this.follow(caster);
                     }
 
-                    double checkRadius = mode() == MODE_DOME ? DOME_RADIUS + 2.0 : BARRIER_RADIUS + 2.5;
-                    for (Projectile p : serverLevel.getEntitiesOfClass(Projectile.class, this.getBoundingBox().inflate(checkRadius))) {
-                        if (!p.isRemoved() && !this.friendly(p.getOwner())) {
-                            if (p instanceof ZoltraakBarrageProjectileEntity stoppedBp && stoppedBp.isImpactStopped()) continue;
+                    boolean deflectArrows = ZoltraakCinematicConfig.isBarrierBlockArrows();
+                    boolean deflectMagic = ZoltraakCinematicConfig.isBarrierBlockMagic();
+                    if (deflectArrows || deflectMagic) {
+                        double checkRadius = mode() == MODE_DOME ? DOME_RADIUS + 2.0 : BARRIER_RADIUS + 2.5;
+                        for (Projectile p : serverLevel.getEntitiesOfClass(Projectile.class, this.getBoundingBox().inflate(checkRadius))) {
+                            // Barrage bolts already run tryInterceptBarrageBolt() along their movement vector each tick
+                            if (p instanceof ZoltraakBarrageProjectileEntity) continue;
+                            if (!p.isRemoved() && !this.friendly(p.getOwner())) {
+                                if (p instanceof AbstractArrow && !deflectArrows) continue;
+                                if (p instanceof AbstractMagicProjectile && !deflectMagic) continue;
 
-                            boolean deflectArrows = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isBarrierBlockArrows();
-                            boolean deflectMagic = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isBarrierBlockMagic();
-
-                            if (p instanceof AbstractArrow && !deflectArrows) continue;
-                            if ((p instanceof AbstractMagicProjectile || p instanceof ZoltraakBarrageProjectileEntity) && !deflectMagic) continue;
-
-                            Vec3 curPos = p.position();
-                            Vec3 nextPos = curPos.add(p.getDeltaMovement());
-                            Optional<Vec3> contact = this.intersection(curPos, nextPos);
-                            if (contact.isEmpty()) {
-                                contact = this.intersection(new Vec3(p.xo, p.yo, p.zo), curPos);
-                            }
-
-                            if (contact.isPresent()) {
-                                float pDmg = 6.0f;
-                                float barrageScale = 1.0f;
-                                if (p instanceof AbstractMagicProjectile m) {
-                                    pDmg = m.getDamage();
-                                } else if (p instanceof AbstractArrow arrow) {
-                                    pDmg = (float) (arrow.getBaseDamage() * p.getDeltaMovement().length());
-                                } else if (p instanceof ZoltraakBarrageProjectileEntity bp) {
-                                    barrageScale = (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageDamageScale();
-                                    pDmg = bp.getDamage() * barrageScale;
+                                Vec3 curPos = p.position();
+                                Vec3 nextPos = curPos.add(p.getDeltaMovement());
+                                Optional<Vec3> contact = this.intersection(curPos, nextPos);
+                                if (contact.isEmpty()) {
+                                    contact = this.intersection(new Vec3(p.xo, p.yo, p.zo), curPos);
                                 }
 
-                                // Corrupted Barrage shreds barrier capacity 1.5x faster and pierces 10% wither bleed.
-                                if (p instanceof ZoltraakBarrageProjectileEntity bp) {
-                                    applyBarrageBoltInterception(serverLevel, caster, bp, contact.get());
-                                } else {
+                                if (contact.isPresent()) {
+                                    float pDmg = 6.0f;
+                                    if (p instanceof AbstractMagicProjectile m) {
+                                        pDmg = m.getDamage();
+                                    } else if (p instanceof AbstractArrow arrow) {
+                                        pDmg = (float) (arrow.getBaseDamage() * p.getDeltaMovement().length());
+                                    }
+
                                     float absorbed = this.absorb(pDmg, contact.get());
                                     if (absorbed >= pDmg && pDmg > 0.0F) {
                                         p.discard();
@@ -500,19 +592,30 @@ public final class DefenseBarrierEntity extends Entity {
                             }
                         }
                     }
+                } else {
+                    unregisterActiveBarrier();
                 }
             } else {
+                unregisterActiveBarrier();
                 this.discard();
             }
         }
     }
 
+    @Override
+    public void remove(RemovalReason reason) {
+        unregisterActiveBarrier();
+        super.remove(reason);
+    }
+
     /**
      * Checks hostile active barriers along a barrage bolt's step segment so reactive barriers always
-     * receive Corrupted Barrage's 2x barrier shred and 25% Wither bleed regardless of entity tick order.
+     * receive Corrupted Barrage's 1.5x barrier shred and 10% Wither bleed regardless of entity tick order.
      */
     public static boolean tryInterceptBarrageBolt(ServerLevel serverLevel, ZoltraakBarrageProjectileEntity bolt, Vec3 from, Vec3 to) {
-        if (bolt == null || bolt.isImpactStopped() || !com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isBarrierBlockMagic()) {
+        if (bolt == null || bolt.isImpactStopped()
+                || !ZoltraakCinematicConfig.isBarrierBlockMagic()
+                || !hasActiveBarriers(serverLevel)) {
             return false;
         }
         List<DefenseBarrierEntity> barriers = serverLevel.getEntitiesOfClass(
@@ -538,14 +641,14 @@ public final class DefenseBarrierEntity extends Entity {
     }
 
     private void applyBarrageBoltInterception(ServerLevel serverLevel, LivingEntity caster, ZoltraakBarrageProjectileEntity bp, Vec3 contactPoint) {
-        float barrageScale = (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageDamageScale();
+        float barrageScale = (float) ZoltraakCinematicConfig.getBarrageDamageScale();
         float pDmg = bp.getDamage() * barrageScale;
         if (pDmg <= 0.0F) {
             bp.stopOnImpact(contactPoint);
             return;
         }
         boolean corruptedBolt = bp.black();
-        float barrierMult = corruptedBolt ? 1.5F : 1.0F;
+        float barrierMult = corruptedBolt ? (float) ZoltraakCinematicConfig.getCorruptedBarrierMultiplier() : 1.0F;
         float absorbed = this.absorb(pDmg * barrierMult, contactPoint);
         float remainingOrig = pDmg * Math.max(0.0F, 1.0F - absorbed / Math.max(0.001F, pDmg * barrierMult));
 
@@ -557,7 +660,7 @@ public final class DefenseBarrierEntity extends Entity {
                             ? ModCinematicSpells.CORRUPTED_BARRAGE.get().getDamageSource(bp, livingShooter)
                             : serverLevel.damageSources().magic();
                     ZoltraakDamage.runBypassingBarriers(() -> {
-                        if (ZoltraakDamage.apply(caster, bleedDmg, bleedSrc, ModCinematicSchools.ORDINARY_MAGIC.get(), true)) {
+                        if (ZoltraakDamage.apply(caster, bleedDmg, bleedSrc, ModCinematicSchools.ORDINARY_MAGIC.get(), true, bp.isCastByPlayer())) {
                             MobEffectInstance curWither = caster.getEffect(MobEffects.WITHER);
                             if (curWither == null || curWither.getDuration() < 20) {
                                 caster.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 0));
@@ -578,14 +681,53 @@ public final class DefenseBarrierEntity extends Entity {
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        builder.define(STATE, new CompoundTag());
+        builder.define(DATA_OWNER_ID, -1);
+        builder.define(DATA_MODE, MODE_DIRECTIONAL);
+        builder.define(DATA_DURATION, 240);
+        builder.define(DATA_CAPACITY, 1.0F);
+        builder.define(DATA_MAXIMUM, 1.0F);
+        builder.define(DATA_BIRTH_TICK, -1L);
+        builder.define(DATA_BREAK_TICK, -1L);
+        builder.define(DATA_DISSOLVE_TICK, -1L);
+        builder.define(DATA_UPGRADE_TICK, -1L);
+        builder.define(DATA_HIT_TICK, -1L);
+        builder.define(DATA_NORMAL, new Vector3f(0.0F, 0.0F, 1.0F));
+        builder.define(DATA_HIT_LOCAL, new Vector3f(0.0F, 0.0F, 0.0F));
+        builder.define(DATA_HIT_UV, new Vector3f(0.0F, 0.0F, 0.0F));
     }
 
     @Override
     protected void addAdditionalSaveData(CompoundTag t) {
-        CompoundTag stateCopy = this.entityData.get(STATE).copy();
-        stateCopy.remove("Owner"); // Never persist transient runtime Entity ID across reloads
-        t.put("State", stateCopy);
+        // Never persist transient runtime Entity ID across reloads
+        t.putInt("Mode", this.entityData.get(DATA_MODE));
+        t.putInt("Duration", this.entityData.get(DATA_DURATION));
+        t.putFloat("Capacity", this.entityData.get(DATA_CAPACITY));
+        t.putFloat("Maximum", this.entityData.get(DATA_MAXIMUM));
+        long birth = this.entityData.get(DATA_BIRTH_TICK);
+        if (birth >= 0L) t.putLong("Birth", birth);
+        long breakTick = this.entityData.get(DATA_BREAK_TICK);
+        if (breakTick >= 0L) t.putLong("Break", breakTick);
+        long dissolveTick = this.entityData.get(DATA_DISSOLVE_TICK);
+        if (dissolveTick >= 0L) t.putLong("Dissolve", dissolveTick);
+        long upgradeTick = this.entityData.get(DATA_UPGRADE_TICK);
+        if (upgradeTick >= 0L) t.putLong("UpgradeTick", upgradeTick);
+        long hitTick = this.entityData.get(DATA_HIT_TICK);
+        if (hitTick >= 0L) t.putLong("Hit", hitTick);
+
+        Vector3f n = this.entityData.get(DATA_NORMAL);
+        t.putFloat("NX", n.x);
+        t.putFloat("NY", n.y);
+        t.putFloat("NZ", n.z);
+
+        Vector3f hitLocal = this.entityData.get(DATA_HIT_LOCAL);
+        t.putFloat("HitX", hitLocal.x);
+        t.putFloat("HitY", hitLocal.y);
+        t.putFloat("HitZ", hitLocal.z);
+
+        Vector3f hitUv = this.entityData.get(DATA_HIT_UV);
+        t.putFloat("HitU", hitUv.x);
+        t.putFloat("HitV", hitUv.y);
+
         if (this.ownerUUID != null) {
             t.putUUID("Owner", this.ownerUUID);
         }
@@ -593,9 +735,42 @@ public final class DefenseBarrierEntity extends Entity {
 
     @Override
     protected void readAdditionalSaveData(CompoundTag t) {
-        CompoundTag stateCopy = t.getCompound("State").copy();
-        stateCopy.remove("Owner"); // Will be freshly resynced from ownerUUID in tick()
-        this.entityData.set(STATE, stateCopy);
+        // Support seamless migration from legacy monolithic "State" CompoundTag saves
+        CompoundTag src = t.contains("State", Tag.TAG_COMPOUND) ? t.getCompound("State") : t;
+
+        this.entityData.set(DATA_OWNER_ID, -1); // Freshly resynced from ownerUUID in tick()
+        this.entityData.set(DATA_MODE, src.getInt("Mode"));
+        this.entityData.set(DATA_DURATION, src.contains("Duration") ? src.getInt("Duration") : 240);
+        this.entityData.set(DATA_CAPACITY, src.getFloat("Capacity"));
+        this.entityData.set(DATA_MAXIMUM, Math.max(1.0F, src.getFloat("Maximum")));
+
+        long birth = src.contains("Birth") ? src.getLong("Birth") : (src.contains("Start") ? src.getLong("Start") : -1L);
+        this.entityData.set(DATA_BIRTH_TICK, birth);
+        this.entityData.set(DATA_BREAK_TICK, src.contains("Break") ? src.getLong("Break") : -1L);
+        this.entityData.set(DATA_DISSOLVE_TICK, src.contains("Dissolve") ? src.getLong("Dissolve") : -1L);
+        this.entityData.set(DATA_UPGRADE_TICK, src.contains("UpgradeTick") ? src.getLong("UpgradeTick") : -1L);
+        this.entityData.set(DATA_HIT_TICK, src.contains("Hit") ? src.getLong("Hit") : -1L);
+
+        float nx = src.contains("NX") ? (float) src.getDouble("NX") : 0.0F;
+        float ny = src.contains("NY") ? (float) src.getDouble("NY") : 0.0F;
+        float nz = src.contains("NZ") ? (float) src.getDouble("NZ") : 1.0F;
+        if ((nx * nx + ny * ny + nz * nz) < 1.0E-6F) {
+            nz = 1.0F;
+        }
+        this.entityData.set(DATA_NORMAL, new Vector3f(nx, ny, nz));
+
+        float hx = src.contains("HitX") ? (float) src.getDouble("HitX")
+                : (src.contains("HX") ? (float) (src.getDouble("HX") - this.getX()) : 0.0F);
+        float hy = src.contains("HitY") ? (float) src.getDouble("HitY")
+                : (src.contains("HY") ? (float) (src.getDouble("HY") - this.getY()) : 0.0F);
+        float hz = src.contains("HitZ") ? (float) src.getDouble("HitZ")
+                : (src.contains("HZ") ? (float) (src.getDouble("HZ") - this.getZ()) : 0.0F);
+        this.entityData.set(DATA_HIT_LOCAL, new Vector3f(hx, hy, hz));
+
+        float hu = src.contains("HitU") ? (float) src.getDouble("HitU") : 0.0F;
+        float hv = src.contains("HitV") ? (float) src.getDouble("HitV") : 0.0F;
+        this.entityData.set(DATA_HIT_UV, new Vector3f(hu, hv, 0.0F));
+
         this.ownerUUID = t.hasUUID("Owner") ? t.getUUID("Owner") : null;
     }
 

@@ -75,4 +75,40 @@ public final class FlightMechanicsTest {
         assertFalse(FlightController.isAirborneForAutoFlight(false, false, false, false, false, true),
                 "Player on ladder/vine must not trigger auto-fly");
     }
+
+    @UnitTest
+    public void groundHeightCacheRefreshesOnDimensionTimeRollbackTtlAndMovement() {
+        // Fresh cache within 3 ticks and small movement -> reuse cached sample
+        assertFalse(FlightController.shouldRefreshGroundHeight(true, 103L, 100L, 10.5, 70.4, 20.5, 10.0, 70.0, 20.0),
+                "Within 4-tick TTL and small delta should reuse cached ground height");
+        // Dimension change must force immediate refresh
+        assertTrue(FlightController.shouldRefreshGroundHeight(false, 101L, 100L, 10.0, 70.0, 20.0, 10.0, 70.0, 20.0),
+                "Dimension change must invalidate cached ground height");
+        // World time rollback must force immediate refresh
+        assertTrue(FlightController.shouldRefreshGroundHeight(true, 99L, 100L, 10.0, 70.0, 20.0, 10.0, 70.0, 20.0),
+                "Tick rollback (nowTick < lastSampleTick) must invalidate cache");
+        // TTL expiry at 4 ticks
+        assertTrue(FlightController.shouldRefreshGroundHeight(true, 104L, 100L, 10.0, 70.0, 20.0, 10.0, 70.0, 20.0),
+                "4-tick TTL must trigger refresh");
+        // Vertical shift >= 1.5 blocks
+        assertTrue(FlightController.shouldRefreshGroundHeight(true, 101L, 100L, 10.0, 71.5, 20.0, 10.0, 70.0, 20.0),
+                "Vertical shift >= 1.5 blocks must trigger refresh");
+        // Horizontal shift >= 2.0 blocks (dx^2 + dz^2 >= 4.0)
+        assertTrue(FlightController.shouldRefreshGroundHeight(true, 101L, 100L, 12.0, 70.0, 20.0, 10.0, 70.0, 20.0),
+                "Horizontal shift >= 2.0 blocks must trigger refresh");
+    }
+
+    @UnitTest
+    public void flightDrainEventCacheRefreshesImmediatelyOnDimChangeRollbackAnd20Ticks() {
+        assertFalse(com.frierenflight.zoltraakcinematic.logic.SpellMath.shouldRefreshFlightDrainEvent(true, 100L, 100L),
+                "Same tick reuses cached 1Hz multiplier");
+        assertFalse(com.frierenflight.zoltraakcinematic.logic.SpellMath.shouldRefreshFlightDrainEvent(true, 119L, 100L),
+                "19 ticks elapsed still reuses cached multiplier");
+        assertTrue(com.frierenflight.zoltraakcinematic.logic.SpellMath.shouldRefreshFlightDrainEvent(true, 120L, 100L),
+                "20 ticks elapsed (1Hz) must refresh FlightManaDrainEvent");
+        assertTrue(com.frierenflight.zoltraakcinematic.logic.SpellMath.shouldRefreshFlightDrainEvent(false, 101L, 100L),
+                "Dimension change must refresh immediately with zero 19-tick lag");
+        assertTrue(com.frierenflight.zoltraakcinematic.logic.SpellMath.shouldRefreshFlightDrainEvent(true, 99L, 100L),
+                "Tick rollback must invalidate cache immediately");
+    }
 }

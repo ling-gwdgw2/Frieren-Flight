@@ -1,12 +1,17 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.event;
 
+import com.frierenflight.zoltraakcinematic.api.event.FlightManaDrainEvent;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
+import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import com.frierenflight.zoltraakcinematic.platform.Services;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects;
+import com.frierenflight.zoltraakcinematic.spell.FernBarrageSpell;
+import com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -15,11 +20,14 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,12 +42,37 @@ public final class FlightController {
     private static final Set<UUID> activeFlyers = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> landingProtection = ConcurrentHashMap.newKeySet();
 
+    private record CachedGroundHeight(ResourceKey<Level> dimension, double sampleX, double sampleY, double sampleZ,
+                                      long sampleTick, double heightAboveGround) {}
+    private static final Map<UUID, CachedGroundHeight> GROUND_HEIGHT_CACHE = new ConcurrentHashMap<>();
+
+    private record CachedFlightDrainMult(ResourceKey<Level> dimension, long sampleTick, float drainMultiplier) {}
+    private static final Map<UUID, CachedFlightDrainMult> FLIGHT_DRAIN_EVENT_CACHE = new ConcurrentHashMap<>();
+
     private FlightController() {
     }
 
     public static void clearAll() {
         activeFlyers.clear();
         landingProtection.clear();
+        GROUND_HEIGHT_CACHE.clear();
+        FLIGHT_DRAIN_EVENT_CACHE.clear();
+    }
+
+    /**
+     * Determines whether a cached ground-height raycast sample must be refreshed based on
+     * dimension changes, tick rollback/TTL (4 ticks), vertical shift (>= 1.5b), or horizontal shift (>= 2.0b).
+     */
+    public static boolean shouldRefreshGroundHeight(boolean sameDimension, long nowTick, long lastSampleTick,
+                                                    double curX, double curY, double curZ,
+                                                    double lastX, double lastY, double lastZ) {
+        if (!sameDimension || nowTick < lastSampleTick || (nowTick - lastSampleTick) >= 4L) {
+            return true;
+        }
+        double dx = curX - lastX;
+        double dy = curY - lastY;
+        double dz = curZ - lastZ;
+        return Math.abs(dy) >= 1.5 || (dx * dx + dz * dz) >= 4.0;
     }
 
     public static boolean isAirborneForAutoFlight(boolean onGround, boolean inWater, boolean inLava,
@@ -96,6 +129,8 @@ public final class FlightController {
         player.fallDistance = 0.0f;
         UUID id = player.getUUID();
         activeFlyers.add(id);
+        GROUND_HEIGHT_CACHE.remove(id);
+        FLIGHT_DRAIN_EVENT_CACHE.remove(id);
         landingProtection.remove(id);
         player.getPersistentData().remove(LANDING_PROT_TAG);
 
@@ -108,6 +143,8 @@ public final class FlightController {
     public static void disableFlight(ServerPlayer player) {
         UUID id = player.getUUID();
         activeFlyers.remove(id);
+        GROUND_HEIGHT_CACHE.remove(id);
+        FLIGHT_DRAIN_EVENT_CACHE.remove(id);
         if (!player.onGround()) {
             landingProtection.add(id);
             player.getPersistentData().putBoolean(LANDING_PROT_TAG, true);
@@ -128,6 +165,9 @@ public final class FlightController {
         if (player != null) {
             UUID id = player.getUUID();
             activeFlyers.remove(id);
+            GROUND_HEIGHT_CACHE.remove(id);
+            FLIGHT_DRAIN_EVENT_CACHE.remove(id);
+            FernBarrageSpell.clearAutoTarget(id);
             // Landing protection for players who legitimately disabled flight mid-air is persisted via NBT
             // (LANDING_PROT_TAG), so clear in-memory sets cleanly on logout to prevent unbounded leaks.
             landingProtection.remove(id);
@@ -135,6 +175,8 @@ public final class FlightController {
     }
 
     public static void onPlayerLoggedIn(ServerPlayer player) {
+        // Sync authoritative gameplay balance values to remote clients on login (single shared spot for both loaders)
+        Services.PLATFORM.syncServerConfig(player);
         if (player.hasEffect(ModCinematicMobEffects.FLIGHT)) {
             enableFlight(player);
         } else if (player.getPersistentData().getBoolean(LANDING_PROT_TAG)) {
@@ -169,6 +211,23 @@ public final class FlightController {
         }
 
         if (player.hasEffect(ModCinematicMobEffects.FLIGHT)) {
+            // Auto-disable Flight with safe Slow Falling if a non-Creative player enters a flight-disabled dimension
+            if (SpellRuleChecks.isFlightDimensionRestricted(player)) {
+                player.removeEffect(ModCinematicMobEffects.FLIGHT);
+                disableFlight(player);
+                int safeTicks = ZoltraakCinematicConfig.getEmptyManaSafeTicks();
+                if (safeTicks > 0) {
+                    player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, safeTicks, 0, false, false, false));
+                }
+                ServerLevel sl = player.serverLevel();
+                sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 1.0f, 1.4f);
+                player.displayClientMessage(
+                        Component.translatable("ui.zoltraak_cinematic.dimension_flight_disabled").withStyle(ChatFormatting.RED),
+                        true
+                );
+                return;
+            }
+
             if (!player.getAbilities().mayfly) {
                 player.getAbilities().mayfly = true;
                 player.onUpdateAbilities();
@@ -212,11 +271,9 @@ public final class FlightController {
                         speed, player.isSprinting(), scalingEnabled,
                         ZoltraakCinematicConfig.getSpeedCostPower(), ZoltraakCinematicConfig.getMaxSpeedScale());
 
-                // Exponential Altitude Multiplier (Height above ground)
+                // Exponential Altitude Multiplier (Height above ground, cached up to 4 ticks per player)
                 Vec3 start = player.position();
-                Vec3 end = new Vec3(start.x, Math.max(player.level().getMinBuildHeight(), start.y - 128.0), start.z);
-                BlockHitResult hit = player.level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, player));
-                double heightAboveGround = (hit.getType() == HitResult.Type.BLOCK) ? Math.max(0.0, start.y - hit.getLocation().y) : 128.0;
+                double heightAboveGround = sampleGroundHeightCached(player, start);
 
                 float drainThisTick = computeFlightDrainPerTick(
                         spellLevel, speed, verticalClimb, player.isSprinting(), heightAboveGround, scalingEnabled,
@@ -225,42 +282,47 @@ public final class FlightController {
                         ZoltraakCinematicConfig.getHeightCostPower(), ZoltraakCinematicConfig.getMaxHeightScale());
 
                 if (!player.isCreative()) {
-                    MagicData magicData = MagicData.getPlayerMagicData(player);
-                    float currentMana = magicData.getMana();
+                    float eventDrainMult = sampleFlightDrainMultiplierCached(player, spellLevel, heightAboveGround, drainThisTick);
+                    drainThisTick *= eventDrainMult;
 
-                    if (currentMana < drainThisTick) {
-                        // MANA DEPLETED! Collapse flight spell
-                        player.removeEffect(ModCinematicMobEffects.FLIGHT);
-                        disableFlight(player);
-                        magicData.setMana(0.0f);
-                        Services.PLATFORM.syncPlayerMana(player, magicData);
+                    if (drainThisTick > 0.0f) {
+                        MagicData magicData = MagicData.getPlayerMagicData(player);
+                        float currentMana = magicData.getMana();
 
-                        // Safe slow-falling buffer on empty mana
-                        int emergencyTicks = ZoltraakCinematicConfig.getEmptyManaSafeTicks();
-                        if (emergencyTicks > 0) {
-                            player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, emergencyTicks, 0, false, false, false));
-                        }
-
-                        ServerLevel sl = player.serverLevel();
-                        sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 1.2f, 1.6f);
-                        sl.playSound(null, player.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.PLAYERS, 0.8f, 1.4f);
-
-                        player.displayClientMessage(
-                                Component.translatable("ui.zoltraak_cinematic.flight_mana_depleted").withStyle(ChatFormatting.RED, ChatFormatting.BOLD),
-                                true
-                        );
-                        return;
-                    } else {
-                        magicData.setMana(currentMana - drainThisTick);
-                        if (player.tickCount % 4 == 0) {
+                        if (currentMana < drainThisTick) {
+                            // MANA DEPLETED! Collapse flight spell
+                            player.removeEffect(ModCinematicMobEffects.FLIGHT);
+                            disableFlight(player);
+                            magicData.setMana(0.0f);
                             Services.PLATFORM.syncPlayerMana(player, magicData);
+
+                            // Safe slow-falling buffer on empty mana
+                            int emergencyTicks = ZoltraakCinematicConfig.getEmptyManaSafeTicks();
+                            if (emergencyTicks > 0) {
+                                player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, emergencyTicks, 0, false, false, false));
+                            }
+
+                            ServerLevel sl = player.serverLevel();
+                            sl.playSound(null, player.blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.PLAYERS, 1.2f, 1.6f);
+                            sl.playSound(null, player.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.PLAYERS, 0.8f, 1.4f);
+
+                            player.displayClientMessage(
+                                    Component.translatable("ui.zoltraak_cinematic.flight_mana_depleted").withStyle(ChatFormatting.RED, ChatFormatting.BOLD),
+                                    true
+                            );
+                            return;
+                        } else {
+                            magicData.setMana(currentMana - drainThisTick);
+                            if (player.tickCount % 4 == 0) {
+                                Services.PLATFORM.syncPlayerMana(player, magicData);
+                            }
                         }
                     }
                 }
 
-                // Action Bar Flight HUD
+                // Action Bar Flight HUD (reflects FlightManaDrainEvent multiplier accurately)
                 if (ZoltraakCinematicConfig.isFlightHudEnabled() && player.tickCount % 8 == 0) {
-                    float drainPerSec = drainThisTick * 20.0f;
+                    float drainPerSec = player.isCreative() ? 0.0f : (drainThisTick * 20.0f);
                     Component hud = Component.translatable(
                             "ui.zoltraak_cinematic.flight_hud",
                             String.format(Locale.ROOT, "%.0f", drainPerSec),
@@ -276,5 +338,40 @@ public final class FlightController {
                 disableFlight(player);
             }
         }
+    }
+
+    private static float sampleFlightDrainMultiplierCached(ServerPlayer player, int spellLevel,
+                                                           double heightAboveGround, float baseDrainPerTick) {
+        UUID id = player.getUUID();
+        ResourceKey<Level> dim = player.level().dimension();
+        long nowTick = player.level().getGameTime();
+        CachedFlightDrainMult cached = FLIGHT_DRAIN_EVENT_CACHE.get(id);
+        if (cached != null && !SpellMath.shouldRefreshFlightDrainEvent(dim.equals(cached.dimension()), nowTick, cached.sampleTick())) {
+            return cached.drainMultiplier();
+        }
+        FlightManaDrainEvent event = new FlightManaDrainEvent(
+                player.serverLevel(), player, spellLevel, heightAboveGround, baseDrainPerTick);
+        NeoForge.EVENT_BUS.post(event);
+        float mult = event.isCanceled() ? 0.0f : event.getDrainMultiplier();
+        FLIGHT_DRAIN_EVENT_CACHE.put(id, new CachedFlightDrainMult(dim, nowTick, mult));
+        return mult;
+    }
+
+    private static double sampleGroundHeightCached(ServerPlayer player, Vec3 start) {
+        UUID id = player.getUUID();
+        ResourceKey<Level> dim = player.level().dimension();
+        long nowTick = player.level().getGameTime();
+        CachedGroundHeight cached = GROUND_HEIGHT_CACHE.get(id);
+        if (cached != null && !shouldRefreshGroundHeight(
+                dim.equals(cached.dimension()), nowTick, cached.sampleTick(),
+                start.x, start.y, start.z,
+                cached.sampleX(), cached.sampleY(), cached.sampleZ())) {
+            return cached.heightAboveGround();
+        }
+        Vec3 end = new Vec3(start.x, Math.max(player.level().getMinBuildHeight(), start.y - 128.0), start.z);
+        BlockHitResult hit = player.level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, player));
+        double heightAboveGround = (hit.getType() == HitResult.Type.BLOCK) ? Math.max(0.0, start.y - hit.getLocation().y) : 128.0;
+        GROUND_HEIGHT_CACHE.put(id, new CachedGroundHeight(dim, start.x, start.y, start.z, nowTick, heightAboveGround));
+        return heightAboveGround;
     }
 }

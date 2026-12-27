@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:wither_immune",
+    "#minecraft:dragon_immune",
+    "zoltraak_cinematic:qual_sealing_stone"
+  ]
+}

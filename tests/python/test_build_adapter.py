@@ -241,6 +241,183 @@ class TestResourceAndShaderAdaptations(unittest.TestCase):
             with open(dst, 'r', encoding='utf-8') as f:
                 self.assertEqual(f.read(), f'version="{bm.MOD_VERSION}"\n')
 
+    def test_adapt_forge_resource_path_sequential_rules(self):
+        self.assertEqual(
+            bm.adapt_forge_resource_path("data/zoltraak_cinematic/recipe"),
+            "data/zoltraak_cinematic/recipes",
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path("data/zoltraak_cinematic/loot_table/entities"),
+            "data/zoltraak_cinematic/loot_tables/entities",
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path("data/zoltraak_cinematic/tags/item"),
+            "data/zoltraak_cinematic/tags/items",
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path("data/zoltraak_cinematic/tags/block"),
+            "data/zoltraak_cinematic/tags/blocks",
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path("data/zoltraak_cinematic/tags/entity_type"),
+            "data/zoltraak_cinematic/tags/entity_types",
+        )
+        # Sequential replacement: neoforge -> forge AND singular -> plural in the same path
+        self.assertEqual(
+            bm.adapt_forge_resource_path("data/neoforge/tags/block/mineable"),
+            "data/forge/tags/blocks/mineable",
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path("data/neoforge/tags/entity_type"),
+            "data/forge/tags/entity_types",
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path("data/neoforge/tags/damage_type"),
+            "data/forge/tags/damage_type",
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path("assets/zoltraak_cinematic/shaders/core"),
+            "assets/zoltraak_cinematic/shaders/core",
+        )
+
+    def test_adapt_cancellable_event_and_config_hooks_for_forge(self):
+        src = (
+            "package com.frierenflight.zoltraakcinematic.api.event;\n"
+            "import net.neoforged.bus.api.Event;\n"
+            "import net.neoforged.bus.api.ICancellableEvent;\n"
+            "import net.neoforged.fml.event.config.ModConfigEvent;\n"
+            "import net.neoforged.neoforge.server.ServerLifecycleHooks;\n"
+            "public final class SampleCancellableEvent extends Event implements ICancellableEvent {\n"
+            "}\n"
+            "public class SubCancellableEvent extends SampleBaseEvent implements ICancellableEvent {\n"
+            "}\n"
+        )
+        out = bm.adapt_common_source_for_forge("SampleCancellableEvent.java", src)
+        self.assertIn("import net.minecraftforge.eventbus.api.Event;", out)
+        self.assertIn("import net.minecraftforge.eventbus.api.Cancelable;", out)
+        self.assertNotIn("ICancellableEvent", out)
+        self.assertIn("@Cancelable\npublic final class SampleCancellableEvent extends Event {", out)
+        self.assertIn("@Cancelable\npublic class SubCancellableEvent extends SampleBaseEvent {", out)
+        self.assertIn("import net.minecraftforge.fml.event.config.ModConfigEvent;", out)
+        self.assertIn("import net.minecraftforge.server.ServerLifecycleHooks;", out)
+
+    def test_run_server_test_log_analyzer_and_launch_cmd(self):
+        tools_dir = os.path.join(bm.BASE_DIR, "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import run_server_test as rst
+
+        # 1. Verify happy-path parsing + verdict
+        qa = rst.QaLogAnalyzer()
+        for line in (
+            '[12:00:01] [Server thread/INFO]: Done (4.210s)! For help, type "help"',
+            '[12:00:02] [Server thread/INFO]: [ZOLTRAAK-QA] PASS datapack_tags_and_loot (ok)',
+            '[12:00:09] [Server thread/INFO]: [ZOLTRAAK-QA] SELFTEST_COMPLETE passed=9 failed=0 total=9 status=PASS',
+            '[12:00:19] [Server thread/INFO]: [ZOLTRAAK-QA] STRESS raid: ticks=200 avg_mspt=11.40 p50_mspt=10.20 p95_mspt=18.20 max_mspt=27.90 server_avg_mspt=11.80 heap_delta_mb=+14.2 entities_after_cleanup=0',
+            '[12:00:19] [Server thread/INFO]: [ZOLTRAAK-QA] STRESS_COMPLETE preset=raid status=PASS',
+        ):
+            qa.feed(line)
+        ok, reasons = qa.evaluate(require_selftest=True, require_stress=True, max_p95_mspt=45.0)
+        self.assertTrue(ok, f"Expected PASS, got reasons={reasons}")
+        self.assertEqual(qa.stress_metrics["ticks"], 200)
+        self.assertAlmostEqual(qa.stress_metrics["p95_mspt"], 18.20, places=2)
+
+        # 2. Verify failure detection on high p95 MSPT, leaked entities, and fatal errors
+        ok_strict, strict_reasons = qa.evaluate(require_selftest=True, require_stress=True, max_p95_mspt=15.0)
+        self.assertFalse(ok_strict)
+        self.assertTrue(any("p95_mspt" in r for r in strict_reasons))
+
+        qa.feed("[12:00:20] [Server thread/ERROR]: java.lang.NoClassDefFoundError: net/minecraft/client/Minecraft")
+        ok_err, err_reasons = qa.evaluate(require_selftest=True, require_stress=True, max_p95_mspt=45.0)
+        self.assertFalse(ok_err)
+        self.assertTrue(any("fatal/mod ERROR" in r for r in err_reasons))
+
+        # 3. Verify launch command construction + numeric version sort on BOTH NeoForge & Forge directories
+        with tempfile.TemporaryDirectory() as td:
+            for ver in ("21.1.99", "21.1.266"):
+                nf_args = os.path.join(td, "libraries", "net", "neoforged", "neoforge", ver, "win_args.txt")
+                os.makedirs(os.path.dirname(nf_args), exist_ok=True)
+                with open(nf_args, "w", encoding="utf-8") as f:
+                    f.write("-cp dummy\n")
+            for ver in ("1.20.1-47.4.9", "1.20.1-47.4.32"):
+                fg_args = os.path.join(td, "libraries", "net", "minecraftforge", "forge", ver, "win_args.txt")
+                os.makedirs(os.path.dirname(fg_args), exist_ok=True)
+                with open(fg_args, "w", encoding="utf-8") as f:
+                    f.write("-cp dummy\n")
+            with open(os.path.join(td, "user_jvm_args.txt"), "w", encoding="utf-8") as f:
+                f.write("-Xmx4G\n")
+
+            nf_cmd = rst.build_launch_command(td, "neoforge", "zoltraak_qa_tmp", java_exe="java", is_windows=True)
+            self.assertEqual(nf_cmd[0], "java")
+            self.assertIn("@user_jvm_args.txt", nf_cmd)
+            self.assertTrue(any("21.1.266" in arg and arg.endswith("win_args.txt") for arg in nf_cmd))
+            self.assertEqual(nf_cmd[-3:], ["--world", "zoltraak_qa_tmp", "nogui"])
+
+            fg_cmd = rst.build_launch_command(td, "forge", "zoltraak_qa_tmp", java_exe="java", is_windows=True)
+            self.assertTrue(any("47.4.32" in arg and arg.endswith("win_args.txt") for arg in fg_cmd))
+            self.assertEqual(fg_cmd[-3:], ["--world", "zoltraak_qa_tmp", "nogui"])
+
+    def test_run_server_test_safety_and_multiline_analyzer(self):
+        import importlib.util
+
+        runner_path = os.path.join(bm.BASE_DIR, "tools", "run_server_test.py")
+        spec = importlib.util.spec_from_file_location("run_server_test_safety", runner_path)
+        rst = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rst)
+
+        # 1. Path traversal & live-world protection in validate_world_name
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "server.properties"), "w", encoding="utf-8") as f:
+                f.write("level-name=zoltraak_qa_live\n")
+            with open(os.path.join(td, "eula.txt"), "w", encoding="utf-8") as f:
+                f.write("eula = true\n")
+
+            self.assertTrue(rst.check_eula_accepted(td))
+            safe_path = rst.validate_world_name(td, "zoltraak_qa_tmp")
+            self.assertTrue(safe_path.endswith("zoltraak_qa_tmp"))
+
+            for bad_name in ("", ".", "..", "../escape", "world", "mods", "my_world", "zoltraak_qa_live", "zoltraak_qa_a/b"):
+                with self.assertRaises(ValueError, msg=f"Expected ValueError for unsafe world_name={bad_name!r}"):
+                    rst.validate_world_name(td, bad_name)
+
+        # 2. Multi-line mod stacktrace, non-zero exit code, selftest_fails, INFO benign probe, and --max-p95-mspt > 45.0
+        qa = rst.QaLogAnalyzer()
+        for line in (
+            '[12:00:01] [Server thread/INFO]: Optional probe ClassNotFoundException: com.example.OptionalDep',
+            '[12:00:02] [Server thread/INFO]: Done (3.5s)! For help, type "help"',
+            '[12:00:09] [Server thread/INFO]: [ZOLTRAAK-QA] SELFTEST_COMPLETE passed=9 failed=0 total=9 status=PASS',
+            '[12:00:19] [Server thread/INFO]: [ZOLTRAAK-QA] STRESS raid: ticks=200 avg_mspt=20.00 p50_mspt=18.00 p95_mspt=52.00 max_mspt=70.00 server_avg_mspt=15.00 heap_delta_mb=+10.0 entities_after_cleanup=0',
+            '[12:00:19] [Server thread/INFO]: [ZOLTRAAK-QA] STRESS_COMPLETE preset=raid status=FAIL',
+        ):
+            qa.feed(line)
+
+        # Benign INFO probe must not flag fatal_errors, and custom max_p95_mspt=60.0 must allow p95=52.0
+        ok_60, reasons_60 = qa.evaluate(require_selftest=True, require_stress=True, max_p95_mspt=60.0, exit_code=0)
+        self.assertTrue(ok_60, f"Expected PASS with max_p95_mspt=60.0, got {reasons_60}")
+
+        # Non-zero exit code must FAIL
+        ok_rc, reasons_rc = qa.evaluate(require_selftest=True, require_stress=True, max_p95_mspt=60.0, exit_code=1)
+        self.assertFalse(ok_rc)
+        self.assertTrue(any("exit code" in r for r in reasons_rc))
+
+        # Multi-line mod stacktrace frame must be caught as fatal
+        qa.feed("\tat com.frierenflight.zoltraakcinematic.entity.GargantuaEntity.tick(GargantuaEntity.java:555)")
+        ok_st, reasons_st = qa.evaluate(require_selftest=True, require_stress=True, max_p95_mspt=60.0, exit_code=0)
+        self.assertFalse(ok_st)
+        self.assertTrue(any("stacktrace" in r for r in reasons_st))
+
+        # Multi-interface generic ICancellableEvent adaptation check
+        generic_ev = (
+            "import net.neoforged.bus.api.Event;\n"
+            "import net.neoforged.bus.api.ICancellableEvent;\n"
+            "public final class CustomEv<T> extends Event implements Comparable<T>, ICancellableEvent {\n"
+            "}\n"
+        )
+        adapted_generic = bm.adapt_common_source_for_forge("CustomEv.java", generic_ev)
+        self.assertIn("@Cancelable", adapted_generic)
+        self.assertIn("implements Comparable<T>", adapted_generic)
+        self.assertNotIn("ICancellableEvent", adapted_generic)
+
 
 class TestStaticValidators(unittest.TestCase):
     def test_strip_glsl_comments_preserves_lines(self):

@@ -94,8 +94,11 @@ public class FlightMagicSpell extends AbstractSpell {
     @Override
     public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity caster, MagicData data) {
         if (caster != null && caster.hasEffect(ModCinematicMobEffects.FLIGHT)) {
-            // Turning off flight requires NO mana and can always be cast
+            // Turning off flight requires NO mana and is always permitted even in flight-disabled dimensions
             return true;
+        }
+        if (!SpellRuleChecks.canEnableFlight(level, caster)) {
+            return false;
         }
         return super.checkPreCastConditions(level, spellLevel, caster, data);
     }

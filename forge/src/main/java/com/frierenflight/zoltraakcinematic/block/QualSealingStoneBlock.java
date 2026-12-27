@@ -4,7 +4,6 @@ package com.frierenflight.zoltraakcinematic.block;
 import com.frierenflight.zoltraakcinematic.block.entity.QualSealingStoneBlockEntity;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicBlocks;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -79,10 +78,8 @@ public class QualSealingStoneBlock extends Block implements EntityBlock {
             if (tile.isUnsealing()) {
                 return InteractionResult.CONSUME;
             }
-
-            if (!level.isClientSide) {
-                tile.startUnsealing();
-                player.displayClientMessage(Component.translatable("message.zoltraak_cinematic.unsealing_started"), true);
+            if (!QualUnsealHelper.tryStartUnseal(level, pos, player, tile)) {
+                return InteractionResult.CONSUME;
             }
             return InteractionResult.SUCCESS;
         }

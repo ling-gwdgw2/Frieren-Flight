@@ -493,11 +493,15 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
     }
 
     private void transitionToPhase(int newPhase) {
+        int oldPhase = getPhase();
         setPhase(newPhase);
         phaseTransitionTimer = 30; // 1.5s visual charge
 
         if (this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
             serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.QUAL_PHASE_TRANSITION.get(), SoundSource.HOSTILE, 1.8f, 1.0f);
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(
+                    new com.frierenflight.zoltraakcinematic.api.event.QualPhaseChangeEvent(serverLevel, this, oldPhase, newPhase)
+            );
         }
         triggerTeleportFlash();
     }
@@ -694,13 +698,17 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
     protected void dropCustomDeathLoot(net.minecraft.server.level.ServerLevel serverLevel, DamageSource damageSource, boolean recentlyHit) {
         super.dropCustomDeathLoot(serverLevel, damageSource, recentlyHit);
 
-        // Guaranteed Mythic Boss Drops from the Elder Sage
-        this.spawnAtLocation(new ItemStack(com.frierenflight.zoltraakcinematic.registry.ModCinematicItems.CORRUPTION_CORE.get()));
+        if (!com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isQualRaidBonusDropsEnabled()) {
+            return;
+        }
 
-        // Horns of Corruption: 2 to 4 base + 1 extra horn per additional player in the raid!
+        // Solo base drops (1x Corruption Core + 2..4x Horn of Corruption) are supplied by
+        // data/zoltraak_cinematic/loot_table/entities/qual_boss.json (Modpack / Datapack / LootJS overridable).
+        // Preserve multiplayer raid scaling bonuses when multiple challengers fought Qual.
         int bonusHorns = Math.max(0, this.lastKnownPlayerCount - 1);
-        int hornCount = 2 + this.getRandom().nextInt(3) + bonusHorns;
-        this.spawnAtLocation(new ItemStack(com.frierenflight.zoltraakcinematic.registry.ModCinematicItems.HORN_OF_CORRUPTION.get(), hornCount));
+        if (bonusHorns > 0) {
+            this.spawnAtLocation(new ItemStack(com.frierenflight.zoltraakcinematic.registry.ModCinematicItems.HORN_OF_CORRUPTION.get(), bonusHorns));
+        }
 
         // Bonus corruption core for large raid teams (>= 3 players)
         if (this.lastKnownPlayerCount >= 3 && this.getRandom().nextFloat() < 0.5f) {

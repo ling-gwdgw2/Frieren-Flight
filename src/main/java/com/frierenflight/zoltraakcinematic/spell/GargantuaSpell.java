@@ -105,7 +105,7 @@ public class GargantuaSpell extends AbstractSpell {
     public static Vec3 computeTargetPosition(Level level, LivingEntity entity, float partialTicks) {
         Vec3 eyePos = entity.getEyePosition(partialTicks);
         Vec3 lookVec = entity.getViewVector(partialTicks);
-        double range = 56.0d;
+        double range = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getGargantuaCastRange();
         Vec3 traceEnd = eyePos.add(lookVec.scale(range));
 
         // Direct line-of-sight raycast from the caster's crosshair
@@ -148,8 +148,8 @@ public class GargantuaSpell extends AbstractSpell {
                 targetPos = hitPos.subtract(lookVec.scale(stepBack)).add(normal.scale(0.8d));
             }
         } else {
-            // Open sky or boundless expanse: spawn directly along the player's crosshair
-            targetPos = eyePos.add(lookVec.scale(44.0d));
+            // Open sky or boundless expanse: spawn directly along the player's crosshair scaled with castRange
+            targetPos = eyePos.add(lookVec.scale(range * (44.0d / 56.0d)));
         }
 
         // Bulletproof line-of-sight verification:
@@ -197,13 +197,37 @@ public class GargantuaSpell extends AbstractSpell {
     }
 
     @Override
+    public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity entity, MagicData playerMagicData) {
+        if (!SpellRuleChecks.canCastUltimateSpell(level, entity) || !SpellRuleChecks.canSpawnGargantuaInLevel(level, entity)) {
+            return false;
+        }
+        return super.checkPreCastConditions(level, spellLevel, entity, playerMagicData);
+    }
+
+    @Override
+    public void castSpell(Level world, int spellLevel, net.minecraft.server.level.ServerPlayer entity, CastSource castSource, boolean triggerCooldown) {
+        if (!world.isClientSide
+                && (!SpellRuleChecks.canCastUltimateSpell(world, entity)
+                || !SpellRuleChecks.canSpawnGargantuaInLevel(world, entity))) {
+            // Abort BEFORE AbstractSpell deducts mana or starts the 600s cooldown on a concurrent cap race / dimension warp
+            return;
+        }
+        super.castSpell(world, spellLevel, entity, castSource, triggerCooldown);
+    }
+
+    @Override
     public void onCast(Level level, int spellLevel, LivingEntity entity, CastSource castSource, MagicData playerMagicData) {
         if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
+            if (!SpellRuleChecks.canCastUltimateSpell(serverLevel, entity)
+                    || !SpellRuleChecks.canSpawnGargantuaInLevel(serverLevel, entity)) {
+                return;
+            }
             Vec3 targetPos = computeTargetPosition(serverLevel, entity, 1.0f);
             Vec3 spinAxis = computeSpinAxis(entity, targetPos, 1.0f);
 
             float spellPower = getSpellPower(spellLevel, entity);
-            GargantuaEntity blackHole = new GargantuaEntity(serverLevel, entity, targetPos, spinAxis, spellPower);
+            int lifetimeTicks = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getGargantuaLifetimeTicks();
+            GargantuaEntity blackHole = new GargantuaEntity(serverLevel, entity, targetPos, spinAxis, spellPower, lifetimeTicks);
             serverLevel.addFreshEntity(blackHole);
         }
         super.onCast(level, spellLevel, entity, castSource, playerMagicData);

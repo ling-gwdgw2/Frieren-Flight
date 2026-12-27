@@ -8,16 +8,20 @@ import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.event.DefenseEvents;
 import com.frierenflight.zoltraakcinematic.event.FlightEvents;
 import com.frierenflight.zoltraakcinematic.forge.network.ForgeNetworkHandler;
+import com.frierenflight.zoltraakcinematic.platform.Services;
 import com.frierenflight.zoltraakcinematic.registry.*;
 import io.redspace.ironsspellbooks.registries.CreativeTabRegistry;
+import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.fml.loading.FMLEnvironment;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 @Mod(ZoltraakCinematicMod.MODID)
 public class ZoltraakCinematicForgeMod {
@@ -53,12 +57,36 @@ public class ZoltraakCinematicForgeMod {
         DefenseEvents.register();
         FlightEvents.register();
 
-        // Register Creative Tab contents
+        // Register Creative Tab contents & Common config lifecycle hooks
+        modBus.addListener(this::onConfigLoading);
+        modBus.addListener(this::onConfigReloading);
         modBus.addListener(this::buildCreativeModeTabContents);
 
         // Register Client Events & Renderers
         if (FMLEnvironment.dist == Dist.CLIENT) {
             ClientSetup.registerClientEvents(modBus);
+        }
+    }
+
+    private void onConfigLoading(ModConfigEvent.Loading event) {
+        if (event.getConfig().getSpec() != ZoltraakCinematicConfig.SPEC) {
+            return;
+        }
+        ZoltraakCinematicConfig.invalidateCaches();
+    }
+
+    private void onConfigReloading(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() != ZoltraakCinematicConfig.SPEC) {
+            return;
+        }
+        ZoltraakCinematicConfig.invalidateCaches();
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server != null && server.isRunning()) {
+            server.execute(() -> {
+                if (server.isRunning() && server.getPlayerList() != null) {
+                    Services.PLATFORM.syncServerConfigToAll(server);
+                }
+            });
         }
     }
 

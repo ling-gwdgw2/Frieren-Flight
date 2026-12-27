@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.network;
 
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
 import com.frierenflight.zoltraakcinematic.platform.Services;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
 import com.frierenflight.zoltraakcinematic.spell.DefensiveMagicSpell;
+import com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks;
 import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.magic.MagicHelper;
@@ -24,6 +26,9 @@ public record DefenseCastPayload(int mode) {
 
     public static void handleServer(ServerPlayer player, int mode) {
         if (!player.isAlive() || player.isSpectator()) {
+            return;
+        }
+        if (!SpellRuleChecks.canCastGeneralSpell(player.level(), player)) {
             return;
         }
         int safeMode = (mode == DefenseBarrierEntity.MODE_DOME)
@@ -99,7 +104,7 @@ public record DefenseCastPayload(int mode) {
             }
         }
 
-        if (bestLevel > 0) return bestLevel;
+        if (bestLevel > 0 || !ZoltraakCinematicConfig.isAllowInventorySpellbookHotkeys()) return bestLevel;
 
         for (ItemStack itemStack : player.getInventory().items) {
             if (itemStack.isEmpty() || itemStack.getItem() instanceof IScroll) continue;

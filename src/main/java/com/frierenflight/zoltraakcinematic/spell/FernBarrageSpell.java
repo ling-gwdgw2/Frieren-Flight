@@ -6,6 +6,7 @@ import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntit
 import com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
 import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicTags;
 import io.redspace.ironsspellbooks.api.config.DefaultConfig;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
@@ -18,9 +19,11 @@ import io.redspace.ironsspellbooks.api.util.AnimationHolder;
 import io.redspace.ironsspellbooks.api.util.Utils;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -28,7 +31,10 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Fern's Grand Phalanx Barrage (Ordinary Defensive Magic - Demon Slaying).
@@ -47,6 +53,27 @@ public class FernBarrageSpell extends AbstractSpell {
     public static final int BARRAGE_CIRCLE_COUNT = SpellMath.BARRAGE_CIRCLE_COUNT;
     public static final int BARRAGE_FIRE_INTERVAL = 14; // Full 24-circle sequential sweep cycle (14 ticks = 0.7s)
     public static final int BARRAGE_INITIAL_DELAY = SpellMath.BARRAGE_INITIAL_DELAY; // 5 ticks (~0.25s) until inner halo opens and starts firing
+    public static final long AUTO_TARGET_CACHE_TTL_TICKS = SpellMath.BARRAGE_AUTO_TARGET_CACHE_TTL_TICKS;
+    public static final double AUTO_TARGET_CONE_DOT = SpellMath.BARRAGE_AUTO_TARGET_CONE_DOT;
+
+    private record CachedAutoTarget(ResourceKey<Level> dimension, int targetEntityId, long sampleTick) {}
+    private static final Map<UUID, CachedAutoTarget> AUTO_TARGET_CACHE = new ConcurrentHashMap<>();
+
+    public static void clearAutoTarget(UUID casterId) {
+        if (casterId != null) {
+            AUTO_TARGET_CACHE.remove(casterId);
+        }
+    }
+
+    public static void clearAutoTargetCache() {
+        AUTO_TARGET_CACHE.clear();
+    }
+
+    public static boolean isAutoTargetCacheValid(boolean sameDimension, long nowTick, long cachedTick,
+                                                 boolean targetAlive, double distSq, double maxRangeSq,
+                                                 double lookDot) {
+        return SpellMath.isBarrageAutoTargetCacheValid(sameDimension, nowTick, cachedTick, targetAlive, distSq, maxRangeSq, lookDot);
+    }
 
     // 24-Circle Wide Celestial Wing Array (14.1m wide, 3 concentric sweeping arcs, zero overlap)
     public static final Vec3[] BARRAGE_CIRCLE_OFFSETS = SpellMath.BARRAGE_CIRCLE_OFFSETS;
@@ -128,6 +155,14 @@ public class FernBarrageSpell extends AbstractSpell {
     }
 
     @Override
+    public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity entity, MagicData playerMagicData) {
+        if (!SpellRuleChecks.canCastGeneralSpell(level, entity)) {
+            return false;
+        }
+        return super.checkPreCastConditions(level, spellLevel, entity, playerMagicData);
+    }
+
+    @Override
     public void onServerCastTick(Level level, int spellLevel, LivingEntity entity, MagicData playerMagicData) {
         super.onServerCastTick(level, spellLevel, entity, playerMagicData);
 
@@ -156,6 +191,14 @@ public class FernBarrageSpell extends AbstractSpell {
         }
     }
 
+    @Override
+    public void onServerCastComplete(Level level, int spellLevel, LivingEntity entity, MagicData playerMagicData, boolean cancelled) {
+        if (entity != null) {
+            AUTO_TARGET_CACHE.remove(entity.getUUID());
+        }
+        super.onServerCastComplete(level, spellLevel, entity, playerMagicData, cancelled);
+    }
+
     public static LivingEntity findAutoTarget(Level level, LivingEntity caster, double maxRange) {
         if (caster == null || level == null) return null;
 
@@ -167,6 +210,7 @@ public class FernBarrageSpell extends AbstractSpell {
         List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, searchBox, target -> {
             if (target == caster || !target.isAlive() || target.isSpectator()) return false;
             if (target instanceof net.minecraft.world.entity.decoration.ArmorStand) return false;
+            if (target.getType().is(ModCinematicTags.EntityTypes.SPELL_TARGET_BLACKLIST)) return false;
             if (respectFF && io.redspace.ironsspellbooks.damage.DamageSources.isFriendlyFireBetween(caster, target)) return false;
             if (target instanceof net.minecraft.world.entity.player.Player player) {
                 if (player.isCreative() || player.isSpectator()) return false;
@@ -217,24 +261,26 @@ public class FernBarrageSpell extends AbstractSpell {
 
         Vec3 eyePos = entity.getEyePosition();
         Vec3 look = entity.getLookAngle().normalize();
+        double maxRange = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageMaxRange();
+        double aimRange = maxRange * 0.875d;
         LivingEntity lockedTarget = null;
         // Honor a Mob/Boss's explicit combat target instead of letting stray passive mobs steal its barrage
         if (entity instanceof net.minecraft.world.entity.Mob mob) {
             LivingEntity mobTarget = mob.getTarget();
             if (mobTarget != null && mobTarget.isAlive() && !mobTarget.isSpectator()
-                    && mobTarget.distanceToSqr(entity) <= 64.0 * 64.0) {
+                    && mobTarget.distanceToSqr(entity) <= maxRange * maxRange) {
                 lockedTarget = mobTarget;
             }
         }
         if (lockedTarget == null) {
-            lockedTarget = findAutoTarget(level, entity, 56.0);
+            lockedTarget = resolveCachedAutoTarget(serverLevel, entity, eyePos, look, aimRange);
         }
 
         Vec3 targetPos;
         if (lockedTarget != null) {
             targetPos = lockedTarget.getBoundingBox().getCenter();
         } else {
-            targetPos = eyePos.add(look.scale(56.0));
+            targetPos = eyePos.add(look.scale(aimRange));
             HitResult blockHit = level.clip(new ClipContext(
                     eyePos, targetPos,
                     ClipContext.Block.COLLIDER,
@@ -309,6 +355,47 @@ public class FernBarrageSpell extends AbstractSpell {
         }
     }
 
+    private static LivingEntity resolveCachedAutoTarget(ServerLevel level, LivingEntity caster,
+                                                        Vec3 eyePos, Vec3 look, double maxRange) {
+        long nowTick = level.getGameTime();
+        ResourceKey<Level> dim = level.dimension();
+        UUID casterId = caster.getUUID();
+        double maxRangeSq = maxRange * maxRange;
+
+        CachedAutoTarget cached = AUTO_TARGET_CACHE.get(casterId);
+        if (cached != null) {
+            if (cached.targetEntityId() < 0) {
+                if (dim.equals(cached.dimension()) && nowTick >= cached.sampleTick()
+                        && (nowTick - cached.sampleTick()) < AUTO_TARGET_CACHE_TTL_TICKS) {
+                    return null;
+                }
+            } else {
+                Entity e = level.getEntity(cached.targetEntityId());
+                if (e instanceof LivingEntity living && !living.isSpectator()
+                        && !living.getType().is(ModCinematicTags.EntityTypes.SPELL_TARGET_BLACKLIST)) {
+                    Vec3 toTarget = living.getBoundingBox().getCenter().subtract(eyePos);
+                    double distSq = toTarget.lengthSqr();
+                    double dot = distSq > 1.0E-6 ? look.dot(toTarget.scale(1.0 / Math.sqrt(distSq))) : -1.0;
+                    if (isAutoTargetCacheValid(dim.equals(cached.dimension()), nowTick, cached.sampleTick(),
+                            living.isAlive(), distSq, maxRangeSq, dot)) {
+                        return living;
+                    }
+                }
+            }
+        }
+
+        if (AUTO_TARGET_CACHE.size() > 64) {
+            AUTO_TARGET_CACHE.entrySet().removeIf(entry -> {
+                long age = nowTick - entry.getValue().sampleTick();
+                return age < 0L || age >= AUTO_TARGET_CACHE_TTL_TICKS * 4L;
+            });
+        }
+
+        LivingEntity found = findAutoTarget(level, caster, maxRange);
+        AUTO_TARGET_CACHE.put(casterId, new CachedAutoTarget(dim, found != null ? found.getId() : -1, nowTick));
+        return found;
+    }
+
     public float getBulletDamage(int spellLevel, LivingEntity entity) {
         float base = Math.max(0.05f, getSpellPower(spellLevel, entity) * 0.01f);
         if (entity instanceof QualBossEntity qual) {
@@ -328,7 +415,9 @@ public class FernBarrageSpell extends AbstractSpell {
 
     @Override
     public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
-        float bulletDmg = getBulletDamage(spellLevel, caster);
+        // Scale strictly for tooltip display; ZoltraakBarrageProjectileEntity multiplies barrageDamageScale on hit.
+        float bulletDmg = getBulletDamage(spellLevel, caster)
+                * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageDamageScale();
         float salvoDmg = bulletDmg * 24.0f;
         int estBolts = getEstimatedChannelBolts(spellLevel);
         float totalDmg = bulletDmg * estBolts;

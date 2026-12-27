@@ -40,9 +40,11 @@ GLSL 150 core shaders (covering all 8 registered spells):
   - Early pre-1.0.4 spell prototypes were permanently replaced in Version 1.0.4.
   - gargantua.fsh and its 3 post-processing bloom passes (gargantua_bloom_down,
     gargantua_bloom_up, gargantua_composite) are written clean-room around
-    inverse-square gravitational geodesic raymarching, lattice 3D value noise &
-    FBM accretion disk rendering, blackbody/plasma shading, Karis-weighted HDR
-    downsampling, bicubic B-spline upsampling, and ACES filmic tone mapping.
+    Adaptive Schwarzschild Geodesic symplectic integration, analytic equatorial
+    plane-crossing accretion disk rendering with 2-phase Keplerian flow,
+    Analytic Relativistic Hypernova with Helical GRB polar jets, Karis-weighted
+    HDR downsampling, 9-tap hardware-bilinear tent upsampling, and highlight-
+    preserving Power-Reinhard/Hermite filmic tone mapping.
   - Explosion Magic & pyroclastic impact shaders (explosion_dome,
     explosion_dust_wave, explosion_post, explosion_pyroclast,
     explosion_vortex_ring, zoltraak_blast_dome, zoltraak_pyroclast) are
@@ -104,7 +106,9 @@ Original Image & Audio Assets (Freely Permitted for Use As Desired):
   - Iron's Spells 'n Spellbooks by Iron431 (Spell framework integration)
   - NeoForge Team & Minecraft Forge (Mod loaders & APIs)
   - GeckoLib (Entity animation framework)
-  - Sodium (Optional client configuration API compatibility)
+  - Curios API (Accessory and spellbook equipment slot integration)
+  - Sodium & Embeddium (Optional client configuration API compatibility)
+  - Iris & Oculus (Optional Dual-Pass Emissive Bridge shaderpack compatibility)
   - Arcane Light Bridge (Optional GPU ABI v2.0 dynamic PBR lighting bridge integration)
   - Minecraft (c) Mojang AB / Microsoft Corporation
   - Third-party dependency libraries (libs/, libs_forge/) and SRG remapping

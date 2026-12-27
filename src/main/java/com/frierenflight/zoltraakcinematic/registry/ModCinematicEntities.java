@@ -18,8 +18,8 @@ public class ModCinematicEntities {
             ENTITIES.register("zoltraak_beam", () -> EntityType.Builder.<ZoltraakCinematicBeamEntity>of(
                             ZoltraakCinematicBeamEntity::new, MobCategory.MISC)
                     .sized(1.2f, 1.2f)
-                    .clientTrackingRange(256)
-                    .updateInterval(1)
+                    .clientTrackingRange(32)
+                    .updateInterval(2)
                     .fireImmune()
                     .build(ZoltraakCinematicMod.MODID + ":zoltraak_beam"));
 
@@ -27,7 +27,7 @@ public class ModCinematicEntities {
             ENTITIES.register("zoltraak_barrage_projectile", () -> EntityType.Builder.<com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity>of(
                             com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity::new, MobCategory.MISC)
                     .sized(0.5f, 0.5f)
-                    .clientTrackingRange(256)
+                    .clientTrackingRange(8)
                     .updateInterval(1)
                     .fireImmune()
                     .build(ZoltraakCinematicMod.MODID + ":zoltraak_barrage_projectile"));
@@ -36,8 +36,8 @@ public class ModCinematicEntities {
             ENTITIES.register("defense_barrier", () -> EntityType.Builder.<com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity>of(
                             com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity::new, MobCategory.MISC)
                     .sized(3.0f, 3.0f)
-                    .clientTrackingRange(256)
-                    .updateInterval(1)
+                    .clientTrackingRange(8)
+                    .updateInterval(2)
                     .fireImmune()
                     .build(ZoltraakCinematicMod.MODID + ":defense_barrier"));
 
@@ -45,8 +45,8 @@ public class ModCinematicEntities {
             ENTITIES.register("qual_boss", () -> EntityType.Builder.<com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity>of(
                             com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity::new, MobCategory.MONSTER)
                     .sized(1.0f, 2.8f)
-                    .clientTrackingRange(256)
-                    .updateInterval(1)
+                    .clientTrackingRange(12)
+                    .updateInterval(2)
                     .fireImmune()
                     .build(ZoltraakCinematicMod.MODID + ":qual_boss"));
 
@@ -54,7 +54,7 @@ public class ModCinematicEntities {
             ENTITIES.register("gargantua", () -> EntityType.Builder.<com.frierenflight.zoltraakcinematic.entity.GargantuaEntity>of(
                             com.frierenflight.zoltraakcinematic.entity.GargantuaEntity::new, MobCategory.MISC)
                     .sized(16.0f, 16.0f)
-                    .clientTrackingRange(256)
+                    .clientTrackingRange(24)
                     .updateInterval(1)
                     .fireImmune()
                     .noSave()
@@ -64,8 +64,8 @@ public class ModCinematicEntities {
             ENTITIES.register("explosion", () -> EntityType.Builder.<com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity>of(
                             com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity::new, MobCategory.MISC)
                     .sized(8.0f, 8.0f)
-                    .clientTrackingRange(256)
-                    .updateInterval(1)
+                    .clientTrackingRange(24)
+                    .updateInterval(5)
                     .fireImmune()
                     .noSave()
                     .build(ZoltraakCinematicMod.MODID + ":explosion"));

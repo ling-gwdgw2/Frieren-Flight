@@ -2,10 +2,12 @@
 package com.frierenflight.zoltraakcinematic.network;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.event.FlightEvents;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
 import com.frierenflight.zoltraakcinematic.spell.FlightMagicSpell;
+import com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks;
 import io.netty.buffer.ByteBuf;
 import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
@@ -52,7 +54,7 @@ public record FlightTogglePayload() implements CustomPacketPayload {
             return;
         }
 
-        // Always allow toggling Flight OFF even if the spellbook was unequipped/dropped mid-flight
+        // Always allow toggling Flight OFF even if the spellbook was unequipped/dropped mid-flight or in a flight-disabled dimension
         if (player.hasEffect(ModCinematicMobEffects.FLIGHT)) {
             player.removeEffect(ModCinematicMobEffects.FLIGHT);
             FlightEvents.disableFlight(player);
@@ -61,6 +63,10 @@ public record FlightTogglePayload() implements CustomPacketPayload {
                     Component.translatable("ui.zoltraak_cinematic.flight_deactivated").withStyle(ChatFormatting.AQUA),
                     true
             );
+            return;
+        }
+
+        if (!SpellRuleChecks.canEnableFlight(player.level(), player)) {
             return;
         }
 
@@ -131,7 +137,7 @@ public record FlightTogglePayload() implements CustomPacketPayload {
         }
 
         // 2. Secondary fallback: non-scroll spell containers in inventory
-        if (bestLevel <= 0) {
+        if (bestLevel <= 0 && ZoltraakCinematicConfig.isAllowInventorySpellbookHotkeys()) {
             for (ItemStack stack : player.getInventory().items) {
                 if (stack.isEmpty() || stack.getItem() instanceof IScroll) {
                     continue;

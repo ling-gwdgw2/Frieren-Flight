@@ -1,10 +1,20 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.config;
 
+import com.frierenflight.zoltraakcinematic.logic.SpellMath;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+
 /**
- * Common gameplay settings for spells, flight, barriers, bosses, and items.
+ * Common gameplay settings for spells, flight, barriers, bosses, items, and SMP server rules.
+ * Supports Shared-JVM-safe remote server snapshot overlay for multiplayer clients.
  */
 public class ZoltraakCinematicConfig {
     public static final ModConfigSpec SPEC;
@@ -15,6 +25,9 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.DoubleValue TIDAL_DAMAGE;
     public static final ModConfigSpec.DoubleValue BLAST_DAMAGE;
     public static final ModConfigSpec.DoubleValue BLAST_RADIUS;
+    public static final ModConfigSpec.DoubleValue GARGANTUA_CAST_RANGE;
+    public static final ModConfigSpec.IntValue GARGANTUA_LIFETIME_TICKS;
+    public static final ModConfigSpec.DoubleValue GARGANTUA_MAX_TIDAL_DAMAGE_CAP;
 
     // --- Flight Magic ---
     public static final ModConfigSpec.DoubleValue BASE_MANA_PER_SEC;
@@ -33,6 +46,9 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.DoubleValue GREAT_BEAM_RANGE;
     public static final ModConfigSpec.IntValue BEAM_CHARGE_TICKS;
     public static final ModConfigSpec.DoubleValue BEAM_DAMAGE_SCALE;
+    public static final ModConfigSpec.DoubleValue BEAM_SPLASH_RADIUS;
+    public static final ModConfigSpec.DoubleValue GREAT_BEAM_SPLASH_RADIUS;
+    public static final ModConfigSpec.DoubleValue CORRUPTED_BARRIER_MULTIPLIER;
     public static final ModConfigSpec.BooleanValue BREAK_SHIELD_ON_HIT;
     public static final ModConfigSpec.IntValue BLACK_WITHER_TICKS;
     public static final ModConfigSpec.BooleanValue PROTECT_ALLIES;
@@ -47,6 +63,7 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.IntValue BARRAGE_FIRE_INTERVAL;
     public static final ModConfigSpec.DoubleValue BARRAGE_DAMAGE_SCALE;
     public static final ModConfigSpec.DoubleValue BARRAGE_SPLASH_RADIUS;
+    public static final ModConfigSpec.DoubleValue BARRAGE_MAX_RANGE;
 
     // --- Defense Barrier ---
     public static final ModConfigSpec.DoubleValue BARRIER_HP_SCALE;
@@ -63,6 +80,7 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.IntValue QUAL_REST_MIN_TICKS;
     public static final ModConfigSpec.IntValue QUAL_REST_MAX_TICKS;
     public static final ModConfigSpec.DoubleValue QUAL_RESET_DISTANCE;
+    public static final ModConfigSpec.IntValue QUAL_CATACLYSMIC_COOLDOWN_TICKS;
 
     // --- Items & Relics ---
     public static final ModConfigSpec.DoubleValue STAFF_CAST_SPEED_BONUS;
@@ -83,6 +101,25 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.IntValue EXPLOSION_EXHAUSTION_TICKS;
     public static final ModConfigSpec.IntValue EXPLOSION_CAST_TIME_TICKS;
     public static final ModConfigSpec.DoubleValue EXPLOSION_ANIMATION_SCALE;
+    public static final ModConfigSpec.DoubleValue EXPLOSION_CAST_RANGE;
+
+    // --- Server Rules (SMP) ---
+    public static final ModConfigSpec.DoubleValue PVP_DAMAGE_MULTIPLIER;
+    public static final ModConfigSpec.IntValue MAX_ACTIVE_GARGANTUAS_PER_LEVEL;
+    public static final ModConfigSpec.IntValue MAX_ACTIVE_EXPLOSIONS_PER_LEVEL;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> DISABLED_SPELL_DIMENSIONS;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> DISABLED_ULTIMATE_DIMENSIONS;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> DISABLED_FLIGHT_DIMENSIONS;
+    public static final ModConfigSpec.BooleanValue ALLOW_INVENTORY_SPELLBOOK_HOTKEYS;
+    public static final ModConfigSpec.BooleanValue QUAL_RAID_BONUS_DROPS;
+    public static final ModConfigSpec.IntValue GARGANTUA_MAX_ENTITIES_PER_TICK;
+
+    // Thread-safe epoch-stamped caches & remote multiplayer sync overlay (always null on Dedicated Server / Singleplayer Host)
+    private record DimensionCache(int epoch, Set<String> spell, Set<String> ultimate, Set<String> flight) {}
+
+    private static volatile ServerBalanceSnapshot remoteServerSnapshot;
+    private static final AtomicInteger CONFIG_EPOCH = new AtomicInteger(0);
+    private static volatile DimensionCache cachedDimensions;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -104,6 +141,15 @@ public class ZoltraakCinematicConfig {
         BLAST_RADIUS = builder
                 .comment("Final explosion radius in blocks.")
                 .defineInRange("blastRadius", 32.0d, 5.0d, 200.0d);
+        GARGANTUA_CAST_RANGE = builder
+                .comment("Maximum crosshair aiming range in blocks when casting Gargantua (open-sky distance scales proportionally).")
+                .defineInRange("castRange", 56.0d, 16.0d, 128.0d);
+        GARGANTUA_LIFETIME_TICKS = builder
+                .comment("Total lifetime of a summoned Gargantua in ticks (1200 ticks = 60.0s).")
+                .defineInRange("lifetimeTicks", 1200, 200, 2400);
+        GARGANTUA_MAX_TIDAL_DAMAGE_CAP = builder
+                .comment("Maximum tidal damage per 0.4s tick near the accretion disk (before spell power multiplier).")
+                .defineInRange("maxTidalDamageCap", 200.0d, 10.0d, 10000.0d);
         builder.pop();
 
         // 2. Flight Magic
@@ -154,6 +200,15 @@ public class ZoltraakCinematicConfig {
         BEAM_DAMAGE_SCALE = builder
                 .comment("Global damage multiplier for Zoltraak beams.")
                 .defineInRange("beamDamageScale", 1.0d, 0.1d, 10.0d);
+        BEAM_SPLASH_RADIUS = builder
+                .comment("Splash damage radius in blocks when standard/Corrupted Zoltraak strikes an obstacle (0.0 disables splash).")
+                .defineInRange("beamSplashRadius", 12.0d, 0.0d, 32.0d);
+        GREAT_BEAM_SPLASH_RADIUS = builder
+                .comment("Splash damage radius in blocks when Great Zoltraak strikes an obstacle (0.0 disables splash).")
+                .defineInRange("greatBeamSplashRadius", 21.0d, 0.0d, 48.0d);
+        CORRUPTED_BARRIER_MULTIPLIER = builder
+                .comment("Barrier absorption multiplier for Corrupted Zoltraak beams and Corrupted Barrage bolts (higher breaks barriers faster).")
+                .defineInRange("corruptedBarrierMultiplier", 1.5d, 1.0d, 5.0d);
         BREAK_SHIELD_ON_HIT = builder
                 .comment("Disable target shields when hit by a Zoltraak beam.")
                 .define("breakShieldOnHit", true);
@@ -194,6 +249,9 @@ public class ZoltraakCinematicConfig {
         BARRAGE_SPLASH_RADIUS = builder
                 .comment("Splash damage radius in blocks around bolt impact.")
                 .defineInRange("splashRadius", 1.2d, 0.0d, 4.0d);
+        BARRAGE_MAX_RANGE = builder
+                .comment("Maximum travel range in blocks for barrage bolts (auto-target acquisition range scales to 0.875x).")
+                .defineInRange("maxRange", 64.0d, 16.0d, 128.0d);
         builder.pop();
 
         // 5. Defense Barrier
@@ -238,6 +296,9 @@ public class ZoltraakCinematicConfig {
         QUAL_RESET_DISTANCE = builder
                 .comment("Distance in blocks before Qual despawns back into the sealing stone.")
                 .defineInRange("resetDistance", 96.0d, 32.0d, 256.0d);
+        QUAL_CATACLYSMIC_COOLDOWN_TICKS = builder
+                .comment("Cooldown in ticks between Qual's Phase 4 Cataclysmic Barrage casts (400 ticks = 20.0s).")
+                .defineInRange("cataclysmicCooldownTicks", 400, 100, 2400);
         builder.pop();
 
         // 7. Items & Relics
@@ -293,13 +354,149 @@ public class ZoltraakCinematicConfig {
         EXPLOSION_ANIMATION_SCALE = builder
                 .comment("Duration multiplier for Explosion launch, sky strike, and aftermath VFX (1.0 = 11.0s post-cast sequence, 2.0 = ultra-cinematic slow burn).")
                 .defineInRange("explosionAnimationScale", 1.0d, 0.5d, 2.5d);
+        EXPLOSION_CAST_RANGE = builder
+                .comment("Maximum aiming range in blocks for Explosion Magic target selection and client preview ring.")
+                .defineInRange("explosionCastRange", 72.0d, 16.0d, 160.0d);
+        builder.pop();
+
+        // 9. SMP Server Rules
+        builder.comment("Multiplayer Server Balance, Caps, and Dimension Rules").push("server_rules");
+        PVP_DAMAGE_MULTIPLIER = builder
+                .comment("Global damage multiplier applied when any Zoltraak: Cinematic Edition spell damages another player (PvP). 1.0 = unchanged, 0.5 = half PvP damage, 0.0 = disable PvP spell damage.")
+                .defineInRange("pvpDamageMultiplier", 1.0d, 0.0d, 5.0d);
+        MAX_ACTIVE_GARGANTUAS_PER_LEVEL = builder
+                .comment("Maximum simultaneous Gargantua singularities allowed per dimension (0 = unlimited; enforced for Survival and Creative casters).")
+                .defineInRange("maxActiveGargantuasPerLevel", 2, 0, 16);
+        MAX_ACTIVE_EXPLOSIONS_PER_LEVEL = builder
+                .comment("Maximum simultaneous Explosion Magic entities allowed per dimension (0 = unlimited; enforced for Survival and Creative casters).")
+                .defineInRange("maxActiveExplosionsPerLevel", 3, 0, 16);
+        DISABLED_SPELL_DIMENSIONS = builder
+                .comment("Dimension IDs (e.g. \"minecraft:the_end\") where players cannot cast any Zoltraak: Cinematic Edition spells (Creative bypasses; Qual Boss unaffected).")
+                .defineListAllowEmpty("disabledSpellDimensions", Collections.<String>emptyList(), o -> o instanceof String s && !s.isBlank());
+        DISABLED_ULTIMATE_DIMENSIONS = builder
+                .comment("Dimension IDs where players cannot cast Gargantua or Explosion Magic (Creative bypasses).")
+                .defineListAllowEmpty("disabledUltimateDimensions", Collections.<String>emptyList(), o -> o instanceof String s && !s.isBlank());
+        DISABLED_FLIGHT_DIMENSIONS = builder
+                .comment("Dimension IDs where players cannot enable or sustain Flight Magic (Creative bypasses; turning Flight off is always allowed).")
+                .defineListAllowEmpty("disabledFlightDimensions", Collections.<String>emptyList(), o -> o instanceof String s && !s.isBlank());
+        ALLOW_INVENTORY_SPELLBOOK_HOTKEYS = builder
+                .comment("Allow the Defense (X) and Flight (V) hotkeys to scan spellbooks stored in the main inventory (when false, only Curios slot or held hands are checked).")
+                .define("allowInventorySpellbookHotkeys", true);
+        QUAL_RAID_BONUS_DROPS = builder
+                .comment("Grant extra Horn of Corruption / Corruption Core drops when multiple players participate in defeating Qual (base solo drops come from loot_table/entities/qual_boss.json).")
+                .define("qualRaidBonusDrops", true);
+        GARGANTUA_MAX_ENTITIES_PER_TICK = builder
+                .comment("Maximum entities pulled per tick by a single Gargantua vortex (prioritizes Players > Living/Bosses > Projectiles > Items).")
+                .defineInRange("gargantuaMaxEntitiesPerTick", 128, 16, 1024);
         builder.pop();
 
         SPEC = builder.build();
     }
 
+    // --- Remote S2C Config Sync Overlay & Cache Management ---
+    public static void applySyncedSnapshot(ServerBalanceSnapshot snapshot) {
+        remoteServerSnapshot = snapshot;
+    }
+
+    public static void clearSyncedSnapshot() {
+        remoteServerSnapshot = null;
+    }
+
+    public static boolean hasSyncedSnapshot() {
+        return remoteServerSnapshot != null;
+    }
+
+    public static void invalidateCaches() {
+        CONFIG_EPOCH.incrementAndGet();
+        cachedDimensions = null;
+    }
+
+    /**
+     * Captures the authoritative local TOML values (ignoring any remote client overlay) for S2C sync.
+     */
+    public static ServerBalanceSnapshot captureSnapshot() {
+        return ServerBalanceSnapshot.sanitized(
+                SPEC.isLoaded() ? BEAM_RANGE.get() : 128.0d,
+                SPEC.isLoaded() ? GREAT_BEAM_RANGE.get() : 192.0d,
+                SPEC.isLoaded() ? BEAM_DAMAGE_SCALE.get() : 1.0d,
+                SPEC.isLoaded() ? BEAM_SPLASH_RADIUS.get() : 12.0d,
+                SPEC.isLoaded() ? GREAT_BEAM_SPLASH_RADIUS.get() : 21.0d,
+                SPEC.isLoaded() ? BARRAGE_DAMAGE_SCALE.get() : 1.0d,
+                SPEC.isLoaded() ? BARRAGE_FIRE_INTERVAL.get() : 14,
+                SPEC.isLoaded() ? BARRAGE_LIFE_TICKS.get() : 60,
+                SPEC.isLoaded() ? BARRAGE_MAX_RANGE.get() : 64.0d,
+                SPEC.isLoaded() ? BARRAGE_HOMING.get() : 0.34d,
+                SPEC.isLoaded() ? BARRIER_HP_SCALE.get() : 1.0d,
+                SPEC.isLoaded() ? BARRIER_DURATION_TICKS.get() : 240,
+                SPEC.isLoaded() ? BASE_MANA_PER_SEC.get() : 30.0d,
+                SPEC.isLoaded() ? MANA_SAVE_PER_LEVEL.get() : 3.0d,
+                !SPEC.isLoaded() || AUTO_FLY_IN_AIR.get(),
+                SPEC.isLoaded() ? PULL_RADIUS.get() : 100.0d,
+                SPEC.isLoaded() ? BLAST_DAMAGE.get() : 800.0d,
+                SPEC.isLoaded() ? GARGANTUA_CAST_RANGE.get() : 56.0d,
+                SPEC.isLoaded() ? EXPLOSION_DAMAGE_SCALE.get() : 1.0d,
+                SPEC.isLoaded() ? EXPLOSION_RADIUS.get() : 22.0d,
+                SPEC.isLoaded() ? EXPLOSION_CAST_TIME_TICKS.get() : 110,
+                SPEC.isLoaded() ? EXPLOSION_CAST_RANGE.get() : 72.0d,
+                SPEC.isLoaded() ? STAFF_CAST_SPEED_BONUS.get() : 0.15d,
+                SPEC.isLoaded() ? STAFF_MANA_REGEN_BONUS.get() : 0.25d
+        );
+    }
+
+    private static Set<String> normalizeDimensionList(List<? extends String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<String> set = new HashSet<>();
+        for (String entry : raw) {
+            if (entry != null) {
+                String trimmed = entry.trim().toLowerCase(Locale.ROOT);
+                if (!trimmed.isEmpty()) {
+                    set.add(trimmed);
+                }
+            }
+        }
+        return set.isEmpty() ? Collections.emptySet() : Set.copyOf(set);
+    }
+
+    private static DimensionCache getDimensionCache() {
+        int epoch = CONFIG_EPOCH.get();
+        DimensionCache cached = cachedDimensions;
+        if (cached != null && cached.epoch() == epoch) {
+            return cached;
+        }
+        if (!SPEC.isLoaded()) {
+            return new DimensionCache(epoch, Collections.emptySet(), Collections.emptySet(), Collections.emptySet());
+        }
+        DimensionCache built = new DimensionCache(
+                epoch,
+                normalizeDimensionList(DISABLED_SPELL_DIMENSIONS.get()),
+                normalizeDimensionList(DISABLED_ULTIMATE_DIMENSIONS.get()),
+                normalizeDimensionList(DISABLED_FLIGHT_DIMENSIONS.get())
+        );
+        // Only publish if no concurrent reload bumped the epoch while building
+        if (CONFIG_EPOCH.get() == epoch) {
+            cachedDimensions = built;
+        }
+        return built;
+    }
+
+    private static Set<String> getDisabledSpellDimSet() {
+        return getDimensionCache().spell();
+    }
+
+    private static Set<String> getDisabledUltimateDimSet() {
+        return getDimensionCache().ultimate();
+    }
+
+    private static Set<String> getDisabledFlightDimSet() {
+        return getDimensionCache().flight();
+    }
+
     // --- Gargantua ---
     public static double getPullRadius() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.pullRadius();
         return SPEC.isLoaded() ? PULL_RADIUS.get() : 100.0d;
     }
 
@@ -312,6 +509,8 @@ public class ZoltraakCinematicConfig {
     }
 
     public static double getBlastDamage() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.blastDamage();
         return SPEC.isLoaded() ? BLAST_DAMAGE.get() : 800.0d;
     }
 
@@ -319,12 +518,30 @@ public class ZoltraakCinematicConfig {
         return SPEC.isLoaded() ? BLAST_RADIUS.get() : 32.0d;
     }
 
+    public static double getGargantuaCastRange() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.gargantuaCastRange();
+        return SPEC.isLoaded() ? GARGANTUA_CAST_RANGE.get() : 56.0d;
+    }
+
+    public static int getGargantuaLifetimeTicks() {
+        return SPEC.isLoaded() ? GARGANTUA_LIFETIME_TICKS.get() : 1200;
+    }
+
+    public static double getGargantuaMaxTidalDamageCap() {
+        return SPEC.isLoaded() ? GARGANTUA_MAX_TIDAL_DAMAGE_CAP.get() : 200.0d;
+    }
+
     // --- Flight ---
     public static double getBaseManaPerSec() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.baseManaPerSec();
         return SPEC.isLoaded() ? BASE_MANA_PER_SEC.get() : 30.0d;
     }
 
     public static double getManaSavePerLevel() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.manaSavePerLevel();
         return SPEC.isLoaded() ? MANA_SAVE_PER_LEVEL.get() : 3.0d;
     }
 
@@ -353,6 +570,8 @@ public class ZoltraakCinematicConfig {
     }
 
     public static boolean isAutoFlyInAir() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.autoFlyInAir();
         return !SPEC.isLoaded() || AUTO_FLY_IN_AIR.get();
     }
 
@@ -362,15 +581,37 @@ public class ZoltraakCinematicConfig {
 
     // --- Beams ---
     public static double getBeamRange() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.beamRange();
         return SPEC.isLoaded() ? BEAM_RANGE.get() : 128.0d;
     }
 
     public static double getGreatBeamRange() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.greatBeamRange();
         return SPEC.isLoaded() ? GREAT_BEAM_RANGE.get() : 192.0d;
     }
 
     public static double getBeamDamageScale() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.beamDamageScale();
         return SPEC.isLoaded() ? BEAM_DAMAGE_SCALE.get() : 1.0d;
+    }
+
+    public static double getBeamSplashRadius() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.beamSplashRadius();
+        return SPEC.isLoaded() ? BEAM_SPLASH_RADIUS.get() : 12.0d;
+    }
+
+    public static double getGreatBeamSplashRadius() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.greatBeamSplashRadius();
+        return SPEC.isLoaded() ? GREAT_BEAM_SPLASH_RADIUS.get() : 21.0d;
+    }
+
+    public static double getCorruptedBarrierMultiplier() {
+        return SPEC.isLoaded() ? CORRUPTED_BARRIER_MULTIPLIER.get() : 1.5d;
     }
 
     public static boolean isBreakShieldOnHit() {
@@ -403,6 +644,8 @@ public class ZoltraakCinematicConfig {
 
     // --- Barrage ---
     public static double getBarrageHoming() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.barrageHoming();
         return SPEC.isLoaded() ? BARRAGE_HOMING.get() : 0.34d;
     }
 
@@ -411,14 +654,20 @@ public class ZoltraakCinematicConfig {
     }
 
     public static int getBarrageLifeTicks() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.barrageLifeTicks();
         return SPEC.isLoaded() ? BARRAGE_LIFE_TICKS.get() : 60;
     }
 
     public static int getBarrageFireInterval() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.barrageFireInterval();
         return SPEC.isLoaded() ? BARRAGE_FIRE_INTERVAL.get() : 14;
     }
 
     public static double getBarrageDamageScale() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.barrageDamageScale();
         return SPEC.isLoaded() ? BARRAGE_DAMAGE_SCALE.get() : 1.0d;
     }
 
@@ -426,12 +675,22 @@ public class ZoltraakCinematicConfig {
         return SPEC.isLoaded() ? BARRAGE_SPLASH_RADIUS.get() : 1.2d;
     }
 
+    public static double getBarrageMaxRange() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.barrageMaxRange();
+        return SPEC.isLoaded() ? BARRAGE_MAX_RANGE.get() : 64.0d;
+    }
+
     // --- Defense Barrier ---
     public static double getBarrierHpScale() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.barrierHpScale();
         return SPEC.isLoaded() ? BARRIER_HP_SCALE.get() : 1.0d;
     }
 
     public static int getBarrierDurationTicks() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.barrierDurationTicks();
         return SPEC.isLoaded() ? BARRIER_DURATION_TICKS.get() : 240;
     }
 
@@ -476,12 +735,20 @@ public class ZoltraakCinematicConfig {
         return SPEC.isLoaded() ? QUAL_RESET_DISTANCE.get() : 96.0d;
     }
 
+    public static int getQualCataclysmicCooldownTicks() {
+        return SPEC.isLoaded() ? QUAL_CATACLYSMIC_COOLDOWN_TICKS.get() : 400;
+    }
+
     // --- Items & Relics ---
     public static double getStaffCastSpeedBonus() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.staffCastSpeedBonus();
         return SPEC.isLoaded() ? STAFF_CAST_SPEED_BONUS.get() : 0.15d;
     }
 
     public static double getStaffManaRegenBonus() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.staffManaRegenBonus();
         return SPEC.isLoaded() ? STAFF_MANA_REGEN_BONUS.get() : 0.25d;
     }
 
@@ -497,11 +764,16 @@ public class ZoltraakCinematicConfig {
         return SPEC.isLoaded() ? CHRONOS_WATCH_COOLDOWN_SEC.get() : 60;
     }
 
+    // --- Explosion Magic ---
     public static double getExplosionDamageScale() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.explosionDamageScale();
         return SPEC.isLoaded() ? EXPLOSION_DAMAGE_SCALE.get() : 1.0d;
     }
 
     public static double getExplosionRadius() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.explosionRadius();
         return SPEC.isLoaded() ? EXPLOSION_RADIUS.get() : 22.0d;
     }
 
@@ -534,10 +806,55 @@ public class ZoltraakCinematicConfig {
     }
 
     public static int getExplosionCastTimeTicks() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.explosionCastTimeTicks();
         return SPEC.isLoaded() ? EXPLOSION_CAST_TIME_TICKS.get() : 110;
     }
 
     public static float getExplosionAnimationScale() {
         return SPEC.isLoaded() ? Math.max(0.5f, Math.min(2.5f, EXPLOSION_ANIMATION_SCALE.get().floatValue())) : 1.0f;
+    }
+
+    public static double getExplosionCastRange() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.explosionCastRange();
+        return SPEC.isLoaded() ? EXPLOSION_CAST_RANGE.get() : 72.0d;
+    }
+
+    // --- SMP Server Rules ---
+    public static double getPvpDamageMultiplier() {
+        return SPEC.isLoaded() ? PVP_DAMAGE_MULTIPLIER.get() : 1.0d;
+    }
+
+    public static int getMaxActiveGargantuasPerLevel() {
+        return SPEC.isLoaded() ? MAX_ACTIVE_GARGANTUAS_PER_LEVEL.get() : 2;
+    }
+
+    public static int getMaxActiveExplosionsPerLevel() {
+        return SPEC.isLoaded() ? MAX_ACTIVE_EXPLOSIONS_PER_LEVEL.get() : 3;
+    }
+
+    public static boolean isSpellDimensionDisabled(ResourceLocation dimensionId) {
+        return dimensionId != null && SpellMath.isDimensionBlocked(dimensionId.toString(), getDisabledSpellDimSet());
+    }
+
+    public static boolean isUltimateDimensionDisabled(ResourceLocation dimensionId) {
+        return dimensionId != null && SpellMath.isDimensionBlocked(dimensionId.toString(), getDisabledUltimateDimSet());
+    }
+
+    public static boolean isFlightDimensionDisabled(ResourceLocation dimensionId) {
+        return dimensionId != null && SpellMath.isDimensionBlocked(dimensionId.toString(), getDisabledFlightDimSet());
+    }
+
+    public static boolean isAllowInventorySpellbookHotkeys() {
+        return !SPEC.isLoaded() || ALLOW_INVENTORY_SPELLBOOK_HOTKEYS.get();
+    }
+
+    public static boolean isQualRaidBonusDropsEnabled() {
+        return !SPEC.isLoaded() || QUAL_RAID_BONUS_DROPS.get();
+    }
+
+    public static int getGargantuaMaxEntitiesPerTick() {
+        return SPEC.isLoaded() ? GARGANTUA_MAX_ENTITIES_PER_TICK.get() : 128;
     }
 }

@@ -1,11 +1,13 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.network;
 
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.event.FlightEvents;
 import com.frierenflight.zoltraakcinematic.platform.Services;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
 import com.frierenflight.zoltraakcinematic.spell.FlightMagicSpell;
+import com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks;
 import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.magic.MagicHelper;
@@ -28,7 +30,7 @@ public record FlightTogglePayload() {
             return;
         }
 
-        // Always allow toggling Flight OFF even if the spellbook was unequipped/dropped mid-flight
+        // Always allow toggling Flight OFF even if the spellbook was unequipped/dropped mid-flight or in a flight-disabled dimension
         if (player.hasEffect(ModCinematicMobEffects.FLIGHT.get())) {
             player.removeEffect(ModCinematicMobEffects.FLIGHT.get());
             FlightEvents.disableFlight(player);
@@ -37,6 +39,10 @@ public record FlightTogglePayload() {
                     Component.translatable("ui.zoltraak_cinematic.flight_deactivated").withStyle(ChatFormatting.AQUA),
                     true
             );
+            return;
+        }
+
+        if (!SpellRuleChecks.canEnableFlight(player.level(), player)) {
             return;
         }
 
@@ -95,7 +101,7 @@ public record FlightTogglePayload() {
             }
         }
 
-        if (bestLevel > 0) return bestLevel;
+        if (bestLevel > 0 || !ZoltraakCinematicConfig.isAllowInventorySpellbookHotkeys()) return bestLevel;
 
         for (ItemStack itemStack : player.getInventory().items) {
             if (itemStack.isEmpty() || itemStack.getItem() instanceof IScroll) continue;

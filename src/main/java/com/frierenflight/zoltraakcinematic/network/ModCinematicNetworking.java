@@ -10,7 +10,7 @@ public class ModCinematicNetworking {
 
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar(ZoltraakCinematicMod.MODID).versioned("1");
+        PayloadRegistrar registrar = event.registrar(ZoltraakCinematicMod.MODID).versioned("2");
         registrar.playToServer(
                 DefenseCastPayload.TYPE,
                 DefenseCastPayload.STREAM_CODEC,
@@ -20,6 +20,11 @@ public class ModCinematicNetworking {
                 FlightTogglePayload.TYPE,
                 FlightTogglePayload.STREAM_CODEC,
                 FlightTogglePayload::handle
+        );
+        registrar.playToClient(
+                ServerConfigSyncPayload.TYPE,
+                ServerConfigSyncPayload.STREAM_CODEC,
+                ServerConfigSyncPayload::handle
         );
     }
 }

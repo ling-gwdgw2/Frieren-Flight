@@ -6,6 +6,7 @@ import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicTags;
 import io.redspace.ironsspellbooks.damage.DamageSources;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -73,9 +74,22 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
 
     public static final int MAX_LIFETIME = 35; // ~1.75 seconds flight time
     private float damage = 0.35f;
+    private boolean castByPlayer = false;
     private Vec3 spawnOrigin;
     private float clientImpactAge = -1.0f;
     private boolean clientEffectsTriggered = false;
+
+    public boolean isCastByPlayer() {
+        return this.castByPlayer;
+    }
+
+    @Override
+    public void setOwner(@org.jetbrains.annotations.Nullable Entity owner) {
+        super.setOwner(owner);
+        if (owner instanceof Player) {
+            this.castByPlayer = true;
+        }
+    }
 
     public float getDamage() {
         return this.damage;
@@ -199,6 +213,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
     public ZoltraakBarrageProjectileEntity(Level level, LivingEntity shooter, float damage, int colorTheme) {
         this(ModCinematicEntities.ZOLTRAAK_BARRAGE_PROJECTILE.get(), level);
         setOwner(shooter);
+        this.castByPlayer = shooter instanceof Player;
         this.damage = damage;
         this.entityData.set(DATA_COLOR_THEME, colorTheme);
         this.entityData.set(DATA_CIRCLE_INDEX, 0);
@@ -511,7 +526,8 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         }
 
         int maxLife = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageLifeTicks();
-        if (spawnOrigin.distanceTo(pos) >= 64.0 || tickCount >= maxLife) {
+        double maxRange = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageMaxRange();
+        if (spawnOrigin.distanceTo(pos) >= maxRange || tickCount >= maxLife) {
             if (!level().isClientSide) {
                 discard();
             }
@@ -654,7 +670,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
                         float splashDmg = splashBase * factor;
                         if (splashDmg <= 0.01f) continue;
                         net.minecraft.world.damagesource.DamageSource source = buildDamageSource(isPurple, shooter);
-                        ZoltraakDamage.applyToHitEntity(candidate, spTarget, splashDmg, source, ModCinematicSchools.ORDINARY_MAGIC.get(), false);
+                        ZoltraakDamage.applyToHitEntity(candidate, spTarget, splashDmg, source, ModCinematicSchools.ORDINARY_MAGIC.get(), false, this.castByPlayer);
                     }
                 }
             }
@@ -679,11 +695,20 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
         if (target == null || target == owner || !target.isAlive() || target.isSpectator()) {
             return false;
         }
-        if (target instanceof ArmorStand) {
+        if (target instanceof ArmorStand || target.getType().is(ModCinematicTags.EntityTypes.SPELL_TARGET_BLACKLIST)) {
             return false;
         }
-        if (target instanceof Player p && (p.isCreative() || (owner instanceof Player op && !op.canHarmPlayer(p)))) {
-            return false;
+        if (target instanceof Player p) {
+            if (p.isCreative()) {
+                return false;
+            }
+            if (owner instanceof Player op) {
+                if (!op.canHarmPlayer(p)) {
+                    return false;
+                }
+            } else if (this.castByPlayer && this.level() instanceof ServerLevel sl && !sl.getServer().isPvpAllowed()) {
+                return false;
+            }
         }
         boolean respectFF = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isProtectAllies();
         if (owner != null && respectFF && DamageSources.isFriendlyFireBetween(owner, target)) {
@@ -705,7 +730,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
             boolean isPurple = getColorTheme() == 1;
             float finalDamage = damage * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageDamageScale();
             net.minecraft.world.damagesource.DamageSource source = buildDamageSource(isPurple, shooter);
-            boolean damaged = ZoltraakDamage.applyToHitEntity(rawHit, livingTarget, finalDamage, source, ModCinematicSchools.ORDINARY_MAGIC.get(), true);
+            boolean damaged = ZoltraakDamage.applyToHitEntity(rawHit, livingTarget, finalDamage, source, ModCinematicSchools.ORDINARY_MAGIC.get(), true, this.castByPlayer);
 
             // Only Corrupted Barrage chips away at blocking vanilla shields (15% chance per bolt);
             // avoid stopUsingItem() spam so targets can still heal/eat/drink during a multi-second barrage.
@@ -750,6 +775,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
     protected void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
         compound.putFloat("Damage", this.damage);
+        compound.putBoolean("CastByPlayer", this.castByPlayer);
         compound.putInt("ColorTheme", getColorTheme());
         compound.putInt("CircleIndex", getCircleIndex());
         if (this.targetUuid != null) {
@@ -768,6 +794,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
     protected void readAdditionalSaveData(CompoundTag compound) {
         super.readAdditionalSaveData(compound);
         this.damage = compound.getFloat("Damage");
+        this.castByPlayer = compound.getBoolean("CastByPlayer");
         setColorTheme(compound.getInt("ColorTheme"));
         setCircleIndex(compound.getInt("CircleIndex"));
         // Never restore stale runtime Entity IDs across chunk/world reloads; resolve fresh IDs from UUIDs instead

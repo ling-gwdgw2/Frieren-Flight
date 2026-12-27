@@ -87,6 +87,14 @@ public class CorruptedZoltraakSpell extends AbstractSpell {
     }
 
     @Override
+    public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity entity, MagicData playerMagicData) {
+        if (!SpellRuleChecks.canCastGeneralSpell(level, entity)) {
+            return false;
+        }
+        return super.checkPreCastConditions(level, spellLevel, entity, playerMagicData);
+    }
+
+    @Override
     public void onCast(Level level, int spellLevel, LivingEntity entity, CastSource castSource, MagicData playerMagicData) {
         if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
             float damage = getSpellPower(spellLevel, entity);
@@ -115,10 +123,12 @@ public class CorruptedZoltraakSpell extends AbstractSpell {
 
     @Override
     public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
+        float scaledDamage = getSpellPower(spellLevel, caster)
+                * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamDamageScale();
         return List.of(
-                Component.translatable("ui.irons_spellbooks.damage", Utils.stringTruncation(getSpellPower(spellLevel, caster), 1)),
-                Component.translatable("ui.irons_spellbooks.distance", com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamRange()),
-                Component.translatable("ui.irons_spellbooks.radius", 12.0),
+                Component.translatable("ui.irons_spellbooks.damage", Utils.stringTruncation(scaledDamage, 1)),
+                Component.translatable("ui.irons_spellbooks.distance", Utils.stringTruncation((float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamRange(), 1)),
+                Component.translatable("ui.irons_spellbooks.radius", Utils.stringTruncation((float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamSplashRadius(), 1)),
                 Component.translatable("spell.zoltraak_cinematic.corrupted_zoltraak.perk")
         );
     }

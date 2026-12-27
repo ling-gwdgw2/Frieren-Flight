@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic;
 
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
+import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import com.frierenflight.zoltraakcinematic.platform.Services;
 import io.redspace.ironsspellbooks.api.spells.SchoolType;
 import io.redspace.ironsspellbooks.damage.DamageSources;
@@ -9,6 +11,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * Spell damage utility handling rapid invulnerability-frame bypass, multipart resolution, and magic resistance scaling.
@@ -66,6 +69,11 @@ public final class ZoltraakDamage {
      */
     public static boolean applyToHitEntity(Entity rawEntity, LivingEntity resolvedTarget, float amount,
                                            DamageSource source, SchoolType school, boolean rapid) {
+        return applyToHitEntity(rawEntity, resolvedTarget, amount, source, school, rapid, false);
+    }
+
+    public static boolean applyToHitEntity(Entity rawEntity, LivingEntity resolvedTarget, float amount,
+                                           DamageSource source, SchoolType school, boolean rapid, boolean castByPlayer) {
         if (rawEntity instanceof EnderDragonPart part) {
             LivingEntity parent = resolvedTarget != null ? resolvedTarget : part.parentMob;
             if (amount <= 0.0F || parent == null || parent.isDeadOrDying()) {
@@ -87,16 +95,30 @@ public final class ZoltraakDamage {
             DamageSources.ignoreNextKnockback(parent);
             return part.parentMob.hurt(part, source, amount);
         }
-        return apply(resolvedTarget, amount, source, school, rapid);
+        return apply(resolvedTarget, amount, source, school, rapid, castByPlayer);
     }
 
     public static boolean apply(LivingEntity target, float amount, DamageSource source, boolean rapid) {
-        return apply(target, amount, source, null, rapid);
+        return apply(target, amount, source, null, rapid, false);
     }
 
     public static boolean apply(LivingEntity target, float amount, DamageSource source, SchoolType school, boolean rapid) {
+        return apply(target, amount, source, school, rapid, false);
+    }
+
+    public static boolean apply(LivingEntity target, float amount, DamageSource source, SchoolType school,
+                                boolean rapid, boolean castByPlayer) {
         if (amount <= 0.0F || target == null || target.isDeadOrDying()) {
             return false;
+        }
+
+        // Single-spot PvP scaling (also handles offline/cross-dimension casters via castByPlayer flag)
+        boolean isPvP = target instanceof Player && (castByPlayer || (source != null && source.getEntity() instanceof Player));
+        if (isPvP) {
+            amount = SpellMath.applyPvpDamageScale(amount, true, ZoltraakCinematicConfig.getPvpDamageMultiplier());
+            if (amount <= 0.0F) {
+                return false;
+            }
         }
 
         // ISS DamageSources.applyDamage already applies school resistance for SpellDamageSource.

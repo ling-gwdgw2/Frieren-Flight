@@ -3,11 +3,14 @@ package com.frierenflight.zoltraakcinematic.forge.network;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
+import java.util.Optional;
+
 public class ForgeNetworkHandler {
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "2";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ZoltraakCinematicMod.MODID, "main"),
             () -> PROTOCOL_VERSION,
@@ -31,6 +34,14 @@ public class ForgeNetworkHandler {
                 ForgeFlightTogglePacket::encode,
                 ForgeFlightTogglePacket::decode,
                 ForgeFlightTogglePacket::handle
+        );
+        CHANNEL.registerMessage(
+                packetId++,
+                ForgeServerConfigSyncPacket.class,
+                ForgeServerConfigSyncPacket::encode,
+                ForgeServerConfigSyncPacket::decode,
+                ForgeServerConfigSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
         );
     }
 }

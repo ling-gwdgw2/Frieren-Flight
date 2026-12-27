@@ -20,6 +20,8 @@ public final class SpellMath {
     public static final int BARRAGE_BLOOM_TICKS = 16;
     public static final float BARRAGE_CIRCLE_BLOOM_DURATION = 5.0f;
     public static final int BARRAGE_INITIAL_DELAY = 5;
+    public static final long BARRAGE_AUTO_TARGET_CACHE_TTL_TICKS = 4L;
+    public static final double BARRAGE_AUTO_TARGET_CONE_DOT = 0.20d;
 
     public static final Vec3[] BARRAGE_CIRCLE_OFFSETS = new Vec3[] {
             // Arc 1: Inner Sanctuary Halo (5 circles — staggered foreground/midground depth for cinematic parallax)
@@ -687,5 +689,82 @@ public final class SpellMath {
             out[2] = safeR * (0.074d + 0.072d * tubeGrow) * tubeThin;
         }
         out[3] = alpha;
+    }
+
+    /**
+     * Pure validation rule for Barrage auto-target caching: requires same dimension, valid 4-tick TTL window
+     * (rejecting time rollbacks), live target within max range, and forward aim cone alignment (>= 0.20 dot).
+     */
+    public static boolean isBarrageAutoTargetCacheValid(boolean sameDimension, long nowTick, long cachedTick,
+                                                        boolean targetAlive, double distSq, double maxRangeSq,
+                                                        double lookDot) {
+        if (!sameDimension || !targetAlive || nowTick < cachedTick || (nowTick - cachedTick) >= BARRAGE_AUTO_TARGET_CACHE_TTL_TICKS) {
+            return false;
+        }
+        if (distSq > maxRangeSq || distSq < 0.25d) {
+            return false;
+        }
+        return lookDot >= BARRAGE_AUTO_TARGET_CONE_DOT;
+    }
+
+    /**
+     * Scales spell damage when damaging another player in PvP.
+     * Guards against NaN/Infinity/negative multipliers and never scales non-PvP targets.
+     */
+    public static float applyPvpDamageScale(float amount, boolean isPvP, double pvpMultiplier) {
+        if (!Float.isFinite(amount) || amount <= 0.0f) {
+            return 0.0f;
+        }
+        if (!isPvP) {
+            return amount;
+        }
+        if (!Double.isFinite(pvpMultiplier) || pvpMultiplier <= 0.0d) {
+            return 0.0f;
+        }
+        return (float) (amount * Math.min(5.0d, pvpMultiplier));
+    }
+
+    /**
+     * Checks whether a normalized dimension ID appears in a configured blacklist set.
+     */
+    public static boolean isDimensionBlocked(String dimensionId, java.util.Set<String> disabledSet) {
+        if (dimensionId == null || dimensionId.isEmpty() || disabledSet == null || disabledSet.isEmpty()) {
+            return false;
+        }
+        return disabledSet.contains(dimensionId.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /**
+     * Pure refresh rule for the 1Hz (20-tick) FlightManaDrainEvent cache: refreshes immediately
+     * on dimension change, tick rollback, or when 20 ticks have elapsed since the last sample.
+     */
+    public static boolean shouldRefreshFlightDrainEvent(boolean sameDimension, long nowTick, long lastSampleTick) {
+        return !sameDimension || nowTick < lastSampleTick || (nowTick - lastSampleTick) >= 20L;
+    }
+
+    /**
+     * Determines whether a defense barrier should stop a Zoltraak beam trajectory and protect behind-barrier
+     * splash targets. Honors {@code DefenseBarrierAbsorbEvent} cancellation / zero-absorb overrides:
+     * a damaging beam passes completely through whenever {@code absorbedEquivalent <= 0.0f}.
+     */
+    public static boolean shouldBarrierStopBeam(boolean isCorrupted, boolean barrierStillActive,
+                                                float beamDamage, float absorbedEquivalent) {
+        if (!Float.isFinite(beamDamage) || beamDamage <= 0.001f) {
+            return true;
+        }
+        if (!Float.isFinite(absorbedEquivalent) || absorbedEquivalent <= 0.0f) {
+            return false;
+        }
+        return !isCorrupted || barrierStillActive || absorbedEquivalent >= beamDamage;
+    }
+
+    /**
+     * Computes the parabolic Explosion crater radius without forcing small radii (< 5.55) up to 4 blocks.
+     */
+    public static double computeExplosionCraterRadius(double resolvedRadius) {
+        if (!Double.isFinite(resolvedRadius) || resolvedRadius <= 0.01d) {
+            return 0.0d;
+        }
+        return Math.min(resolvedRadius, Math.max(1.0d, resolvedRadius * 0.72d));
     }
 }

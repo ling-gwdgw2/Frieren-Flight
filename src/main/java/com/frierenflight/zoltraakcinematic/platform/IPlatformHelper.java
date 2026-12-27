@@ -2,9 +2,20 @@
 package com.frierenflight.zoltraakcinematic.platform;
 
 import io.redspace.ironsspellbooks.api.magic.MagicData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.UUID;
 
 /**
  * Service Provider Interface (SPI) for loader- and version-independent operations.
@@ -49,8 +60,55 @@ public interface IPlatformHelper {
     void syncPlayerMana(ServerPlayer player, MagicData magicData);
 
     /**
+     * Synchronizes authoritative gameplay balance config values to a single player.
+     */
+    void syncServerConfig(ServerPlayer player);
+
+    /**
+     * Synchronizes authoritative gameplay balance config values to all connected players on the server.
+     */
+    void syncServerConfigToAll(@Nullable MinecraftServer server);
+
+    /**
      * Attaches weapon attribute modifiers to Frieren's Staff item properties.
      */
     Item.Properties applyStaffAttributes(Item.Properties properties);
+
+    /**
+     * Checks whether a spell cast by {@code caster} is allowed to break/modify {@code pos}
+     * under vanilla spawn protection, mobGriefing, and third-party claim/protection mods.
+     */
+    boolean canSpellBreakBlock(ServerLevel level, BlockPos pos, BlockState state, @Nullable LivingEntity caster);
+
+    /**
+     * Filters candidate crater/scorch block positions through loader explosion events
+     * ({@code ExplosionEvent.Start} / {@code ExplosionEvent.Detonate}) and spawn protection so
+     * claim mods (FTB Chunks, Cadmus, Flan, OPAC, WorldGuard) can strip protected blocks in batch.
+     */
+    List<BlockPos> filterExplosionAffectedBlocks(ServerLevel level, Entity explosionEntity,
+                                                 @Nullable LivingEntity caster, Vec3 center,
+                                                 float radius, List<BlockPos> candidateBlocks);
+
+    /**
+     * Creates a damageable, PvP-capable FakePlayer subclass for the live-server QA harness,
+     * capturing chat/action-bar messages without requiring a real client connection.
+     */
+    SelfTestPlayerHandle createSelfTestPlayer(ServerLevel level, UUID id, String name);
+
+    /**
+     * Returns the server's recent tick durations in nanoseconds ({@code server.getTickTimesNanos()} on 1.21.1,
+     * {@code server.tickTimes} on 1.20.1).
+     */
+    long[] getServerTickTimesNanos(@Nullable MinecraftServer server);
+
+    /**
+     * Checks whether a non-empty loot table with the given ID is loaded in the server's datapack registries.
+     */
+    boolean hasLootTable(MinecraftServer server, ResourceLocation id);
+
+    /**
+     * Returns {@code true} if the given entity is a loader {@code FakePlayer}.
+     */
+    boolean isFakePlayer(@Nullable Entity entity);
 }
 

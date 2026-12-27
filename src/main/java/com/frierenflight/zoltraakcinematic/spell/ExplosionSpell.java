@@ -123,10 +123,33 @@ public class ExplosionSpell extends AbstractSpell {
     }
 
     @Override
+    public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity entity, MagicData playerMagicData) {
+        if (!SpellRuleChecks.canCastUltimateSpell(level, entity) || !SpellRuleChecks.canSpawnExplosionInLevel(level, entity)) {
+            return false;
+        }
+        return super.checkPreCastConditions(level, spellLevel, entity, playerMagicData);
+    }
+
+    @Override
+    public void castSpell(Level world, int spellLevel, ServerPlayer entity, CastSource castSource, boolean triggerCooldown) {
+        if (!world.isClientSide
+                && (!SpellRuleChecks.canCastUltimateSpell(world, entity)
+                || !SpellRuleChecks.canSpawnExplosionInLevel(world, entity))) {
+            // Abort BEFORE AbstractSpell deducts 1000 mana or starts the 120s cooldown on a concurrent cap race / dimension warp
+            return;
+        }
+        super.castSpell(world, spellLevel, entity, castSource, triggerCooldown);
+    }
+
+    @Override
     public void onCast(Level level, int spellLevel, LivingEntity entity, CastSource castSource, MagicData playerMagicData) {
         if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
+            if (!SpellRuleChecks.canCastUltimateSpell(serverLevel, entity)
+                    || !SpellRuleChecks.canSpawnExplosionInLevel(serverLevel, entity)) {
+                return;
+            }
             Vec3 startPos = ZoltraakCinematicBeamEntity.getStaffAnchorPos(entity, 1.0f);
-            Vec3 targetPos = computeTargetPosition(serverLevel, entity, 1.0f, CAST_RANGE);
+            Vec3 targetPos = computeTargetPosition(serverLevel, entity, 1.0f, ZoltraakCinematicConfig.getExplosionCastRange());
             float power = getSpellPower(spellLevel, entity);
 
             ExplosionMagicEntity blast = new ExplosionMagicEntity(serverLevel, entity, startPos, targetPos, power);
@@ -190,7 +213,7 @@ public class ExplosionSpell extends AbstractSpell {
         return List.of(
                 Component.translatable("ui.irons_spellbooks.damage", Utils.stringTruncation(estDamage, 1)),
                 Component.translatable("ui.irons_spellbooks.radius", Utils.stringTruncation((float) ZoltraakCinematicConfig.getExplosionRadius(), 1)),
-                Component.translatable("ui.irons_spellbooks.distance", Utils.stringTruncation((float) CAST_RANGE, 1))
+                Component.translatable("ui.irons_spellbooks.distance", Utils.stringTruncation((float) ZoltraakCinematicConfig.getExplosionCastRange(), 1))
         );
     }
 }

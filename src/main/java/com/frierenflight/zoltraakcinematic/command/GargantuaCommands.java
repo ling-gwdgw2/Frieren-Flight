@@ -2,7 +2,9 @@
 package com.frierenflight.zoltraakcinematic.command;
 
 import com.frierenflight.zoltraakcinematic.entity.GargantuaEntity;
+import com.frierenflight.zoltraakcinematic.qa.ZoltraakServerSelfTest;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -28,19 +30,34 @@ public class GargantuaCommands {
                 .requires(source -> source.hasPermission(2))
                 .executes(context -> spawnGargantua(context.getSource())));
 
-        dispatcher.register(Commands.literal("zoltraak")
-                .then(Commands.literal("singularity")
-                        .requires(source -> source.hasPermission(2))
-                        .executes(context -> spawnGargantua(context.getSource()))));
-
         dispatcher.register(Commands.literal("gargantua")
                 .requires(source -> source.hasPermission(2))
                 .executes(context -> spawnGargantua(context.getSource())));
 
         dispatcher.register(Commands.literal("zoltraak")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("singularity")
+                        .executes(context -> spawnGargantua(context.getSource())))
                 .then(Commands.literal("gargantua")
-                        .requires(source -> source.hasPermission(2))
-                        .executes(context -> spawnGargantua(context.getSource()))));
+                        .executes(context -> spawnGargantua(context.getSource())))
+                .then(Commands.literal("selftest")
+                        .requires(source -> source.hasPermission(4))
+                        .executes(context -> ZoltraakServerSelfTest.startSelfTest(context.getSource())))
+                .then(Commands.literal("stress")
+                        .requires(source -> source.hasPermission(4))
+                        .executes(context -> ZoltraakServerSelfTest.startStress(context.getSource(), "standard"))
+                        .then(Commands.literal("standard")
+                                .executes(context -> ZoltraakServerSelfTest.startStress(context.getSource(), "standard"))
+                                .then(Commands.argument("maxP95Mspt", DoubleArgumentType.doubleArg(1.0d, 1000.0d))
+                                        .executes(context -> ZoltraakServerSelfTest.startStress(
+                                                context.getSource(), "standard",
+                                                DoubleArgumentType.getDouble(context, "maxP95Mspt")))))
+                        .then(Commands.literal("raid")
+                                .executes(context -> ZoltraakServerSelfTest.startStress(context.getSource(), "raid"))
+                                .then(Commands.argument("maxP95Mspt", DoubleArgumentType.doubleArg(1.0d, 1000.0d))
+                                        .executes(context -> ZoltraakServerSelfTest.startStress(
+                                                context.getSource(), "raid",
+                                                DoubleArgumentType.getDouble(context, "maxP95Mspt")))))));
     }
 
     private static int spawnGargantua(CommandSourceStack source) {
@@ -54,9 +71,10 @@ public class GargantuaCommands {
             Vec3 eye = player.getEyePosition();
             Vec3 look = player.getViewVector(1.0f);
 
-            // Crosshair line-of-sight raycast
+            // Crosshair line-of-sight raycast (respects configured Gargantua castRange)
+            double castRange = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getGargantuaCastRange();
             net.minecraft.world.phys.HitResult hit = serverLevel.clip(new net.minecraft.world.level.ClipContext(
-                    eye, eye.add(look.scale(56.0d)),
+                    eye, eye.add(look.scale(castRange)),
                     net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, player));
 
             if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
@@ -71,7 +89,7 @@ public class GargantuaCommands {
                     pos = eye.add(look.scale(Math.max(2.0d, hitDist - 3.5d)));
                 }
             } else {
-                pos = eye.add(look.scale(44.0d));
+                pos = eye.add(look.scale(castRange * (44.0d / 56.0d)));
             }
 
             // Line of sight safeguard
@@ -95,7 +113,8 @@ public class GargantuaCommands {
             }
         }
 
-        GargantuaEntity blackHole = new GargantuaEntity(serverLevel, caster, pos, spinAxis, spellPower);
+        int lifetimeTicks = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getGargantuaLifetimeTicks();
+        GargantuaEntity blackHole = new GargantuaEntity(serverLevel, caster, pos, spinAxis, spellPower, lifetimeTicks);
         serverLevel.addFreshEntity(blackHole);
 
         source.sendSuccess(() -> Component.literal("§d[Zoltraak Cinematic] §fManifested Astral Singularity!"), true);

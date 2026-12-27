@@ -2,15 +2,18 @@
 package com.frierenflight.zoltraakcinematic.entity;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakDamage;
+import com.frierenflight.zoltraakcinematic.api.event.GargantuaDetonateEvent;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicTags;
 import io.redspace.ironsspellbooks.damage.DamageSources;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -27,6 +30,7 @@ import com.frierenflight.zoltraakcinematic.platform.Services;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.item.FallingBlockEntity;
@@ -35,6 +39,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 🌌 GargantuaEntity
@@ -59,6 +64,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
     public static final float DISK_OUTER_RADIUS = 13.5f;  // 54.0 blocks
     public static final double PULL_RADIUS = 100.0d;     // Inward gravity field (default 100 blocks)
     public static final double BLAST_RADIUS = 32.0d;      // Apocalyptic blast radius
+    public static final int MAX_VORTEX_ENTITIES_PER_TICK = 128; // Server TPS safety cap per tick
     private static final double PULL_ACCELERATION = 0.12d;
 
     private static final EntityDataAccessor<Integer> DATA_CASTER_ID =
@@ -82,11 +88,59 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
     private static final EntityDataAccessor<Integer> DATA_MAX_LIFETIME =
             SynchedEntityData.defineId(GargantuaEntity.class, EntityDataSerializers.INT);
 
+    // Server-only per-dimension active tracker (never mutated by ClientLevel in Shared-JVM Singleplayer/LAN)
+    private static final com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks.ActiveIdRegistry<ResourceKey<Level>> ACTIVE_GARGANTUAS =
+            new com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks.ActiveIdRegistry<>();
+
     private UUID casterUuid;
+    private boolean castByPlayer = false;
+    private transient java.lang.ref.WeakReference<LivingEntity> cachedFakeOwner;
     private boolean blastResolved = false;
     private boolean clientBlastTriggered = false;
 
     private boolean clientCutsceneTriggered = false;
+
+    public static int countActiveInLevel(ServerLevel level) {
+        if (level == null) return 0;
+        return ACTIVE_GARGANTUAS.countAlive(level.dimension(), id -> {
+            Entity e = level.getEntity(id);
+            return e instanceof GargantuaEntity && !e.isRemoved();
+        });
+    }
+
+    public static void clearLevel(ServerLevel level) {
+        if (level != null) {
+            ACTIVE_GARGANTUAS.clearKey(level.dimension());
+        }
+    }
+
+    public static void clearAll() {
+        ACTIVE_GARGANTUAS.clearAll();
+    }
+
+    public void onJoinServerLevel(ServerLevel serverLevel) {
+        if (serverLevel != null && !this.isRemoved()) {
+            ACTIVE_GARGANTUAS.register(serverLevel.dimension(), this.getId());
+        }
+    }
+
+    public void onLeaveServerLevel(ServerLevel serverLevel) {
+        if (serverLevel != null) {
+            ACTIVE_GARGANTUAS.unregister(serverLevel.dimension(), this.getId());
+        }
+    }
+
+    private void registerActiveGargantua() {
+        if (this.level() instanceof ServerLevel serverLevel && !this.isRemoved()) {
+            ACTIVE_GARGANTUAS.register(serverLevel.dimension(), this.getId());
+        }
+    }
+
+    private void unregisterActiveGargantua() {
+        if (this.level() instanceof ServerLevel serverLevel) {
+            ACTIVE_GARGANTUAS.unregister(serverLevel.dimension(), this.getId());
+        }
+    }
 
     public GargantuaEntity(EntityType<?> entityType, Level level) {
         super(entityType, level);
@@ -147,6 +201,8 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
     public void configure(LivingEntity caster, Vec3 center, Vec3 spinAxis, int seed, float spellPower) {
         if (caster != null) {
             this.casterUuid = caster.getUUID();
+            this.castByPlayer = caster instanceof Player;
+            this.cachedFakeOwner = Services.PLATFORM.isFakePlayer(caster) ? new java.lang.ref.WeakReference<>(caster) : null;
             this.entityData.set(DATA_CASTER_ID, caster.getId());
         }
         this.entityData.set(DATA_START_GAME_TICK, this.level().getGameTime());
@@ -228,8 +284,16 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         if (entity == null || entity == caster) return true;
         if (entity instanceof net.minecraft.world.entity.decoration.ArmorStand) return true;
         if (entity instanceof FallingBlockEntity) return true;
+        if (entity.getType().is(ModCinematicTags.EntityTypes.GARGANTUA_IMMUNE)
+                || entity.getType().is(ModCinematicTags.EntityTypes.SPELL_TARGET_BLACKLIST)) {
+            return true;
+        }
         LivingEntity living = (entity instanceof LivingEntity l) ? l : ZoltraakDamage.resolveLivingTarget(entity);
         if (living == caster && caster != null) return true;
+        if (living != null && (living.getType().is(ModCinematicTags.EntityTypes.GARGANTUA_IMMUNE)
+                || living.getType().is(ModCinematicTags.EntityTypes.SPELL_TARGET_BLACKLIST))) {
+            return true;
+        }
         if (living instanceof Player p) {
             if (p.isCreative() || p.isSpectator()) return true;
             if (caster instanceof Player cp && !cp.canHarmPlayer(p)) return true;
@@ -268,7 +332,20 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
     }
 
     public void noteSwallowed() {
-        this.entityData.set(DATA_SWALLOWED, this.getSwallowedCount() + 1);
+        addSwallowed(1);
+    }
+
+    private void addSwallowed(int delta) {
+        if (delta > 0) {
+            this.entityData.set(DATA_SWALLOWED, this.getSwallowedCount() + delta);
+        }
+    }
+
+    private static int vortexEntityPriority(Entity e) {
+        if (e instanceof Player) return 0;
+        if (e instanceof LivingEntity || ZoltraakDamage.resolveLivingTarget(e) != null) return 1;
+        if (e instanceof Projectile) return 2;
+        return 3;
     }
 
     public Vec3 spinAxis() {
@@ -473,6 +550,9 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         }
 
         if (!this.level().isClientSide() && this.level() instanceof ServerLevel serverLevel) {
+            // Idempotent registration so NBT-reloaded entities are tracked across both loaders
+            registerActiveGargantua();
+
             // Anti-Burial Levitation (Auto Ground-Clearance System)
             applyGroundClearance(serverLevel);
 
@@ -481,10 +561,10 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 applyPull(serverLevel);
             }
 
-            // Supernova Detonation at blast tick
+            // Supernova Detonation at blast tick (set blastResolved BEFORE resolveBlast so a throwing listener never re-fires every tick)
             if (this.tickCount >= getBlastTick() && !this.blastResolved) {
-                resolveBlast(serverLevel);
                 this.blastResolved = true;
+                resolveBlast(serverLevel);
             }
 
             if (this.tickCount >= getMaxLifetimeTicks()) {
@@ -588,6 +668,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
 
     @Override
     public void remove(RemovalReason reason) {
+        unregisterActiveGargantua();
         super.remove(reason);
         if (this.level().isClientSide() && Services.PLATFORM.isClient()) {
             ClientHandler.onClientRemove(this);
@@ -634,13 +715,28 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 center.x + pullDist, center.y + pullDist, center.z + pullDist);
 
         List<Entity> list = level.getEntities(this, box, e -> e.isAlive() && !isEntityImmuneToVortex(e, caster));
+        int processLimit = list.size();
+        int maxVortexCap = Math.max(16, ZoltraakCinematicConfig.getGargantuaMaxEntitiesPerTick());
+        // Zero-sort fast path in normal encounters; only prioritize and cap when exceeding configured limit
+        if (processLimit > maxVortexCap) {
+            list.sort((a, b) -> {
+                int pa = vortexEntityPriority(a);
+                int pb = vortexEntityPriority(b);
+                if (pa != pb) return Integer.compare(pa, pb);
+                return Double.compare(a.position().distanceToSqr(center), b.position().distanceToSqr(center));
+            });
+            processLimit = maxVortexCap;
+        }
+
         float tidalPct = (float) ZoltraakCinematicConfig.getTidalDamage();
         double baseAccel = ZoltraakCinematicConfig.getPullStrength();
         boolean doDamageTick = (this.tickCount % 8 == 0);
         java.util.Map<UUID, Entity> tidalHits = doDamageTick ? new java.util.LinkedHashMap<>() : null;
         java.util.Map<UUID, Double> tidalDists = doDamageTick ? new java.util.HashMap<>() : null;
+        int swallowedDelta = 0;
 
-        for (Entity e : list) {
+        for (int i = 0; i < processLimit; i++) {
+            Entity e = list.get(i);
             // Distance measured to closest point on bounding box surface (crucial for giant bosses)
             double boxDistSq = e.getBoundingBox().distanceToSqr(center);
             if (boxDistSq > pullDistSq) continue;
@@ -664,15 +760,20 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 }
             }
 
-            // Stagger server->client motion packet syncing for dropped items to prevent network floods
-            boolean syncMotionPacket = (e instanceof Player)
-                    || (e instanceof LivingEntity)
-                    || (((this.tickCount + e.getId()) % 3) == 0);
+            // Stagger server->client motion packets to prevent SMP bandwidth spikes while keeping near-field responsive
+            boolean syncMotionPacket;
+            if (e instanceof Player) {
+                syncMotionPacket = (d <= 40.0) || (((this.tickCount + e.getId()) % 2) == 0);
+            } else if (e instanceof LivingEntity || ZoltraakDamage.resolveLivingTarget(e) != null) {
+                syncMotionPacket = (d <= eventHorizonDist) || (((this.tickCount + e.getId()) % 2) == 0);
+            } else {
+                syncMotionPacket = (((this.tickCount + e.getId()) % 3) == 0);
+            }
 
             // --- PHYSICAL MOVEMENT & ACCELERATION LOGIC ---
             if (d <= eventHorizonDist) {
                 if (e instanceof Projectile) {
-                    noteSwallowed();
+                    swallowedDelta++;
                     e.discard();
                     continue;
                 }
@@ -682,7 +783,9 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 }
                 Vec3 inward = delta.normalize().scale(0.15);
                 e.setDeltaMovement(e.getDeltaMovement().scale(0.50).add(inward));
-                e.hurtMarked = true;
+                if (syncMotionPacket) {
+                    e.hurtMarked = true;
+                }
             } else {
                 double proximity = computePullProximity(d, pullDist);
                 double strength = baseAccel * (1.0 + proximity * 3.5);
@@ -697,13 +800,15 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                     }
                 } else {
                     e.setDeltaMovement(e.getDeltaMovement().scale(0.92).add(accel));
-                    e.hurtMarked = true;
+                    if (syncMotionPacket) {
+                        e.hurtMarked = true;
+                    }
                 }
             }
         }
         if (doDamageTick && !tidalHits.isEmpty()) {
             float spellPowerMult = Math.max(0.1f, getSpellPower() / 500.0f);
-            float maxTidalCap = 200.0f * spellPowerMult;
+            float maxTidalCap = (float) ZoltraakCinematicConfig.getGargantuaMaxTidalDamageCap() * spellPowerMult;
             for (java.util.Map.Entry<UUID, Entity> entry : tidalHits.entrySet()) {
                 Entity rawEntity = entry.getValue();
                 LivingEntity targetLiving = ZoltraakDamage.resolveLivingTarget(rawEntity);
@@ -725,33 +830,49 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 }
                 dmg = Math.min(maxTidalCap, dmg);
 
-                if (ZoltraakDamage.applyToHitEntity(rawEntity, targetLiving, dmg, damageSource, ModCinematicSchools.BLACK_HOLE.get(), true)) {
-                    noteSwallowed();
+                if (ZoltraakDamage.applyToHitEntity(rawEntity, targetLiving, dmg, damageSource, ModCinematicSchools.BLACK_HOLE.get(), true, this.castByPlayer)) {
+                    swallowedDelta++;
                 }
             }
         }
+        addSwallowed(swallowedDelta);
     }
 
     private void resolveBlast(ServerLevel level) {
         Vec3 center = centre(1.0f);
         LivingEntity caster = resolveCaster(level);
 
+        double initialBlastRadius = ZoltraakCinematicConfig.getBlastRadius();
+        float spellPowerMult = Math.max(0.1f, getSpellPower() / 500.0f);
+        float baseBlast = ((float) ZoltraakCinematicConfig.getBlastDamage() * spellPowerMult);
+        float maxSwallowedBonus = baseBlast * 1.0f; // Scale up to +100% bonus damage based on swallowed mass
+        float swallowedBonus = Math.min((float) getSwallowedCount() * 10.0f * spellPowerMult, maxSwallowedBonus);
+        float initialBaseDamage = baseBlast + swallowedBonus;
+
+        GargantuaDetonateEvent detonateEvent = new GargantuaDetonateEvent(
+                level, this, caster, center, getSwallowedCount(), initialBaseDamage, initialBlastRadius
+        );
+        NeoForge.EVENT_BUS.post(detonateEvent);
+        if (detonateEvent.isCanceled()) {
+            return;
+        }
+
+        double blastRadius = detonateEvent.getBlastRadius();
+        float baseDamage = detonateEvent.getBlastDamage();
+
         // Thunderous Apocalyptic Supernova Sound (Custom Collapse Explosion)
         level.playSound(null, center.x, center.y, center.z, ModCinematicSounds.SINGULARITY_EXPLODE.get(), SoundSource.WEATHER, 8.0f, 0.85f);
 
-        double blastRadius = ZoltraakCinematicConfig.getBlastRadius();
+        if (blastRadius <= 0.01d || baseDamage <= 0.001f) {
+            return;
+        }
+
         AABB blastBox = new AABB(center.x - blastRadius, center.y - blastRadius, center.z - blastRadius,
                 center.x + blastRadius, center.y + blastRadius, center.z + blastRadius);
 
         List<Entity> list = level.getEntities(this, blastBox, e -> e.isAlive() && !isEntityImmuneToVortex(e, caster));
         java.util.Map<UUID, Entity> bestBlastHits = new java.util.LinkedHashMap<>();
         java.util.Map<UUID, Double> bestBlastDists = new java.util.HashMap<>();
-
-        float spellPowerMult = Math.max(0.1f, getSpellPower() / 500.0f);
-        float baseBlast = ((float) ZoltraakCinematicConfig.getBlastDamage() * spellPowerMult);
-        float maxSwallowedBonus = baseBlast * 1.0f; // Scale up to +100% bonus damage based on swallowed mass
-        float swallowedBonus = Math.min((float) getSwallowedCount() * 10.0f * spellPowerMult, maxSwallowedBonus);
-        float baseDamage = baseBlast + swallowedBonus;
 
         for (Entity e : list) {
             LivingEntity target = ZoltraakDamage.resolveLivingTarget(e);
@@ -783,7 +904,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             float falloff = computeBlastFalloff(dist, blastRadius);
             if (falloff <= 0.0f) continue;
             float finalDamage = baseDamage * falloff;
-            ZoltraakDamage.applyToHitEntity(rawEntity, target, finalDamage, damageSource, ModCinematicSchools.BLACK_HOLE.get(), false);
+            ZoltraakDamage.applyToHitEntity(rawEntity, target, finalDamage, damageSource, ModCinematicSchools.BLACK_HOLE.get(), false, this.castByPlayer);
         }
     }
 
@@ -797,6 +918,13 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             Entity e = level.getEntity(id);
             if (e instanceof LivingEntity living) return living;
         }
+        if (this.cachedFakeOwner != null) {
+            LivingEntity fake = this.cachedFakeOwner.get();
+            if (fake != null && Services.PLATFORM.isFakePlayer(fake) && fake.isAlive() && !fake.isRemoved()
+                    && fake.level() == level) {
+                return fake;
+            }
+        }
         return null;
     }
 
@@ -805,6 +933,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         if (tag.hasUUID("Caster")) {
             this.casterUuid = tag.getUUID("Caster");
         }
+        this.castByPlayer = tag.getBoolean("CastByPlayer");
         if (tag.contains("Swallowed")) {
             this.entityData.set(DATA_SWALLOWED, tag.getInt("Swallowed"));
         }
@@ -844,6 +973,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         if (this.casterUuid != null) {
             tag.putUUID("Caster", this.casterUuid);
         }
+        tag.putBoolean("CastByPlayer", this.castByPlayer);
         tag.putInt("Swallowed", getSwallowedCount());
         tag.putFloat("SpellPower", getSpellPower());
         tag.putInt("MaxLifetime", getMaxLifetimeTicks());

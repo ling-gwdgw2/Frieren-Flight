@@ -28,9 +28,8 @@ public class FrierenStaffItem extends StaffItem {
     private static final UUID CAST_TIME_REDUCTION_UUID = UUID.fromString("e5a7b4f3-1c25-4b6d-aa95-0c43271b2434");
     private static final UUID MANA_REGEN_UUID = UUID.fromString("f6b8c5a4-2d36-4c7e-bb06-1d54382c3545");
 
-    private volatile Multimap<Attribute, AttributeModifier> cachedMainhandModifiers;
-    private volatile double cachedCastSpeed = Double.NaN;
-    private volatile double cachedManaRegen = Double.NaN;
+    private record StaffModCache(double castSpeed, double manaRegen, Multimap<Attribute, AttributeModifier> modifiers) {}
+    private volatile StaffModCache staffModCache;
 
     public FrierenStaffItem() {
         super(new Item.Properties()
@@ -49,9 +48,10 @@ public class FrierenStaffItem extends StaffItem {
         }
         double castSpeed = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getStaffCastSpeedBonus();
         double manaRegen = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getStaffManaRegenBonus();
-        Multimap<Attribute, AttributeModifier> current = this.cachedMainhandModifiers;
-        if (current != null && Double.compare(castSpeed, this.cachedCastSpeed) == 0 && Double.compare(manaRegen, this.cachedManaRegen) == 0) {
-            return current;
+        StaffModCache cached = this.staffModCache;
+        if (cached != null && Double.compare(castSpeed, cached.castSpeed()) == 0
+                && Double.compare(manaRegen, cached.manaRegen()) == 0) {
+            return cached.modifiers();
         }
         ImmutableMultimap.Builder<Attribute, AttributeModifier> builder = ImmutableMultimap.builder();
         builder.putAll(super.getDefaultAttributeModifiers(slot));
@@ -68,9 +68,7 @@ public class FrierenStaffItem extends StaffItem {
         builder.put(AttributeRegistry.MANA_REGEN.get(),
                 new AttributeModifier(MANA_REGEN_UUID, "Frieren Staff Mana Regen", manaRegen, AttributeModifier.Operation.MULTIPLY_BASE));
         Multimap<Attribute, AttributeModifier> built = builder.build();
-        this.cachedCastSpeed = castSpeed;
-        this.cachedManaRegen = manaRegen;
-        this.cachedMainhandModifiers = built;
+        this.staffModCache = new StaffModCache(castSpeed, manaRegen, built);
         return built;
     }
 

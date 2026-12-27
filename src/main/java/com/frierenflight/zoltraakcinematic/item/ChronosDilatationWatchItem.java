@@ -2,6 +2,7 @@
 package com.frierenflight.zoltraakcinematic.item;
 
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicAttributes;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicTags;
 import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
 import io.redspace.ironsspellbooks.item.curios.CurioBaseItem;
 import io.redspace.ironsspellbooks.item.weapons.AttributeContainer;
@@ -65,6 +66,8 @@ public class ChronosDilatationWatchItem extends CurioBaseItem {
                     net.minecraft.world.entity.LivingEntity.class, box,
                     e -> e != caster && e.isAlive()
                             && !(e instanceof net.minecraft.world.entity.decoration.ArmorStand)
+                            && !e.getType().is(ModCinematicTags.EntityTypes.SPELL_TARGET_BLACKLIST)
+                            && !e.getType().is(ModCinematicTags.EntityTypes.TIME_DILATION_IMMUNE)
                             && !(e instanceof net.minecraft.world.entity.player.Player p
                                     && (p.isCreative() || p.isSpectator()
                                             || (caster instanceof net.minecraft.world.entity.player.Player cp && !cp.canHarmPlayer(p))))
@@ -73,7 +76,8 @@ public class ChronosDilatationWatchItem extends CurioBaseItem {
             );
 
             for (net.minecraft.world.entity.LivingEntity target : targets) {
-                boolean isBoss = target instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity
+                boolean isBoss = target.getType().is(ModCinematicTags.EntityTypes.TIME_DILATION_BOSS)
+                        || target instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity
                         || target.getMaxHealth() >= 150.0f;
                 int effDuration = isBoss ? Math.max(40, duration / 2) : duration;
                 int effAmplifier = isBoss ? 1 : 3;

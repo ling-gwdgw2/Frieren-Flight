@@ -45,7 +45,8 @@ public class QualCataclysmicGoal extends Goal {
     }
 
     public void setCooldown(int ticks) {
-        this.cooldown = Math.min(COOLDOWN_TICKS, Math.max(0, ticks));
+        int maxCooldown = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getQualCataclysmicCooldownTicks();
+        this.cooldown = Math.min(maxCooldown, Math.max(0, ticks));
     }
 
     @Override
@@ -112,7 +113,7 @@ public class QualCataclysmicGoal extends Goal {
         if (chargeTimer <= 0) {
             unleashCataclysmicBarrage(target);
             qual.setCataclysmicCharging(false);
-            cooldown = COOLDOWN_TICKS;
+            cooldown = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getQualCataclysmicCooldownTicks();
         }
     }
 

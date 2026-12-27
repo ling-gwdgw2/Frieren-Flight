@@ -2,9 +2,11 @@
 package com.frierenflight.zoltraakcinematic.network;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
 import com.frierenflight.zoltraakcinematic.spell.DefensiveMagicSpell;
+import com.frierenflight.zoltraakcinematic.spell.SpellRuleChecks;
 import io.netty.buffer.ByteBuf;
 import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
@@ -54,6 +56,9 @@ public record DefenseCastPayload(int mode) implements CustomPacketPayload {
 
     public static void handleServer(ServerPlayer player, int mode) {
         if (!player.isAlive() || player.isSpectator()) {
+            return;
+        }
+        if (!SpellRuleChecks.canCastGeneralSpell(player.level(), player)) {
             return;
         }
         int safeMode = (mode == DefenseBarrierEntity.MODE_DOME)
@@ -143,7 +148,7 @@ public record DefenseCastPayload(int mode) implements CustomPacketPayload {
         }
 
         // 2. Secondary fallback: non-scroll spell containers in inventory (e.g. carried spellbook)
-        if (bestLevel <= 0) {
+        if (bestLevel <= 0 && ZoltraakCinematicConfig.isAllowInventorySpellbookHotkeys()) {
             for (ItemStack stack : player.getInventory().items) {
                 if (stack.isEmpty() || stack.getItem() instanceof IScroll) {
                     continue;

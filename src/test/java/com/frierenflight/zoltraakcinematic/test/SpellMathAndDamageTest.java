@@ -3,6 +3,7 @@ package com.frierenflight.zoltraakcinematic.test;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakDamage;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakMode;
+import com.frierenflight.zoltraakcinematic.event.DefenseBarrierInterceptor;
 import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import net.minecraft.world.phys.Vec3;
 
@@ -348,5 +349,83 @@ public final class SpellMathAndDamageTest {
         assertNear(4.32f, peak, 1.0e-4f, "Explosive overshoot peaks at 108% (4.32 r_g)");
         assertTrue(peak > 4.0f, "Peak radius must exceed resting target radius");
         assertNear(4.0f, SpellMath.computeGargantuaOpeningRadius(1.0f, 4.0f), 1.0e-5f, "Settles back to exact 100% target radius");
+    }
+
+    @UnitTest
+    public void defenseBarrierInterceptorEnforcesMagicPrecedenceAndToggles() {
+        // Both enabled -> intercepts melee, arrows, magic, and magic-projectiles
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(false, false, true, true), "Melee intercepted");
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(true, false, true, true), "Arrow intercepted");
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(false, true, true, true), "Magic intercepted");
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(true, true, true, true), "Magic projectile intercepted");
+
+        // blockArrows=false, blockMagic=true -> arrows pass, but magic (even if flagged projectile) stays blocked
+        assertFalse(DefenseBarrierInterceptor.shouldInterceptDamageSource(true, false, false, true), "Arrows bypass when blockArrows=false");
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(true, true, false, true), "Magic takes precedence over arrow when blockMagic=true");
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(false, true, false, true), "Direct magic still blocked");
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(false, false, false, true), "Melee still blocked");
+
+        // blockArrows=true, blockMagic=false -> all magic bypasses, arrows & melee stay blocked
+        assertFalse(DefenseBarrierInterceptor.shouldInterceptDamageSource(false, true, true, false), "Magic bypasses when blockMagic=false");
+        assertFalse(DefenseBarrierInterceptor.shouldInterceptDamageSource(true, true, true, false), "Magic projectile bypasses when blockMagic=false");
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(true, false, true, false), "Physical arrows still blocked");
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(false, false, true, false), "Melee still blocked");
+
+        // Both disabled -> only melee/non-projectile physical remains blocked
+        assertTrue(DefenseBarrierInterceptor.shouldInterceptDamageSource(false, false, false, false), "Melee still blocked when both toggles off");
+        assertFalse(DefenseBarrierInterceptor.shouldInterceptDamageSource(true, false, false, false), "Arrow bypasses");
+        assertFalse(DefenseBarrierInterceptor.shouldInterceptDamageSource(false, true, false, false), "Magic bypasses");
+    }
+
+    @UnitTest
+    public void barrageAutoTargetCacheValidatesDimensionTtlRangeAndForwardCone() {
+        double maxSq = 56.0 * 56.0;
+        assertTrue(SpellMath.isBarrageAutoTargetCacheValid(true, 103L, 100L, true, 400.0, maxSq, 0.85),
+                "Valid live forward target within 4-tick TTL must hit cache");
+        assertTrue(SpellMath.isBarrageAutoTargetCacheValid(true, 100L, 100L, true, 0.25, maxSq, 0.20),
+                "Boundary cone dot (0.20) and min distSq (0.25) must remain valid");
+        assertFalse(SpellMath.isBarrageAutoTargetCacheValid(false, 101L, 100L, true, 400.0, maxSq, 0.90),
+                "Different dimension must invalidate cache");
+        assertFalse(SpellMath.isBarrageAutoTargetCacheValid(true, 101L, 100L, false, 400.0, maxSq, 0.90),
+                "Dead target must invalidate cache");
+        assertFalse(SpellMath.isBarrageAutoTargetCacheValid(true, 99L, 100L, true, 400.0, maxSq, 0.90),
+                "Time rollback must invalidate cache");
+        assertFalse(SpellMath.isBarrageAutoTargetCacheValid(true, 104L, 100L, true, 400.0, maxSq, 0.90),
+                "Expired 4-tick TTL must invalidate cache");
+        assertFalse(SpellMath.isBarrageAutoTargetCacheValid(true, 101L, 100L, true, maxSq + 1.0, maxSq, 0.90),
+                "Out-of-range target must invalidate cache");
+        assertFalse(SpellMath.isBarrageAutoTargetCacheValid(true, 101L, 100L, true, 400.0, maxSq, 0.19),
+                "Target outside forward aim cone (< 0.20 dot) must invalidate cache on rapid mouse flick");
+    }
+
+    @UnitTest
+    public void pvpDamageScalingHandlesNonPvpZeroNegativeNaNAndClamp() {
+        assertNear(40.0f, SpellMath.applyPvpDamageScale(40.0f, false, 0.25d), 1.0e-5f,
+                "Non-PvP damage must remain unscaled regardless of pvpMultiplier");
+        assertNear(10.0f, SpellMath.applyPvpDamageScale(40.0f, true, 0.25d), 1.0e-5f,
+                "PvP damage scales linearly by 0.25x");
+        assertNear(40.0f, SpellMath.applyPvpDamageScale(40.0f, true, 1.0d), 1.0e-5f,
+                "Default 1.0x pvpMultiplier leaves PvP damage unchanged");
+        assertNear(0.0f, SpellMath.applyPvpDamageScale(40.0f, true, 0.0d), 1.0e-5f,
+                "0.0x pvpMultiplier disables PvP spell damage");
+        assertNear(0.0f, SpellMath.applyPvpDamageScale(40.0f, true, -2.0d), 1.0e-5f,
+                "Negative pvpMultiplier clamps safely to 0");
+        assertNear(0.0f, SpellMath.applyPvpDamageScale(40.0f, true, Double.NaN), 1.0e-5f,
+                "NaN pvpMultiplier returns 0 safely");
+        assertNear(0.0f, SpellMath.applyPvpDamageScale(Float.NaN, true, 1.0d), 1.0e-5f,
+                "NaN input damage returns 0 safely");
+        assertNear(200.0f, SpellMath.applyPvpDamageScale(40.0f, true, 99.0d), 1.0e-5f,
+                "Extreme pvpMultiplier clamps at 5.0x");
+    }
+
+    @UnitTest
+    public void dimensionBlacklistMatchesCaseInsensitivelyAndRejectsEmptyOrUnknown() {
+        java.util.Set<String> blocked = java.util.Set.of("minecraft:the_nether", "twilightforest:twilight_forest");
+        assertTrue(SpellMath.isDimensionBlocked("minecraft:the_nether", blocked), "Exact match blocked");
+        assertTrue(SpellMath.isDimensionBlocked("  MINECRAFT:THE_NETHER ", blocked), "Case-insensitive trimmed match blocked");
+        assertFalse(SpellMath.isDimensionBlocked("minecraft:overworld", blocked), "Unlisted dimension allowed");
+        assertFalse(SpellMath.isDimensionBlocked("", blocked), "Blank dimension ignored");
+        assertFalse(SpellMath.isDimensionBlocked(null, blocked), "Null dimension ignored");
+        assertFalse(SpellMath.isDimensionBlocked("minecraft:the_nether", java.util.Set.of()), "Empty blacklist blocks nothing");
     }
 }

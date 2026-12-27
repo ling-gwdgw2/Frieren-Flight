@@ -57,7 +57,9 @@ public class CorruptedBarrageSpell extends FernBarrageSpell {
 
     @Override
     public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
-        float bulletDmg = getBulletDamage(spellLevel, caster);
+        // Scale strictly for tooltip display; ZoltraakBarrageProjectileEntity multiplies barrageDamageScale on hit.
+        float bulletDmg = getBulletDamage(spellLevel, caster)
+                * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageDamageScale();
         float salvoDmg = bulletDmg * 24.0f;
         int estBolts = getEstimatedChannelBolts(spellLevel);
         float totalDmg = bulletDmg * estBolts;
