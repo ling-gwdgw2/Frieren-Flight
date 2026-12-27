@@ -512,4 +512,95 @@ public final class SpellMath {
         }
         return Math.atan2(dz, dx);
     }
+
+    /**
+     * Staggered hexagonal ripple deployment scale for Defense Barrier cells:
+     * center cells (ringNorm = 0) snap open first with a crisp 108% MADHOUSE overshoot before settling to 100%.
+     */
+    public static float computeBarrierCellDeploy(float age, float ringNorm, boolean isDome) {
+        float rn = Mth.clamp(ringNorm, 0.0f, 1.0f);
+        float delay = rn * (isDome ? 4.2f : 2.6f);
+        float cellDur = isDome ? 3.2f : 2.6f;
+        float localT = (age - delay) / cellDur;
+        if (localT <= 0.0f) {
+            return 0.0f;
+        }
+        if (localT >= 1.0f) {
+            return 1.0f;
+        }
+        if (localT < 0.68f) {
+            return easeOutCubic(localT / 0.68f) * 1.08f;
+        }
+        return Mth.lerp(easeInOutSine((localT - 0.68f) / 0.32f), 1.08f, 1.0f);
+    }
+
+    /**
+     * Crisp cyan-white assembly seam flash peaking right as each staggered hex ring locks into the crystal lattice.
+     */
+    public static float computeBarrierCellDeployFlash(float age, float ringNorm, boolean isDome) {
+        float rn = Mth.clamp(ringNorm, 0.0f, 1.0f);
+        float delay = rn * (isDome ? 4.2f : 2.6f);
+        float cellDur = isDome ? 3.2f : 2.6f;
+        float localT = (age - delay) / (cellDur * 1.35f);
+        if (localT <= 0.0f || localT >= 1.0f) {
+            return 0.0f;
+        }
+        float rise = Mth.clamp(localT / 0.25f, 0.0f, 1.0f);
+        float fall = 1.0f - Mth.clamp((localT - 0.25f) / 0.75f, 0.0f, 1.0f);
+        return rise * fall * fall;
+    }
+
+    /**
+     * Reverse outer-to-inner hexagonal dematerialization scale for peaceful barrier timeout/dismiss.
+     * Outer perimeter cells (ringNorm = 1) fold back into light first; center cells vanish last.
+     */
+    public static float computeBarrierCellDissolve(float fade, float ringNorm) {
+        float f = Mth.clamp(fade, 0.0f, 1.0f);
+        if (f >= 0.999f) {
+            return 1.0f;
+        }
+        if (f <= 0.0f) {
+            return 0.0f;
+        }
+        float rn = Mth.clamp(ringNorm, 0.0f, 1.0f);
+        // Outer ring (rn = 1) completes shrinking by f = 0.42; center (rn = 0) shrinks cleanly down to f = 0.0
+        float vanishEnd = rn * 0.42f;
+        float vanishStart = Math.min(1.0f, vanishEnd + 0.58f);
+        float localF = Mth.clamp((f - vanishEnd) / Math.max(0.05f, vanishStart - vanishEnd), 0.0f, 1.0f);
+        return easeOutCubic(localF);
+    }
+
+    /**
+     * Elastic surface-propagating normal recoil displacement (in blocks, negative = pushed inward)
+     * as an impact wave ripples outward across Defense Barrier hex tiles.
+     */
+    public static float computeBarrierImpactRecoil(float hitAge, double distToHit) {
+        if (hitAge < 0.0f || hitAge > 14.0f) {
+            return 0.0f;
+        }
+        double waveFront = hitAge * 0.38d;
+        double delta = distToHit - waveFront;
+        double envelope = Math.exp(-(delta * delta) * 2.1d) * Math.exp(-hitAge * 0.28d);
+        double oscillation = -Math.cos(delta * 4.2d);
+        return (float) (envelope * oscillation * 0.065d);
+    }
+
+    /**
+     * Allocation-free Rodrigues' 3D vector rotation around a unit axis {@code (ax, ay, az)} by {@code angleRad}.
+     * Writes the rotated vector into {@code out[0..2]}.
+     */
+    public static void rotateAroundAxis(double vx, double vy, double vz,
+                                        double ax, double ay, double az,
+                                        double angleRad, double[] out) {
+        double cosA = Math.cos(angleRad);
+        double sinA = Math.sin(angleRad);
+        double oneMinusCos = 1.0d - cosA;
+        double dot = vx * ax + vy * ay + vz * az;
+        double cx = ay * vz - az * vy;
+        double cy = az * vx - ax * vz;
+        double cz = ax * vy - ay * vx;
+        out[0] = vx * cosA + cx * sinA + ax * dot * oneMinusCos;
+        out[1] = vy * cosA + cy * sinA + ay * dot * oneMinusCos;
+        out[2] = vz * cosA + cz * sinA + az * dot * oneMinusCos;
+    }
 }

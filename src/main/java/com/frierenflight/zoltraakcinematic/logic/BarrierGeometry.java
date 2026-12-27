@@ -4,7 +4,9 @@ package com.frierenflight.zoltraakcinematic.logic;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -17,7 +19,12 @@ public final class BarrierGeometry {
     public static final double BARRIER_RADIUS = 2.8;
     public static final double DOME_RADIUS = 3.2;
 
+    public record DirectionalEdge(double x1, double y1, double x2, double y2, boolean outerRim, float ringNorm) {}
+
     private static final List<Vec3> CACHED_CELLS = buildDirectionalCells();
+    private static final float[] CELL_RING_NORM = buildCellRingNorms(CACHED_CELLS);
+    private static final float[] CELL_HASH = buildCellHashes(CACHED_CELLS.size());
+    private static final List<DirectionalEdge> UNIQUE_EDGES = buildUniqueDirectionalEdges(CACHED_CELLS);
 
     private BarrierGeometry() {}
 
@@ -33,8 +40,89 @@ public final class BarrierGeometry {
         return List.copyOf(cells);
     }
 
+    private static float[] buildCellRingNorms(List<Vec3> cells) {
+        float[] norms = new float[cells.size()];
+        for (int i = 0; i < cells.size(); i++) {
+            Vec3 cell = cells.get(i);
+            long r = Math.round(cell.y / (1.5 * CELL_RADIUS));
+            long q = Math.round(cell.x / (Math.sqrt(3.0) * CELL_RADIUS) - r * 0.5);
+            long ring = Math.max(Math.abs(q), Math.max(Math.abs(r), Math.abs(q + r)));
+            norms[i] = Math.min(1.0f, ring / 4.0f);
+        }
+        return norms;
+    }
+
+    private static float[] buildCellHashes(int count) {
+        float[] hashes = new float[count];
+        for (int i = 0; i < count; i++) {
+            double h = (i * 0.61803398875d + 0.137d) % 1.0d;
+            hashes[i] = (float) (h < 0.0d ? h + 1.0d : h);
+        }
+        return hashes;
+    }
+
+    private static List<DirectionalEdge> buildUniqueDirectionalEdges(List<Vec3> cells) {
+        double[] hexCos = new double[7];
+        double[] hexSin = new double[7];
+        for (int k = 0; k <= 6; k++) {
+            double a = (Math.PI / 6.0) + k * Math.PI / 3.0;
+            hexCos[k] = Math.cos(a) * CELL_RADIUS;
+            hexSin[k] = Math.sin(a) * CELL_RADIUS;
+        }
+        Map<String, double[]> edgeCoords = new LinkedHashMap<>();
+        Map<String, Integer> edgeCounts = new LinkedHashMap<>();
+        Map<String, Float> edgeRing = new LinkedHashMap<>();
+
+        for (int i = 0; i < cells.size(); i++) {
+            Vec3 c = cells.get(i);
+            float rn = CELL_RING_NORM[i];
+            for (int k = 0; k < 6; k++) {
+                double x1 = c.x + hexCos[k];
+                double y1 = c.y + hexSin[k];
+                double x2 = c.x + hexCos[k + 1];
+                double y2 = c.y + hexSin[k + 1];
+                long qx1 = Math.round(x1 * 10000.0);
+                long qy1 = Math.round(y1 * 10000.0);
+                long qx2 = Math.round(x2 * 10000.0);
+                long qy2 = Math.round(y2 * 10000.0);
+                boolean swap = (qx1 > qx2) || (qx1 == qx2 && qy1 > qy2);
+                String key = swap
+                        ? (qx2 + "," + qy2 + ":" + qx1 + "," + qy1)
+                        : (qx1 + "," + qy1 + ":" + qx2 + "," + qy2);
+                edgeCounts.merge(key, 1, Integer::sum);
+                edgeCoords.putIfAbsent(key, new double[]{x1, y1, x2, y2});
+                Float prevRing = edgeRing.get(key);
+                if (prevRing == null || rn < prevRing) {
+                    edgeRing.put(key, rn);
+                }
+            }
+        }
+
+        List<DirectionalEdge> result = new ArrayList<>(edgeCoords.size());
+        for (Map.Entry<String, double[]> entry : edgeCoords.entrySet()) {
+            String key = entry.getKey();
+            double[] xy = entry.getValue();
+            boolean outerRim = edgeCounts.getOrDefault(key, 0) == 1;
+            float rn = edgeRing.getOrDefault(key, 0.0f);
+            result.add(new DirectionalEdge(xy[0], xy[1], xy[2], xy[3], outerRim, rn));
+        }
+        return List.copyOf(result);
+    }
+
     public static List<Vec3> cells() {
         return CACHED_CELLS;
+    }
+
+    public static float cellRingNorm(int index) {
+        return (index >= 0 && index < CELL_RING_NORM.length) ? CELL_RING_NORM[index] : 0.0f;
+    }
+
+    public static float cellHash(int index) {
+        return (index >= 0 && index < CELL_HASH.length) ? CELL_HASH[index] : 0.0f;
+    }
+
+    public static List<DirectionalEdge> uniqueEdges() {
+        return UNIQUE_EDGES;
     }
 
     public static boolean isPerimeterCell(Vec3 cell) {

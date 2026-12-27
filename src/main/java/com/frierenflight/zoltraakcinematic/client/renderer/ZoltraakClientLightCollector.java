@@ -1461,22 +1461,30 @@ public final class ZoltraakClientLightCollector {
         if (dist >= 115.0) return null;
 
         boolean isDome = barrier.mode() == DefenseBarrierEntity.MODE_DOME;
+        float age = barrier.age(partial);
+        float upgradeAge = barrier.upgradeAge(partial);
         float hitAge = barrier.hitAge(partial);
         float hitPulse = (hitAge >= 0.0f && hitAge < 14.0f) ? (float) Math.exp(-hitAge * 0.34) : 0.0f;
+        float deployAge = (isDome && upgradeAge < 10.0f) ? upgradeAge : age;
+        float deployFlash = (deployAge >= 0.0f && deployAge < 7.0f)
+                ? (float) Math.sin(Mth.clamp(deployAge / 7.0f, 0.0f, 1.0f) * Math.PI) * 0.42f
+                : 0.0f;
+        float shatterFlash = (barrier.isBroken() && fade > 0.15f) ? fade * 0.65f : 0.0f;
+        float surge = Mth.clamp(hitPulse + deployFlash + shatterFlash, 0.0f, 1.35f);
         float distFactor = distanceFade(dist, 115.0, 0.75, worldSpace);
-        float power = fade * ((isDome ? 0.88f : 0.72f) + hitPulse * 0.85f);
+        float power = fade * ((isDome ? 0.88f : 0.72f) + surge * 0.80f);
         float glowMult = power * distFactor * Mth.clamp(barrierGlow, 0.0f, 2.0f);
 
-        float hitMix = hitPulse * 0.65f;
-        float r = Mth.lerp(hitMix, 0.24f, 0.74f) * glowMult;
-        float g = Mth.lerp(hitMix, 0.84f, 1.04f) * glowMult;
-        float b = Mth.lerp(hitMix, 1.26f, 1.38f) * glowMult;
-        float radius = (isDome ? 16.0f : 12.5f) + hitPulse * 4.0f;
+        float whiteMix = Mth.clamp(surge * 0.58f, 0.0f, 0.85f);
+        float r = Mth.lerp(whiteMix, 0.34f, 0.84f) * glowMult;
+        float g = Mth.lerp(whiteMix, 0.82f, 1.04f) * glowMult;
+        float b = Mth.lerp(whiteMix, 1.28f, 1.38f) * glowMult;
+        float radius = (isDome ? 16.0f : 12.5f) + surge * 3.8f;
 
         boolean ownFp = isFirstPersonCam && barrier.owner() == mc.player;
         float bloomWeight = (ownFp && !barrierFpFull)
-                ? (0.18f + hitPulse * 0.32f) * distFactor
-                : (0.58f + hitPulse * 0.42f) * distFactor;
+                ? (0.18f + surge * 0.30f) * distFactor
+                : (0.58f + surge * 0.38f) * distFactor;
         double score = (power * 1.30 * barrierGlow * distFactor) / Math.max(3.5, dist);
         return new AuxPointLight(center, radius, r, g, b, bloomWeight, score);
     }

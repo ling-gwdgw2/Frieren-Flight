@@ -175,6 +175,18 @@ public final class DefenseBarrierEntity extends Entity {
         return t.contains("Break") || t.contains("Dissolve");
     }
 
+    /** Returns {@code true} when the barrier shattered from damage rather than peacefully expiring. */
+    public boolean isBroken() {
+        CompoundTag t = this.entityData.get(STATE);
+        return t.contains("Break") || this.capacity() <= 0.001F;
+    }
+
+    /** Ticks elapsed since upgrading from a directional shield into a 360-degree dome (100 if spawned as dome). */
+    public float upgradeAge(float partial) {
+        CompoundTag t = this.entityData.get(STATE);
+        return t.contains("UpgradeTick") ? (float) (this.level().getGameTime() - t.getLong("UpgradeTick")) + partial : 100.0F;
+    }
+
     public boolean active() {
         LivingEntity o = this.owner();
         return !this.isRemoved() && this.capacity() > 0.0F && !isDissolving() && o != null && o.isAlive() && !o.isSpectator();
@@ -248,6 +260,7 @@ public final class DefenseBarrierEntity extends Entity {
         float oldCap = Math.max(0.0F, t.getFloat("Capacity"));
         float remainingFraction = Mth.clamp(oldCap / oldMax, 0.0F, 1.0F);
         t.putInt("Mode", MODE_DOME);
+        t.putLong("UpgradeTick", this.level().getGameTime());
         t.putFloat("Maximum", scaledDomeMax);
         t.putFloat("Capacity", Math.min(oldCap, scaledDomeMax * remainingFraction));
         this.entityData.set(STATE, t);

@@ -2,6 +2,7 @@
 package com.frierenflight.zoltraakcinematic.test;
 
 import com.frierenflight.zoltraakcinematic.logic.BarrierGeometry;
+import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -82,5 +83,65 @@ public final class DefenseBarrierGeometryTest {
                 center, radius,
                 new Vec3(3.0, 65.0, 0.0), new Vec3(3.0, 65.0, 0.0));
         assertFalse(degenerate.isPresent(), "Zero-length segment must cleanly return empty");
+    }
+
+    @UnitTest
+    public void deduplicatedDirectionalEdgesHaveExactCountAndOuterRim() {
+        List<BarrierGeometry.DirectionalEdge> edges = BarrierGeometry.uniqueEdges();
+        assertEquals(210, edges.size(), "Radius-4 61-hex shield must deduplicate 366 half-edges to exactly 210 unique edges");
+        long outerRimCount = edges.stream().filter(BarrierGeometry.DirectionalEdge::outerRim).count();
+        assertEquals(54L, outerRimCount, "Radius-4 hex shield outer perimeter has exactly 6 * (2 * 4 + 1) = 54 rim edges");
+        for (int i = 0; i < 61; i++) {
+            float rn = BarrierGeometry.cellRingNorm(i);
+            float h = BarrierGeometry.cellHash(i);
+            assertTrue(rn >= 0.0f && rn <= 1.0f, "cellRingNorm must stay within [0, 1]");
+            assertTrue(h >= 0.0f && h < 1.0f, "cellHash must stay within [0, 1)");
+        }
+    }
+
+    @UnitTest
+    public void staggeredDeployOpensCenterBeforeOuterRingsAndOvershoots() {
+        float centerEarly = SpellMath.computeBarrierCellDeploy(1.2f, 0.0f, false);
+        float outerEarly = SpellMath.computeBarrierCellDeploy(1.2f, 1.0f, false);
+        assertTrue(centerEarly > 0.5f, "Center cell must be opening rapidly by tick 1.2");
+        assertNear(0.0f, outerEarly, 1.0e-5f, "Outer ring cell must still wait for stagger wave at tick 1.2");
+
+        float centerPeak = SpellMath.computeBarrierCellDeploy(1.768f, 0.0f, false);
+        assertTrue(centerPeak > 1.03f && centerPeak <= 1.081f, "Deploy curve must exhibit crisp MADHOUSE overshoot (~108%)");
+
+        assertNear(1.0f, SpellMath.computeBarrierCellDeploy(12.0f, 1.0f, false), 1.0e-5f, "Directional deploy settles to 1.0");
+        assertNear(1.0f, SpellMath.computeBarrierCellDeploy(14.0f, 1.0f, true), 1.0e-5f, "Dome deploy settles to 1.0");
+
+        float flashMid = SpellMath.computeBarrierCellDeployFlash(0.9f, 0.0f, false);
+        assertTrue(flashMid > 0.35f, "Center cell must emit seam assembly flash during snap-in");
+        assertNear(0.0f, SpellMath.computeBarrierCellDeployFlash(10.0f, 0.0f, false), 1.0e-5f, "Deploy flash decays to 0 after lock-in");
+    }
+
+    @UnitTest
+    public void peacefulDissolveFoldsOuterRingsBeforeCenter() {
+        assertNear(1.0f, SpellMath.computeBarrierCellDissolve(1.0f, 1.0f), 1.0e-5f, "Full fade keeps all rings intact");
+        float outerHalf = SpellMath.computeBarrierCellDissolve(0.40f, 1.0f);
+        float centerHalf = SpellMath.computeBarrierCellDissolve(0.40f, 0.0f);
+        assertNear(0.0f, outerHalf, 1.0e-5f, "Outer ring dematerializes completely by fade=0.40");
+        assertTrue(centerHalf > 0.5f, "Center cell remains visible after outer ring dissolves");
+        assertNear(0.0f, SpellMath.computeBarrierCellDissolve(0.0f, 0.0f), 1.0e-5f, "All cells vanish at fade=0");
+    }
+
+    @UnitTest
+    public void impactRecoilAndRodriguesTumblePreserveInvariants() {
+        float peakRecoil = SpellMath.computeBarrierImpactRecoil(1.0f, 0.38);
+        assertTrue(peakRecoil < -0.02f, "Struck hex tile at wave front must recoil inward along negative normal");
+        assertNear(0.0f, SpellMath.computeBarrierImpactRecoil(16.0f, 0.5), 1.0e-5f, "Impact recoil decays to 0 after 14 ticks");
+
+        double[] out = new double[3];
+        SpellMath.rotateAroundAxis(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, Math.PI * 0.5, out);
+        assertNear(0.0, out[0], 1.0e-6, "90 deg +Z rotation maps X=1 to X=0");
+        assertNear(1.0, out[1], 1.0e-6, "90 deg +Z rotation maps X=1 to Y=1");
+        assertNear(0.0, out[2], 1.0e-6, "90 deg +Z rotation keeps Z=0");
+
+        SpellMath.rotateAroundAxis(0.3, -0.4, 0.5, 0.0, 1.0, 0.0, 2.13, out);
+        double origLen = Math.sqrt(0.3 * 0.3 + 0.4 * 0.4 + 0.5 * 0.5);
+        double rotLen = Math.sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+        assertNear(origLen, rotLen, 1.0e-6, "Rodrigues 3D shard tumble must strictly preserve vector length");
     }
 }

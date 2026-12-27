@@ -65,13 +65,13 @@ public final class ZoltraakRenderTypes extends RenderType {
 
    public static final RenderType DEFENSE_SURFACE = create(
       "zol_defense_surface",
-      DefaultVertexFormat.POSITION_COLOR,
+      DefaultVertexFormat.POSITION_TEX_COLOR,
       Mode.TRIANGLES,
       32768,
       false,
       false,
       CompositeState.builder()
-         .setShaderState(safeShaderColor(() -> ZoltraakCinematicShaders.defenseBarrier))
+         .setShaderState(safeShader(() -> ZoltraakCinematicShaders.defenseBarrier))
          .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
          .setCullState(NO_CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)

@@ -8,6 +8,7 @@
   "fragment": "zoltraak_cinematic:defense_barrier",
   "attributes": [
     "Position",
+    "UV0",
     "Color"
   ],
   "samplers": [],
@@ -56,13 +57,25 @@
       "name": "BarrierOrigin",
       "type": "float",
       "count": 4,
-      "values": [ 0.0, 0.0, 0.0, 2.5 ]
+      "values": [ 0.0, 0.0, 0.0, 2.8 ]
     },
     {
       "name": "ImpactPos",
       "type": "float",
       "count": 4,
       "values": [ 0.0, 0.0, 0.0, 1.0 ]
+    },
+    {
+      "name": "BarrierRight",
+      "type": "float",
+      "count": 4,
+      "values": [ 1.0, 0.0, 0.0, 1.0 ]
+    },
+    {
+      "name": "BarrierUp",
+      "type": "float",
+      "count": 4,
+      "values": [ 0.0, 1.0, 0.0, 1.0 ]
     }
   ]
 }

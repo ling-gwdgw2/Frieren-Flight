@@ -14,7 +14,7 @@ public final class GeodesicDomeData {
     public static final List<Cell> CELLS = new ArrayList<>();
     public static final List<Edge> EDGES = new ArrayList<>();
 
-    public record Cell(Vec3 center, Vec3[] vertices) {}
+    public record Cell(Vec3 center, Vec3[] vertices, float hash, Vec3 tumbleAxis) {}
     public record Edge(Vec3 p1, Vec3 p2, Vec3 normal) {}
 
     private record Key(long x, long y, long z) {}
@@ -128,7 +128,11 @@ public final class GeodesicDomeData {
             for (int i = 0; i < corners.size(); i++) {
                 verts[i] = triCentroids.get(corners.get(i).tid);
             }
-            CELLS.add(new Cell(v, verts));
+            double hashVal = (vid * 0.61803398875d + 0.271d) % 1.0d;
+            float cellHash = (float) (hashVal < 0.0d ? hashVal + 1.0d : hashVal);
+            double axisAng = hashVal * Math.PI * 2.0d;
+            Vec3 tumbleAxis = u.scale(Math.cos(axisAng)).add(w.scale(Math.sin(axisAng))).normalize();
+            CELLS.add(new Cell(v, verts, cellHash, tumbleAxis));
 
             for (int i = 0; i < corners.size(); i++) {
                 int t1 = corners.get(i).tid;
