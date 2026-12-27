@@ -164,28 +164,27 @@ public final class SpellMath {
     }
 
     /**
-     * Computes the 3D world-space Kerr spin axis (~5.8 deg Interstellar grazing angle + ~3.8 deg roll)
-     * relative to the caster's line of sight toward {@code targetPos}, safely handling degenerate vertical/zero vectors.
+     * Computes a consistent horizon-level 3D world-space Kerr spin axis tilted by a fixed 8.0 degrees
+     * from vertical (aligned to the caster's horizontal azimuth only, 100% independent of look pitch),
+     * safely handling degenerate vertical/zero vectors.
      */
     public static Vec3 computeGargantuaSpinAxis(Vec3 eyePos, Vec3 lookVec, Vec3 targetPos) {
-        Vec3 toHole = targetPos.subtract(eyePos);
-        Vec3 fallbackLook = lookVec.lengthSqr() > 1.0e-5d ? lookVec.normalize() : new Vec3(0.0d, 0.0d, 1.0d);
-        Vec3 toHoleDir = toHole.lengthSqr() > 1.0e-4d ? toHole.normalize() : fallbackLook;
         Vec3 worldUp = new Vec3(0.0d, 1.0d, 0.0d);
-        Vec3 holeRight = toHoleDir.cross(worldUp);
-        if (holeRight.lengthSqr() < 1.0e-5d) {
-            holeRight = new Vec3(1.0d, 0.0d, 0.0d);
-        } else {
-            holeRight = holeRight.normalize();
+        Vec3 toHole = targetPos.subtract(eyePos);
+        Vec3 flatForward = new Vec3(toHole.x, 0.0d, toHole.z);
+        if (flatForward.lengthSqr() < 1.0e-5d) {
+            flatForward = new Vec3(lookVec.x, 0.0d, lookVec.z);
         }
-        Vec3 holeUpRaw = holeRight.cross(toHoleDir);
-        Vec3 holeUp = holeUpRaw.lengthSqr() < 1.0e-5d ? worldUp : holeUpRaw.normalize();
+        flatForward = flatForward.lengthSqr() > 1.0e-5d
+                ? flatForward.normalize()
+                : new Vec3(0.0d, 0.0d, 1.0d);
+        Vec3 flatRight = flatForward.cross(worldUp).normalize();
 
-        double rollRad = Math.toRadians(3.8d);
-        Vec3 tiltedUp = holeUp.scale(Math.cos(rollRad)).add(holeRight.scale(Math.sin(rollRad)));
-        double grazingRad = Math.toRadians(5.8d);
-        Vec3 axisRaw = tiltedUp.scale(Math.cos(grazingRad)).subtract(toHoleDir.scale(Math.sin(grazingRad)));
-        return axisRaw.lengthSqr() < 1.0e-5d ? worldUp : axisRaw.normalize();
+        double tiltRad = Math.toRadians(8.0d);
+        double rollAzimRad = Math.toRadians(34.0d);
+        Vec3 tiltDir = flatRight.scale(Math.sin(rollAzimRad)).subtract(flatForward.scale(Math.cos(rollAzimRad)));
+        Vec3 axisRaw = worldUp.scale(Math.cos(tiltRad)).add(tiltDir.scale(Math.sin(tiltRad)));
+        return axisRaw.lengthSqr() > 1.0e-5d ? axisRaw.normalize() : worldUp;
     }
 
     public static double computeGargantuaPullProximity(double distance, double pullRadius) {
@@ -415,5 +414,102 @@ public final class SpellMath {
         int rowStep = Math.min(22, Math.max(16, availH / 6));
         int rowH = Math.min(defaultBtnH, Math.max(14, Math.min(19, rowStep - 2)));
         return new int[]{rowY, rowStep, rowH};
+    }
+
+    /**
+     * Pass 1 HDR resolution scale for Gargantua across {@code blackHoleQuality} presets.
+     * Always stays at 1.00x Native Full-Res on all tiers (LOW/MEDIUM/HIGH/ULTRA) so spatial raymarch dithering
+     * never suffers fractional-upscale Moire / CRT scanline artifacts; quality tiers trade step count only.
+     */
+    public static float computeGargantuaHdrScale(int holeSteps) {
+        return 1.00f;
+    }
+
+    /** Computes a scaled FBO dimension clamped to {@code [64, nativeDim]} (or {@code nativeDim} if smaller than 64). */
+    public static int computeScaledDimension(int nativeDim, float scale) {
+        if (nativeDim <= 0) {
+            return 1;
+        }
+        if (nativeDim < 64) {
+            return nativeDim;
+        }
+        float safeScale = Mth.clamp(scale, 0.25f, 1.0f);
+        return Mth.clamp(Math.round(nativeDim * safeScale), 64, nativeDim);
+    }
+
+    /**
+     * Partitions an inclusive column range {@code [minX, maxX]} into {@code totalSlices} disjoint contiguous slices
+     * covering every X column exactly once. Returns {@code [startX, endX]} (empty when {@code startX > endX}).
+     */
+    public static int[] computeCraterSliceBounds(int minX, int maxX, int sliceIndex, int totalSlices) {
+        if (maxX < minX || totalSlices <= 0 || sliceIndex < 0 || sliceIndex >= totalSlices) {
+            return new int[]{1, 0};
+        }
+        int totalCols = maxX - minX + 1;
+        int startOffset = (int) (((long) sliceIndex * (long) totalCols) / (long) totalSlices);
+        int endOffsetExcl = (int) (((long) (sliceIndex + 1) * (long) totalCols) / (long) totalSlices);
+        if (endOffsetExcl <= startOffset) {
+            return new int[]{1, 0};
+        }
+        return new int[]{minX + startOffset, minX + endOffsetExcl - 1};
+    }
+
+    /**
+     * Returns max solid blocks a Zoltraak beam can penetrate when {@code beamBreakBlocks} is enabled:
+     * Standard/Corrupted ({@link ZoltraakMode#SINGLE}) uses {@code baseDepth} (default 2),
+     * Great Zoltraak ({@link ZoltraakMode#LARGE}) uses {@code 2x} (default 4).
+     */
+    public static int computeBeamMaxPenetrationBlocks(ZoltraakMode mode, int baseDepth) {
+        int safeBase = Mth.clamp(baseDepth, 1, 8);
+        return (mode == ZoltraakMode.LARGE) ? (safeBase * 2) : safeBase;
+    }
+
+    public static float easeOutCubic(float t) {
+        float c = Mth.clamp(t, 0.0f, 1.0f);
+        float inv = 1.0f - c;
+        return 1.0f - inv * inv * inv;
+    }
+
+    public static float easeInOutSine(float t) {
+        float c = Mth.clamp(t, 0.0f, 1.0f);
+        return 0.5f - 0.5f * (float) Math.cos(Math.PI * c);
+    }
+
+    /**
+     * Act 1 Spacetime Rupture radius curve:
+     * Pinpoint compression (0..0.18) -> Explosive ease-out overshoot (108% at 0.68) -> Elastic settle (100% at 1.0).
+     */
+    public static float computeGargantuaOpeningRadius(float progress, float targetRg) {
+        float p = Mth.clamp(progress, 0.0f, 1.0f);
+        float safeTarget = Math.max(0.15f, targetRg);
+        if (p <= 0.0f) {
+            return 0.15f;
+        }
+        if (p < 0.18f) {
+            float u = p / 0.18f;
+            return Mth.lerp(u * u, 0.15f, safeTarget * 0.14f);
+        }
+        if (p < 0.68f) {
+            float u = (p - 0.18f) / 0.50f;
+            return Mth.lerp(easeOutCubic(u), safeTarget * 0.14f, safeTarget * 1.08f);
+        }
+        float u = (p - 0.68f) / 0.32f;
+        return Mth.lerp(easeInOutSine(u), safeTarget * 1.08f, safeTarget);
+    }
+
+    /**
+     * Computes the XZ orbit starting angle (radians) pointing from {@code center} toward {@code casterEye}
+     * so Act 1 seamlessly continues the caster's live viewpoint instead of snapping to a hardcoded world azimuth.
+     */
+    public static double computeGargantuaCutsceneStartAngle(Vec3 casterEye, Vec3 center) {
+        if (casterEye == null || center == null) {
+            return 0.549d;
+        }
+        double dx = casterEye.x - center.x;
+        double dz = casterEye.z - center.z;
+        if (dx * dx + dz * dz < 1.0e-4d) {
+            return 0.549d;
+        }
+        return Math.atan2(dz, dx);
     }
 }

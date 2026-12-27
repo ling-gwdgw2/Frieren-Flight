@@ -31,14 +31,14 @@ public class ZoltraakCinematicSpell extends AbstractSpell {
             .setMinRarity(SpellRarity.EPIC)
             .setSchoolResource(com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(10)
-            .setCooldownSeconds(4.0)
+            .setCooldownSeconds(6.0)
             .build();
 
     public ZoltraakCinematicSpell() {
-        this.baseManaCost = 200;
-        this.manaCostPerLevel = 6;
-        this.baseSpellPower = 80;
-        this.spellPowerPerLevel = 8;
+        this.baseManaCost = 45;
+        this.manaCostPerLevel = 5;
+        this.baseSpellPower = 14;
+        this.spellPowerPerLevel = 2;
         this.castTime = 0;
     }
 

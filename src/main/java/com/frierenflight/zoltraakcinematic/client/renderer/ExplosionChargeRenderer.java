@@ -58,6 +58,7 @@ public final class ExplosionChargeRenderer {
     }
 
     private static final class ChargeState {
+        int casterEntityId = -1;
         int introTicks = 0;
         long lastSeenTick = -1L;
         long lastIntroTick = Long.MIN_VALUE;
@@ -86,6 +87,58 @@ public final class ExplosionChargeRenderer {
     private ExplosionChargeRenderer() {}
 
     public record ChargePostAnchor(Vec3 targetWorld, double radius, float progress) {}
+
+    public record ChargeBridgeLight(
+            Vec3 casterWorld,
+            Vec3 staffWorld,
+            Vec3 targetWorld,
+            double radius,
+            float progress,
+            float fade,
+            boolean releasing,
+            boolean firedRelease,
+            float outroProgress
+    ) {}
+
+    public static List<ChargeBridgeLight> getAllActiveBridgeLights(Minecraft mc, float partial) {
+        if (mc == null || mc.level == null || ACTIVE.isEmpty()) return Collections.emptyList();
+        double radius = ZoltraakCinematicConfig.getExplosionRadius();
+        List<ChargeBridgeLight> out = null;
+        for (ChargeState s : ACTIVE.values()) {
+            if (s == null || (s.introTicks <= 0 && !s.releasing)) continue;
+            boolean releasing = s.releasing;
+            boolean firedRelease = releasing && s.firedRelease;
+            float outroT = releasing ? Mth.clamp(s.outroTicks + partial, 0.0F, s.outroMaxTicks) : 0.0F;
+            float op = releasing ? Mth.clamp(outroT / Math.max(1, s.outroMaxTicks), 0.0F, 1.0F) : 0.0F;
+            float fade = releasing
+                    ? (1.0F - ExplosionMagicRenderer.smoothstep(op))
+                    : ExplosionMagicRenderer.smoothstep(s.introTicks / 6.0F);
+            if (fade <= 0.008F) continue;
+
+            Vec3 casterWorld = s.anchorCasterWorld;
+            Vec3 staffWorld = s.anchorStaffWorld;
+            if (!releasing && s.casterEntityId >= 0) {
+                var ent = mc.level.getEntity(s.casterEntityId);
+                if (ent instanceof LivingEntity living && !living.isRemoved()) {
+                    casterWorld = living.getPosition(partial);
+                    staffWorld = ZoltraakCinematicBeamEntity.getStaffAnchorPos(living, partial);
+                }
+            }
+            Vec3 targetWorld = s.anchorTargetWorld != null ? s.anchorTargetWorld : s.smoothedTarget;
+            if (casterWorld == null && targetWorld == null) continue;
+            if (casterWorld == null) casterWorld = targetWorld;
+            if (staffWorld == null) staffWorld = casterWorld.add(0.0, 2.0, 0.0);
+            if (targetWorld == null) targetWorld = casterWorld;
+
+            float progress = firedRelease ? 1.0F : Mth.clamp(s.smoothedProgress, 0.0F, 1.0F);
+            if (out == null) out = new ArrayList<>(ACTIVE.size());
+            out.add(new ChargeBridgeLight(
+                    casterWorld, staffWorld, targetWorld, radius,
+                    progress, fade, releasing, firedRelease, op
+            ));
+        }
+        return out != null ? out : Collections.emptyList();
+    }
 
     public static ChargePostAnchor getStrongestChargeAnchor(Minecraft mc, float partial) {
         if (mc == null || mc.level == null || ACTIVE.isEmpty()) return null;
@@ -204,6 +257,7 @@ public final class ExplosionChargeRenderer {
             if (outCandidates != null) {
                 outCandidates.add(living);
             }
+            state.casterEntityId = living.getId();
             state.lastSeenTick = gameTick;
             state.castingNow = isCastingExplosion;
 

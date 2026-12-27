@@ -146,4 +146,23 @@ public final class CinematicCameraTest {
         GargantuaCasterPose.resetState();
         assertNear(0.0f, GargantuaCasterPose.getPoseWeight(null), 1.0e-5f, "Null entity pose weight is 0.0");
     }
+
+    @UnitTest
+    public void gargantuaCutsceneStartAngleMatchesCasterViewAzimuth() {
+        Vec3 center = new Vec3(100.0, 80.0, 100.0);
+        // Caster standing +X from center -> angle 0 rad
+        assertNear(0.0, com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaCutsceneStartAngle(
+                new Vec3(140.0, 64.0, 100.0), center), 1.0e-5, "+X caster azimuth is 0 rad");
+        // Caster standing +Z from center -> +PI/2 rad
+        assertNear(Math.PI * 0.5, com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaCutsceneStartAngle(
+                new Vec3(100.0, 64.0, 140.0), center), 1.0e-5, "+Z caster azimuth is +PI/2 rad");
+        // Caster standing -Z from center -> -PI/2 rad
+        assertNear(-Math.PI * 0.5, com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaCutsceneStartAngle(
+                new Vec3(100.0, 64.0, 60.0), center), 1.0e-5, "-Z caster azimuth is -PI/2 rad");
+        // Coincident / null fallback returns safe finite default 0.549 rad
+        assertNear(0.549, com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaCutsceneStartAngle(
+                center, center), 1.0e-5, "Coincident caster/center uses safe default angle");
+        assertNear(0.549, com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaCutsceneStartAngle(
+                null, center), 1.0e-5, "Null caster uses safe default angle");
+    }
 }

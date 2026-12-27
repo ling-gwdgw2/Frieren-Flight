@@ -59,7 +59,7 @@ side="CLIENT"
 modId="arcanelight_bridge"
 type="optional"
 versionRange="[1.1.0,)"
-ordering="AFTER"
+ordering="NONE"
 side="CLIENT"
 
 [[mixins]]

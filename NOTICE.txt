@@ -35,7 +35,7 @@ Zoltraak: Cinematic Edition is authored under All Rights Reserved and built
 with original clean-room implementations across all Java code, keyframe camera
 rig choreography (CinematicRigController, CameraTrack, CameraTransform,
 CameraRigFrame, CameraObstacleSolver), Blaze3D/JOML procedural geometry,
-custom Qual boss model/animations/textures, synthesized audio, and all 28
+custom Qual boss model/animations/textures, synthesized audio, and all 29
 GLSL 150 core shaders (covering all 8 registered spells):
   - Early pre-1.0.4 spell prototypes were permanently replaced in Version 1.0.4.
   - gargantua.fsh and its 3 post-processing bloom passes (gargantua_bloom_down,
@@ -53,7 +53,7 @@ GLSL 150 core shaders (covering all 8 registered spells):
   - qual_boss (.geo.json, .animation.json, .png, _glowmask.png) is a clean-room
     original creation with zero third-party skins or character models.
 
-Protected Code & GLSL 150 Core Shaders (28 Programs — All Rights Reserved):
+Protected Code & GLSL 150 Core Shaders (29 Programs — All Rights Reserved):
   - barrage_fx (.fsh, .vsh, .json)
   - black_magic_circle (.fsh, .vsh, .json)
   - cinematic_abyssal_beam (.fsh, .vsh, .json)
@@ -79,6 +79,7 @@ Protected Code & GLSL 150 Core Shaders (28 Programs — All Rights Reserved):
   - unsealing_fire_column & unsealing_magic_circle (.fsh, .vsh, .json)
   - zoltraak_blast_dome (.fsh, .vsh, .json)
   - zoltraak_impact (.fsh, .vsh, .json)
+  - zoltraak_impact_frame (.fsh, .vsh, .json)
   - zoltraak_pyroclast (.fsh, .vsh, .json)
 
 Original Image & Audio Assets (Freely Permitted for Use As Desired):
@@ -104,6 +105,7 @@ Original Image & Audio Assets (Freely Permitted for Use As Desired):
   - NeoForge Team & Minecraft Forge (Mod loaders & APIs)
   - GeckoLib (Entity animation framework)
   - Sodium (Optional client configuration API compatibility)
+  - Arcane Light Bridge (Optional GPU ABI v2.0 dynamic PBR lighting bridge integration)
   - Minecraft (c) Mojang AB / Microsoft Corporation
   - Third-party dependency libraries (libs/, libs_forge/) and SRG remapping
     tables/tools (tools/remapper/) remain governed by their respective

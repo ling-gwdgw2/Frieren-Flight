@@ -1,6 +1,8 @@
 #version 150
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
-// Pass 1: Relativistic Volumetric Black Hole Raymarcher (First-Principles Clean-Room Shader)
+// Pass 1: Adaptive Schwarzschild Geodesic + Analytic Thin-Disk & Relativistic Hypernova Shader (First-Principles Clean-Room Shader)
+// Integrates exact null geodesics (a = -1.5 * r_s * h^2 * x / r^5) via symplectic Velocity Verlet with
+// zero-grain analytic equatorial plane crossings, 2-phase time-invariant Keplerian flow, and Analytic Act 4 Hypernova + Helical GRB Jets.
 // Outputs RGBA16F: RGB = HDR Black Hole Radiance (scaled by 0.01), A = Background Transmittance (1.0 - alpha)
 
 uniform sampler2D DepthSampler;
@@ -17,10 +19,9 @@ uniform vec4 DiskShape;
 uniform vec4 DiskU;
 
 const float SKY_DEPTH_THRESHOLD = 0.9999;
-const int MAX_RAY_STEPS = 192;
+const int MAX_GEODESIC_STEPS = 120;
 const float PI = 3.14159265;
 const float TWO_PI = 6.283185307;
-const vec3 MainColor = vec3(1.0);
 
 float saturate(float x) {
     return clamp(x, 0.0, 1.0);
@@ -28,17 +29,6 @@ float saturate(float x) {
 
 vec3 saturate(vec3 x) {
     return clamp(x, vec3(0.0), vec3(1.0));
-}
-
-// Low-discrepancy R2 spatial dither (eliminates white-noise clumping without requiring temporal AA)
-float r2Dither(vec2 fragCoord) {
-    return fract(dot(fragCoord, vec2(0.7548776662, 0.5698402910)));
-}
-
-float pcurve(float x, float a, float b) {
-    if (x <= 0.0 || x >= 1.0) return 0.0;
-    float k = pow(a + b, a + b) / (pow(a, a) * pow(b, b));
-    return k * pow(x, a) * pow(1.0 - x, b);
 }
 
 float atan2(float y, float x) {
@@ -54,7 +44,7 @@ float atan2(float y, float x) {
     }
 }
 
-// 3D lattice value noise interpolated from the 512x512 NoiseSampler.b white-noise channel
+// 3D lattice value noise interpolated from the 512x512 NoiseSampler.b white-noise channel (used by Act 4 shock shell & polar jets)
 float noise(in vec3 x) {
     vec3 p = floor(x);
     vec3 f = fract(x);
@@ -66,440 +56,417 @@ float noise(in vec3 x) {
     return -1.0 + 2.0 * mix(r0, r1, f.z);
 }
 
-// Samples the smooth organic cloud channels (R, G) of NoiseSampler with warm filament tinting
-vec3 sampleOrganicStreak(vec2 uv) {
-    vec2 rg = textureLod(NoiseSampler, uv, 0.0).rg;
-    float normR = clamp((rg.r - 0.255) * (1.0 / (0.675 - 0.255)), 0.0, 1.0);
-    float normG = clamp(rg.g * (1.0 / 0.694), 0.0, 1.0);
-    float streak = mix(normR, normG, 0.22);
-    return mix(0.14, 1.06, streak) * vec3(1.08, 0.78, 0.52);
+// Evaluates 3 seamless integer-period stretched orbital plasma layers at a bounded Keplerian phase shift (3 textureLod, zero +Z seam)
+float evalDiskStreaks(float azimTurns, float rLog, float rLin, float phiShift) {
+    // Broad luminous orbital gas bands (exact integer period 1.0 -> 360-deg seamless, 6:1 orbital elongation)
+    vec2 uvBroad = vec2(azimTurns * 1.0 + phiShift, rLin * 0.26);
+    float rBroad = textureLod(NoiseSampler, uvBroad, 0.0).r;
+    float s0 = clamp((rBroad - 0.255) * 2.38, 0.0, 1.0);
+
+    // Medium silky plasma filaments (integer period 2.0, subtle natural orbital drag)
+    vec2 uvMid = vec2(azimTurns * 2.0 + phiShift * 1.35 - rLog * 0.12, rLin * 0.58 + 0.37);
+    float gMid = textureLod(NoiseSampler, uvMid, 0.0).g;
+    float s1 = clamp(gMid * 1.44, 0.0, 1.0);
+
+    // Fine delicate glowing orbital striations (integer period 3.0)
+    vec2 uvFine = vec2(azimTurns * 3.0 + phiShift * 1.85 - rLog * 0.18, rLin * 1.18 + 0.71);
+    float rFine = textureLod(NoiseSampler, uvFine, 0.0).r;
+    float s2 = clamp((rFine - 0.255) * 2.38, 0.0, 1.0);
+
+    // Continuous cohesive Interstellar plasma with rich bright/dark orbital lanes (never punches empty cartoon holes)
+    float baseGas = mix(0.30, 1.18, s0 * 0.54 + s1 * 0.46);
+    float filaments = mix(0.56, 1.48, s1 * 0.52 + s2 * 0.48);
+    return baseGas * filaments;
 }
 
-void evaluateDiscOctaves(vec3 radialCoords, float timeSec, float speed, out float noise1, out float noise2) {
-    noise1 = 1.0;
-    vec3 rc = radialCoords;                     rc.y += timeSec * speed;
-    noise1 *= noise(rc * 3.0) * 0.5 + 0.5;      rc.y -= timeSec * speed;
-    noise1 *= noise(rc * 6.0) * 0.5 + 0.5;      rc.y += timeSec * speed;
-    noise1 *= noise(rc * 12.0) * 0.5 + 0.5;     rc.y -= timeSec * speed;
-    noise1 *= noise(rc * 24.0) * 0.5 + 0.5;     rc.y += timeSec * speed;
-
-    noise2 = 2.0;
-    rc = radialCoords + 30.0;
-    noise2 *= noise(rc * 3.0) * 0.5 + 0.5;      rc.y += timeSec * speed;
-    noise2 *= noise(rc * 6.0) * 0.5 + 0.5;      rc.y -= timeSec * speed;
-    noise2 *= noise(rc * 12.0) * 0.5 + 0.5;     rc.y += timeSec * speed;
-    noise2 *= noise(rc * 24.0) * 0.5 + 0.5;     rc.y -= timeSec * speed;
-    noise2 *= mix(0.50, noise(rc * 48.0) * 0.5 + 0.5, 0.72);     rc.y += timeSec * speed;
-    noise2 *= mix(0.55, noise(rc * 92.0) * 0.5 + 0.5, 0.42);     rc.y -= timeSec * speed;
-}
-
-// Monotonically decaying photon-sphere corona anchored to the relativistic shadow (zero detached outer torus ring at any diskSize)
-void Haze(inout vec3 color, vec3 pos, vec3 camDirLocal, float baseScale, float horizonThreshold, float alpha, float stepScale, float crit, float shadowAlive) {
-    if (shadowAlive <= 0.001) return;
-    float r = length(pos);
-    float photonShellR = 0.72 * baseScale;
-    float dShell = max(r - photonShellR, 0.0) / max(baseScale, 0.25);
-    float innerMask = smoothstep(horizonThreshold * 1.05, photonShellR * 1.15, r);
-    float outerFade = exp(-dShell * dShell * 3.6) * (1.0 - smoothstep(0.95 * baseScale, 2.6 * baseScale, r));
-    float corona = innerMask * outerFade / (dShell * dShell + 0.06);
-
-    // Subtle azimuthal relativistic beaming along the photon ring matching the approaching accretion disk side
-    float rXZ = length(pos.xz);
-    float hazeDoppler = 1.0;
-    vec3 hazeTintShift = vec3(1.0);
-    if (rXZ > 1.0e-4) {
-        vec3 orbDir = vec3(-pos.z, 0.0, pos.x) / rXZ;
-        float losHaze = clamp(dot(orbDir, camDirLocal), -1.0, 1.0);
-        hazeDoppler = 1.0 + losHaze * 0.16;
-        hazeTintShift = mix(vec3(1.08, 0.88, 0.74), vec3(0.92, 0.98, 1.12), losHaze * 0.5 + 0.5);
-    }
-
-    vec3 col = mix(vec3(1.18, 0.86, 0.58), vec3(0.95, 1.15, 1.55), crit * crit * 0.45) * hazeTintShift * (1.0 + 0.95 * crit * crit);
-
-    color += col * corona * ((0.28 / 200.0) * stepScale * (1.0 - alpha) * shadowAlive * hazeDoppler);
-}
-
-// GasDisc() anchored at the relativistic ISCO (baseScale) with outer extent driven by outerScale (diskSize)
-void GasDisc(
-    inout vec3 color, inout float alpha,
-    inout vec3 frontColor, inout float frontAlpha, bool isFrontSide,
-    vec3 prevPos, vec3 pos, vec3 camDirLocal, float verticalStep,
-    float baseScale, float outerScale, float timeSec, float stepScale,
-    float crit, float blastProg, bool isBlasting, float diskSurvive, float aberrationMode
+// Exact Analytic Accretion Disk Evaluator called ONLY at curved geodesic y = 0 crossings (6 textureLod total per crossing!)
+// Features 2-phase time-invariant differential Keplerian advection, Interstellar blackbody coupling, and curved-ray Doppler beaming
+void sampleAccretionDisk(
+    vec3 pHit, vec3 rayDirHit, float rHit,
+    float discInner, float discOuter, float baseScale,
+    float timeSec, float crit, float vacuumFreeze,
+    float blastProg, bool isBlasting, float diskSurvive,
+    float aberrationMode, int crossingIdx,
+    inout vec3 color, inout float alpha
 ) {
     if (diskSurvive <= 0.001) return;
 
-    // Steep-angle plane-crossing blend: prevents top-down rays from stepping over the thin disk slab
-    // while keeping grazing edge-on angles completely free of step-boundary noise spikes
-    vec3 evalPos = pos;
-    float dy = pos.y - prevPos.y;
-    if (prevPos.y * pos.y < 0.0 && abs(dy) > 0.025) {
-        float tCross = clamp(-prevPos.y / dy, 0.0, 1.0);
-        vec3 crossPos = mix(prevPos, pos, tCross);
-        evalPos = mix(pos, crossPos, smoothstep(0.025, 0.085, abs(dy)));
-    }
-
-    // During instantaneous collapse transition (0..0.065), sweep surviving accretion plasma outward cleanly into the ejecta wave
+    float rEff = rHit;
     if (isBlasting) {
-        float rXZ = max(length(evalPos.xz), 1.0e-4);
         float shredT = clamp(blastProg / 0.065, 0.0, 1.0);
         float shredOut = pow(max(shredT, 1.0e-6), 0.72) * step(1.0e-6, shredT) * 1.15 * baseScale;
-        evalPos.xz *= max(1.0 - shredOut / rXZ, 0.50);
+        rEff = max(rHit - shredOut, discInner * 0.5);
     }
 
-    float critPow16 = pow(max(crit, 1.0e-6), 1.6) * step(1.0e-6, crit);
-    float critPinch = isBlasting ? 0.78 : mix(1.0, 0.78, critPow16);
-    float discInner = 0.55 * baseScale;
-    float discWidth = 5.3 * outerScale * critPinch;
-
-    vec3 origin = vec3(0.0, 0.0, 0.0);
-    vec3 discNormal = vec3(0.0, 1.0, 0.0);
-    float discThickness = 0.1 * mix(baseScale, outerScale, 0.35) * (1.0 + 0.18 * crit);
-
-    float distFromCenter = distance(evalPos, origin);
-    float distFromDisc = dot(discNormal, evalPos - origin);
-
-    // Ensure radialGradient reaches 0.0 smoothly at the outer wing boundary well inside boundRadius
-    float radialGradient = 1.0 - saturate((distFromCenter - discInner) / max(discWidth * 1.15, 0.5));
-    float radCurve = pcurve(radialGradient, 4.0, 0.9);
-    if (radCurve <= 1.0e-6) {
+    float discSpan = max(discOuter - discInner, 0.25);
+    float uRad = (rEff - discInner) / discSpan;
+    if (uRad <= 0.0 || uRad >= 1.0) {
         return;
     }
 
-    float coverage = radCurve;
-
-    discThickness *= radialGradient;
-    float effThickness = max(discThickness, verticalStep * 0.65 * radialGradient);
-    coverage *= saturate(1.0 - abs(distFromDisc) / max(effThickness, 1.0e-5));
-
-    // Radial thermal gradient across the accretion slab: fiery amber-orange outer dust -> white-gold core -> cool inner rim
-    float radGradSq = radialGradient * radialGradient;
-    vec3 thermalTint = mix(vec3(1.7, 1.1, 1.0), vec3(0.5, 0.6, 1.0), vec3(radGradSq));
-    thermalTint *= mix(vec3(1.7, 0.5, 0.1), vec3(1.0), vec3(sqrt(max(radialGradient, 0.0))));
-    if (crit > 0.01) {
-        float radPow14 = pow(max(radialGradient, 1.0e-6), 1.4) * step(1.0e-6, radialGradient);
-        thermalTint = mix(thermalTint, vec3(1.25, 1.32, 1.65), crit * crit * radPow14 * 0.45);
-    }
-
-    vec3 dustColorLit = MainColor * mix(vec3(1.0), thermalTint, 0.65);
-
-    float invRadGrad = 1.0 - radialGradient;
-    float dustGlow = 1.0 / (invRadGrad * invRadGrad * 290.0 + 0.002);
-    vec3 dustColor = dustColorLit * dustGlow * 8.2;
-
-    coverage = saturate(coverage * 0.7);
-
-    float fadeBase = abs(distFromCenter - discInner) + 0.4;
-    float fadeSq = fadeBase * fadeBase;
-    float fade = fadeSq * fadeSq * 0.04;
-    float bloomFactor = 1.0 / (distFromDisc * distFromDisc * 40.0 + fade + 0.00002);
-    vec3 b = MainColor * pow(max(bloomFactor, 1.0e-6), 1.5) * thermalTint;
-
-    dustColor = mix(dustColor, b * 150.0, saturate(1.0 - coverage * 1.0));
-    coverage = saturate(coverage + bloomFactor * bloomFactor * 0.1);
-
-    if (coverage < 0.01) {
+    // Crisp yet anti-aliased inner ISCO edge + silky golden-amber outer wing feather into daytime/night skies
+    float innerRamp = smoothstep(0.0, 0.055, uRad);
+    float outerFade = 1.0 - smoothstep(0.42, 1.0, uRad);
+    float outerSoft = outerFade * outerFade * mix(0.68, 1.0, outerFade);
+    float radEnv = innerRamp * mix(outerSoft, outerFade, 0.28);
+    if (radEnv <= 1.0e-4) {
         return;
     }
 
-    float rawAngle = atan2(-evalPos.x, -evalPos.z);
-    vec3 radialCoords;
-    radialCoords.x = distFromCenter * 1.5 + 0.55;
-    radialCoords.y = rawAngle * 1.5;
-    radialCoords.z = distFromDisc * 1.5;
-    radialCoords *= 0.95;
+    // 2-Phase Periodic Differential Keplerian Flow: inner ISCO visibly orbits ~5x faster than outer dust
+    // while phase offsets remain strictly bounded in [-0.5, +0.5] so spirals NEVER wind into vinyl-record grooves at any gameTime
+    float invBase = 1.0 / max(baseScale, 0.25);
+    float rLog = log(max(rEff * invBase, 0.35));
+    float rLin = (rEff - discInner) * invBase;
+    float azimTurns = atan2(-pHit.x, -pHit.z) * (1.0 / TWO_PI);
 
     float critPow15 = pow(max(crit, 1.0e-6), 1.5) * step(1.0e-6, crit);
-    float speed = 0.06 * (1.0 + 1.65 * critPow15);
+    float flowSpeed = (1.0 + 1.55 * critPow15) * (1.0 + 1.60 * vacuumFreeze);
+    float flowClock = timeSec * 0.075 * flowSpeed;
 
-    float noise1;
-    float noise2;
-    evaluateDiscOctaves(radialCoords, timeSec, speed, noise1, noise2);
+    float omega = 1.35 / pow(max(uRad + 0.28, 0.15), 1.25);
+    float phase0 = fract(flowClock);
+    float phase1 = fract(flowClock + 0.5);
+    float blendW = abs(2.0 * phase0 - 1.0);
+    blendW = blendW * blendW * (3.0 - 2.0 * blendW);
 
-    // Seamless crossfade across the +Z branch cut (evalPos.z > 0, evalPos.x ~ 0) where atan2 jumps between -PI and +PI
-    float rPlanar = max(length(evalPos.xz), 1.0e-4);
-    float seamMask = smoothstep(0.65, 0.96, evalPos.z / rPlanar);
-    if (seamMask > 0.001) {
-        float altAngle = atan2(evalPos.x, evalPos.z) + PI;
-        vec3 altCoords = radialCoords;
-        altCoords.y = altAngle * 1.5 * 0.95;
-        float altNoise1;
-        float altNoise2;
-        evaluateDiscOctaves(altCoords, timeSec, speed, altNoise1, altNoise2);
-        noise1 = mix(noise1, altNoise1, seamMask);
-        noise2 = mix(noise2, altNoise2, seamMask);
+    float shift0 = (phase0 - 0.5) * 0.16 * omega;
+    float shift1 = (phase1 - 0.5) * 0.16 * omega;
+
+    float tex0 = evalDiskStreaks(azimTurns, rLog, rLin, shift0);
+    float tex1 = evalDiskStreaks(azimTurns, rLog, rLin, shift1);
+    float diskTex = mix(tex0, tex1, blendW);
+
+    // Subtle organic concentric orbital shear bands (Saturn/Interstellar ring rhythm, never hard dark gaps)
+    float ringBand = 0.84 + 0.16 * sin(rLog * 13.5 + diskTex * 1.9) * cos(rLog * 6.2 - 0.7);
+    float plasmaDensity = diskTex * ringBand;
+
+    // Grazing-angle slab optical depth: crisp & translucent top-down, lush luminous limb brightening when viewed near edge-on
+    float sinInc = abs(rayDirHit.y);
+    float optPath = clamp(0.76 / max(sinInc, 0.30), 0.76, 2.35);
+
+    // Calibrated radial blackbody radiance profile (~12-15% softer inner peak preserves swirling plasma filaments on approaching Doppler side)
+    float radCore = 1.0 / (uRad * uRad * 13.5 + 0.068);
+    float baseRadiance = radCore * 58.0 * radEnv * optPath;
+
+    // Interstellar blackbody color temperature: blazing white-gold ISCO -> solar gold mid-disk -> warm golden-amber outer wings (daytime sky friendly)
+    float innerHeat = 1.0 - smoothstep(0.0, 0.28, uRad);
+    float outerCool = smoothstep(0.24, 0.92, uRad);
+    vec3 thermalCol = mix(vec3(1.24, 0.88, 0.46), vec3(1.12, 1.04, 0.96), innerHeat);
+    thermalCol = mix(thermalCol, vec3(1.30, 0.62, 0.18), outerCool);
+
+    // Couple local filament density to blackbody temperature (dense hot streams glow whiter, thinner dust lanes glow warm golden-amber)
+    float filamentTemp = smoothstep(0.30, 1.35, plasmaDensity);
+    vec3 filamentTint = mix(vec3(1.20, 0.68, 0.28), vec3(1.10, 1.02, 0.92), filamentTemp);
+    thermalCol *= filamentTint;
+
+    if (crit > 0.01) {
+        float innerCritMask = (1.0 - smoothstep(0.0, 0.65, uRad));
+        thermalCol = mix(thermalCol, vec3(1.08, 1.24, 1.62), crit * crit * innerCritMask * 0.48);
     }
 
-    // Lift low noiseFloor slightly in outer dust so outer spiral arms glow amber-orange instead of dark pockets
-    dustColor *= noise1 * 0.996 + 0.004;
-    coverage *= noise2;
+    // Physically exact curved-ray Relativistic Doppler Beaming (orbital tangent projected onto local photon direction toward camera)
+    float rPlanar = max(length(pHit.xz), 1.0e-4);
+    vec3 orbitalDir = vec3(-pHit.z, 0.0, pHit.x) / rPlanar;
+    float losCos = clamp(dot(orbitalDir, -rayDirHit), -1.0, 1.0);
+    float beta = mix(0.11, 0.40, pow(max(1.0 - uRad, 1.0e-5), 0.72)) * (1.0 + 0.14 * crit);
+    float dopplerD = clamp(1.0 / max(1.0 - beta * losCos, 0.38), 0.52, 1.98);
+    float dopplerBeam = clamp(dopplerD * dopplerD, 0.40, 2.38);
 
-    // Seamless integer-period (2.0x per 2*PI) azimuthal UV for organic streak texture under GL_REPEAT
-    float azimTurns = rawAngle * (1.0 / TWO_PI);
-    vec2 streakUv = vec2(azimTurns * 2.0 + timeSec * speed * 0.075, radialCoords.x * 0.27);
-    dustColor *= pow(max(sampleOrganicStreak(streakUv), vec3(1.0e-6)), vec3(1.85)) * 4.0;
-
-    // Camera-relative Relativistic Doppler Beaming (Interstellar-calibrated Keplerian profile)
-    // Orbital tangent (-evalPos.z, 0, evalPos.x) / rPlanar matches visible streak advection,
-    // stays 100% neutral from top-down pole views, and follows camera azimuth across 360 deg.
-    vec3 orbitalDir = vec3(-evalPos.z, 0.0, evalPos.x) / rPlanar;
-    float losCos = clamp(dot(orbitalDir, camDirLocal), -1.0, 1.0);
-    float beta = mix(0.10, 0.36, pow(max(radialGradient, 1.0e-5), 0.65)) * (1.0 + 0.14 * crit);
-    float dopplerD = clamp(1.0 / max(1.0 - beta * losCos, 0.40), 0.55, 1.85);
-    float dopplerBeam = clamp(pow(dopplerD, 1.85), 0.46, 2.15);
     float blueShift = clamp((dopplerD - 1.0) * 1.45, 0.0, 1.0);
     float redShift = clamp((1.0 - dopplerD) * 1.85, 0.0, 1.0);
     float chromaBoost = aberrationMode > 1.5 ? 1.35 : 1.0;
-    vec3 dopplerTint = mix(vec3(1.0), vec3(0.84, 0.96, 1.22), clamp(blueShift * 0.62 * chromaBoost, 0.0, 0.88));
-    dopplerTint = mix(dopplerTint, vec3(1.18, 0.70, 0.40), clamp(redShift * 0.70 * chromaBoost, 0.0, 0.90));
-    dustColor *= dopplerTint * dopplerBeam;
+    vec3 dopplerTint = mix(vec3(1.0), vec3(0.80, 0.95, 1.30), clamp(blueShift * 0.68 * chromaBoost, 0.0, 0.90));
+    dopplerTint = mix(dopplerTint, vec3(1.22, 0.64, 0.32), clamp(redShift * 0.74 * chromaBoost, 0.0, 0.90));
+
+    vec3 emission = thermalCol * dopplerTint * (baseRadiance * plasmaDensity * dopplerBeam);
+
+    // Secondary/tertiary gravitationally lensed crossings form the razor-thin Interstellar inner photon ring
+    if (crossingIdx >= 1) {
+        emission *= 1.12;
+    }
 
     if (crit > 0.001) {
-        dustColor *= (1.0 + 1.15 * crit * crit);
+        float vacuumOuterDim = 1.0 - vacuumFreeze * 0.38 * smoothstep(0.18, 0.85, uRad);
+        emission *= (1.0 + 1.25 * crit * crit) * vacuumOuterDim;
     }
 
-    coverage = saturate(coverage * (1200.0 / 200.0) * stepScale) * diskSurvive;
-    dustColor = max(vec3(0.0), dustColor) * diskSurvive;
+    emission = max(vec3(0.0), emission) * diskSurvive;
 
-    coverage *= radCurve;
+    // Couple background sky opacity strictly to glowing plasma radiance + core density so faint outer dust melts cleanly into bright daytime skies
+    float hitLuma = dot(emission, vec3(0.299, 0.587, 0.114));
+    float lumaMask = smoothstep(4.0, 58.0, hitLuma);
+    float coreDensity = mix(0.12, 0.88, 1.0 - smoothstep(0.0, 0.62, uRad));
+    float hitAlpha = clamp(radEnv * plasmaDensity * 0.55 * optPath, 0.0, 0.92) * lumaMask * coreDensity * diskSurvive;
 
-    // Couple background sky opacity strictly to actual glowing plasma brightness + core density so faint outer dust never turns black over bright skies
-    float stepLuma = dot(dustColor, vec3(0.299, 0.587, 0.114));
-    float emissionOpacityMask = smoothstep(2.0, 30.0, stepLuma);
-    float alphaCoverage = coverage * emissionOpacityMask * mix(0.02, 0.90, radGradSq);
-
-    vec3 stepEmission = (1.0 - alpha) * dustColor * coverage;
-    color += stepEmission;
-    alpha = (1.0 - alpha) * alphaCoverage + alpha;
-
-    if (isFrontSide) {
-        frontColor += (1.0 - frontAlpha) * dustColor * coverage;
-        frontAlpha = (1.0 - frontAlpha) * alphaCoverage + frontAlpha;
-    }
+    color += (1.0 - alpha) * emission;
+    alpha = clamp(alpha + (1.0 - alpha) * hitAlpha, 0.0, 1.0);
 }
 
-// Integrates smooth 3D domain-warped ionized plasma filaments across the hollow relativistic shock shell (stipple-free)
-void integrateShockShellSegment(
-    vec3 roLocal, vec3 rdLocal, float segStart, float segEnd,
-    float rIn, float rOut, float shockR, float blastProg, float timeSec, float dither, int sampleCount,
-    inout vec3 shellHdr, inout float shellAlpha
+// Evaluates an analytic point on the expanding turbulent supernova nebula shell (Rayleigh-Taylor webs + Cherenkov limb, zero soap-bubble circle)
+void evaluateSupernovaShellHit(
+    vec3 pHit, vec3 rdLocal, float blastProg, float timeSec, float shellLife, bool isFrontWall,
+    inout vec3 blastColor, inout float blastAlpha
 ) {
-    if (segEnd <= segStart) return;
-    float dt = (segEnd - segStart) / float(sampleCount);
-    float shellSpan = max(rOut - rIn, 0.15);
-    float cool = smoothstep(0.06, 0.74, blastProg);
-    float shellDecay = 1.0 - smoothstep(0.28, 0.86, blastProg);
-    float shellLife = smoothstep(0.0, 0.030, blastProg) * pow(max(shellDecay, 1.0e-6), 1.25) * step(1.0e-6, shellDecay);
-    // Volumetric plasma interior stays semi-transparent while analytic crest supplies a clean, stipple-free supersonic rim
-    float intensity = (12.5 / shellSpan) * mix(1.55, 0.42, smoothstep(0.03, 0.68, blastProg)) * shellLife;
-
-    vec3 hotEdge = mix(vec3(0.66, 1.06, 1.88), vec3(1.52, 1.20, 0.74), cool);
-    vec3 midPlasma = mix(vec3(1.58, 1.10, 0.58), vec3(1.40, 0.54, 0.16), cool);
-    vec3 wakeEmber = mix(vec3(1.22, 0.40, 0.12), vec3(0.84, 0.20, 0.05), cool);
-
-    float spin = blastProg * 0.48;
+    vec3 dirU = normalize(pHit + vec3(1.0e-5));
+    float spin = blastProg * 0.42;
     float cSpin = cos(spin);
     float sSpin = sin(spin);
+    vec3 rotDir = vec3(dirU.x * cSpin - dirU.z * sSpin, dirU.y, dirU.x * sSpin + dirU.z * cSpin);
 
-    for (int s = 0; s < 16; s++) {
-        if (s >= sampleCount) break;
-        float t = segStart + (float(s) + dither) * dt;
-        vec3 p = roLocal + rdLocal * t;
-        float rDist = length(p);
-        float shellRel = clamp((rDist - rIn) / shellSpan, 0.0, 1.0);
+    // Domain-warped 3D ridged Rayleigh-Taylor plasma filaments (3 noise calls = 6 textureLod, 100% seamless on sphere)
+    float n1 = noise(rotDir * 3.8 - vec3(0.0, blastProg * 1.9, timeSec * 0.08));
+    float n2 = noise(rotDir * 8.4 + vec3(n1 * 1.35, -blastProg * 3.0, n1 * 0.95));
+    float n3 = noise(rotDir * 17.5 - vec3(n2 * 0.85, blastProg * 4.4, n1 * 0.80));
 
-        // Smooth wide volumetric bell across wall thickness (analytic rim crest handles the sharp Mach skin without stipple)
-        float bodyBase = max(sin(shellRel * PI), 0.0);
-        float body = pow(max(bodyBase, 1.0e-6), 1.25) * step(1.0e-6, bodyBase);
+    float r1 = 1.0 - abs(n1);
+    float r2 = 1.0 - abs(n2);
+    float r3 = 1.0 - abs(n3);
+    float ridgeSum = clamp(r1 * 0.44 + r2 * 0.36 + r3 * 0.20, 0.0, 1.0);
+    float webBase = smoothstep(0.32, 0.94, ridgeSum);
+    float web = pow(max(webBase, 1.0e-6), 1.85) * step(1.0e-6, webBase);
+    float veil = smoothstep(-0.32, 0.78, n1 * 0.62 + n2 * 0.38);
 
-        vec3 dirU = p / max(rDist, 1.0e-4);
-        // Strong Fresnel/grazing weight keeps the bubble interior clear over dark starry space
-        float mu = abs(dot(dirU, rdLocal));
-        float grazingBase = clamp(1.0 - mu, 0.0, 1.0);
-        float grazing = mix(0.030, 0.78, pow(max(grazingBase, 1.0e-6), 2.15) * step(1.0e-6, grazingBase));
-        float baseWeight = body * grazing;
-        if (baseWeight <= 0.0005) {
-            continue;
-        }
+    // Polar energy concentration where GRB jets heat the north & south caps
+    float polarBias = pow(max(abs(dirU.y), 1.0e-6), 3.2) * step(1.0e-6, abs(dirU.y));
+    float eqBias = exp(-(dirU.y * dirU.y) * 9.5);
 
-        vec3 rotDir = vec3(dirU.x * cSpin - dirU.z * sSpin, dirU.y, dirU.x * sSpin + dirU.z * cSpin);
+    // Organic Fresnel limb modulated by turbulent plasma webs + smooth edgeFeather at mu -> 0 so the exact sphere boundary
+    // never forms a hard compass-circle cliff (the noise-warped outer Cherenkov halo takes over seamlessly past the limb)
+    float mu = abs(dot(dirU, rdLocal));
+    float invMu = clamp(1.0 - mu, 0.0, 1.0);
+    float edgeFeather = smoothstep(0.0, 0.24, mu);
+    float limbSoft = pow(max(invMu, 1.0e-6), 1.55) * step(1.0e-6, invMu) * edgeFeather;
+    float limbCrest = pow(max(invMu, 1.0e-6), 3.0) * step(1.0e-6, invMu) * smoothstep(0.0, 0.34, mu);
 
-        // Ridged multi-octave turbulence creates crisp cosmic shock striations & plasma tendrils
-        float r1 = 1.0 - abs(noise(rotDir * 7.2 - vec3(0.0, blastProg * 2.0, timeSec * 0.12)));
-        float r2 = 1.0 - abs(noise(rotDir * 15.5 + vec3(r1 * 1.4, -blastProg * 3.1, r1 * 0.9)));
-        float r3 = 1.0 - abs(noise(rotDir * 32.0 - vec3(r2 * 0.9, blastProg * 4.4, r1 * 1.1)));
-        float ridge = clamp(r1 * 0.44 + r2 * 0.34 + r3 * 0.22, 0.0, 1.0);
-        float filBase = smoothstep(0.36, 0.95, ridge);
-        float filaments = pow(max(filBase, 1.0e-6), 1.75) * step(1.0e-6, filBase) * 1.50;
+    // Front wall stays crisper & slightly brighter; back wall adds deep translucent cosmic nebula volume
+    float wallScale = isFrontWall ? 1.0 : 0.62;
+    float plasmaDensity = (veil * 0.26 + web * 1.40) * mix(0.14 * edgeFeather, 1.0, limbSoft)
+                        + web * limbCrest * 1.65
+                        + (polarBias * 0.45 + eqBias * 0.30) * (0.35 + web * 0.95) * limbSoft;
 
-        float wallProfile = baseWeight * filaments;
+    // Astrophysical Supernova Chromatic Cooling: Electric Cherenkov Cyan-Blue -> Incandescent Gold -> Warm Amber & Cosmic Indigo
+    float cool = smoothstep(0.06, 0.78, blastProg);
+    vec3 shockFrontCol = mix(vec3(0.56, 1.08, 2.15), vec3(1.52, 1.12, 0.56), cool);
+    vec3 filamentHotCol = mix(vec3(1.65, 1.44, 1.12), vec3(1.48, 0.84, 0.34), cool);
+    vec3 nebulaShadowCol = mix(vec3(0.52, 0.34, 1.05), vec3(0.95, 0.34, 0.18), cool);
 
-        vec3 sampleCol = mix(wakeEmber, midPlasma, smoothstep(0.10, 0.62, shellRel));
-        sampleCol = mix(sampleCol, hotEdge, smoothstep(0.58, 0.95, shellRel));
+    vec3 shellCol = mix(nebulaShadowCol, filamentHotCol, smoothstep(0.12, 0.72, web * 0.75 + veil * 0.25));
+    shellCol = mix(shellCol, shockFrontCol, clamp(limbCrest * 0.82 + polarBias * 0.55, 0.0, 0.92));
 
-        float stepAlpha = clamp(wallProfile * (dt / shellSpan) * 0.11 * shellLife, 0.0, 0.25);
-        shellHdr += (1.0 - shellAlpha * 0.65) * sampleCol * (wallProfile * dt * intensity);
-        shellAlpha = (1.0 - shellAlpha) * stepAlpha + shellAlpha;
-    }
+    float energyAmp = mix(88.0, 18.0, smoothstep(0.04, 0.76, blastProg)) * shellLife * wallScale;
+    vec3 emit = shellCol * (plasmaDensity * energyAmp);
+    float wallAlpha = clamp(plasmaDensity * 0.24 * shellLife * wallScale, 0.0, 0.48);
+
+    blastColor += (1.0 - blastAlpha * 0.65) * emit;
+    blastAlpha = clamp(blastAlpha + (1.0 - blastAlpha) * wallAlpha, 0.0, 0.85);
 }
 
-// Evaluates the 3D Relativistic Singularity Collapse: compact remnant core + hollow limb-brightened plasma shell + analytic equatorial ejecta ring
+// Evaluates the Brand-New Act 4 Analytic Relativistic Hypernova (zero soap-bubble outline, zero plastic ring, ~4x faster!):
+// 1. Collapsing Singularity Magnetar Core + Diffraction Cross-Flare
+// 2. Analytic Dual-Hemisphere Turbulent Supernova Nebula + Organic Rippled Cherenkov Halo
+// 3. Shredded Accretion Disk Plasma Tsunami (torn spiral ribbons + supersonic radial ejecta streamers)
+// 4. Helical Relativistic Gamma-Ray Burst (GRB) Polar Jets + Polar Shell Breakout Flares
 void evaluateRelativisticDetonation(
     vec3 roLocal, vec3 rdLocal, float sceneDistUnits, float baseScale,
-    float blastProg, float timeSec, float dither,
+    float blastProg, float timeSec,
     inout vec3 color, inout float alpha
 ) {
-    // Sedov-Taylor blast front framed cleanly from initial core breakaway out to full horizon sweep
+    // Sedov-Taylor blast wave expansion from initial singularity breakaway out to full horizon sweep
     float sedov = pow(max(blastProg, 1.0e-4), 0.54);
-    float shockR = 0.42 * baseScale + 12.2 * sedov;
-    float shellHalfThick = mix(0.16, 0.64, sedov);
-    float shellDecay = 1.0 - smoothstep(0.28, 0.86, blastProg);
-    float shellLife = smoothstep(0.0, 0.030, blastProg) * pow(max(shellDecay, 1.0e-6), 1.25) * step(1.0e-6, shellDecay);
+    float shockR = 0.45 * baseScale + 12.2 * sedov;
+    float shellDecay = 1.0 - smoothstep(0.26, 0.88, blastProg);
+    float shellLife = smoothstep(0.0, 0.028, blastProg) * pow(max(shellDecay, 1.0e-6), 1.25) * step(1.0e-6, shellDecay);
 
     vec3 blastColor = vec3(0.0);
     float blastAlpha = 0.0;
 
-    // 1. Razor-Tight Singularity Pinch Core (blazing compact star flash leaving hollow clear vacuum inside the shock rim)
-    float coreFade = 1.0 - smoothstep(0.05, 0.26, blastProg);
+    // 1. Singularity Collapse Flash -> Cooling Magnetar Remnant Star + 4-Point Diffraction Cross-Flare
+    float coreFade = 1.0 - smoothstep(0.08, 0.52, blastProg);
     if (coreFade > 0.002) {
         float tCore = clamp(-dot(roLocal, rdLocal), 0.0, sceneDistUnits);
         vec3 pClosest = roLocal + rdLocal * tCore;
         float bCore = length(pClosest);
-        float snapDelta = (blastProg - 0.018) / 0.042;
+        float snapDelta = (blastProg - 0.018) / 0.045;
         float snapPeak = exp(-(snapDelta * snapDelta));
-        float coreGrowT = clamp(blastProg * 3.5, 0.0, 1.0);
-        float rCore = mix(0.09, 0.26, pow(max(coreGrowT, 1.0e-6), 0.55) * step(1.0e-6, coreGrowT)) * baseScale;
+
+        float coreGrowT = clamp(blastProg * 3.2, 0.0, 1.0);
+        float rCore = mix(0.11, 0.24, pow(max(coreGrowT, 1.0e-6), 0.55) * step(1.0e-6, coreGrowT)) * baseScale;
         float coreRatio = bCore / max(rCore, 0.03);
-        float coreGlow = 1.0 / (coreRatio * coreRatio * coreRatio + 0.045);
-        coreGlow *= (1.0 - smoothstep(0.25 * rCore, 3.4 * rCore, bCore));
+        float coreGlow = 1.0 / (coreRatio * coreRatio * coreRatio + 0.042);
+        coreGlow *= (1.0 - smoothstep(0.30 * rCore, 4.2 * rCore, bCore));
 
-        float coreWisp = noise(normalize(pClosest + 1.0e-4) * 5.2 - rdLocal * 0.45 - vec3(0.0, blastProg * 3.0, 0.0)) * 0.28 + 0.78;
-        vec3 earlyWhiteBlue = mix(vec3(0.84, 1.14, 1.84), vec3(1.56, 1.38, 1.20), smoothstep(0.0, 0.055, blastProg));
-        vec3 lateAmber = mix(vec3(1.56, 1.34, 1.02), vec3(1.42, 0.52, 0.16), smoothstep(0.06, 0.24, blastProg));
-        vec3 coreCol = mix(earlyWhiteBlue, lateAmber, smoothstep(0.04, 0.10, blastProg));
+        // 4-point optical star cross-glint aligned with equatorial plane and polar spin axis
+        float axY = abs(pClosest.y) / max(baseScale, 0.25);
+        float axXZ = length(pClosest.xz) / max(baseScale, 0.25);
+        float spikeH = exp(-axY * 14.0) * exp(-axXZ * 0.95);
+        float spikeV = exp(-axXZ * 14.0) * exp(-axY * 0.85);
+        float starSpikes = (spikeH + spikeV) * (0.45 + 1.35 * snapPeak) * (1.0 - smoothstep(0.12, 0.42, blastProg));
 
-        float coreAmp = (5.0 + 26.0 * snapPeak) * coreFade;
-        blastColor += coreCol * (coreGlow * coreWisp * coreAmp);
+        float coreWisp = noise(normalize(pClosest + vec3(1.0e-4)) * 5.2 - rdLocal * 0.45 - vec3(0.0, blastProg * 3.0, 0.0)) * 0.26 + 0.80;
+        vec3 earlyBlueWhite = mix(vec3(0.76, 1.18, 2.05), vec3(1.56, 1.44, 1.28), smoothstep(0.0, 0.06, blastProg));
+        vec3 magnetarCol = mix(vec3(0.88, 1.18, 1.85), vec3(1.52, 1.06, 0.54), smoothstep(0.14, 0.48, blastProg));
+        vec3 coreCol = mix(earlyBlueWhite, magnetarCol, smoothstep(0.05, 0.16, blastProg));
+
+        float coreAmp = (7.5 + 32.0 * snapPeak) * coreFade;
+        blastColor += coreCol * (coreGlow * coreWisp * coreAmp + starSpikes * 85.0 * coreFade);
         blastAlpha = max(blastAlpha, clamp((1.0 - exp(-coreGlow * coreFade * 0.035)) * 0.65, 0.0, 0.78));
     }
 
-    // 2. Analytic Front & Back Wall Integration + Smooth Analytic Supersonic Rim Caustic
-    float rOut = shockR + shellHalfThick;
-    float rIn = max(0.04, shockR - shellHalfThick);
+    // 2. Analytic Dual-Hemisphere Turbulent Supernova Nebula Shell + Organic Rippled Outer Cherenkov Shock Halo
     float b = dot(roLocal, rdLocal);
-    float cOut = dot(roLocal, roLocal) - rOut * rOut;
-    float dOut = b * b - cOut;
+    float cShell = dot(roLocal, roLocal) - shockR * shockR;
+    float dShell = b * b - cShell;
 
-    if (dOut > 0.0) {
-        float sOut = sqrt(dOut);
-        float tO0 = max(-b - sOut, 0.0);
-        float tO1 = min(-b + sOut, sceneDistUnits);
-        if (tO1 > tO0) {
-            float cIn = dot(roLocal, roLocal) - rIn * rIn;
-            float dIn = b * b - cIn;
-            if (dIn <= 0.0) {
-                integrateShockShellSegment(
-                    roLocal, rdLocal, tO0, tO1, rIn, rOut, shockR, blastProg, timeSec, dither, 14,
-                    blastColor, blastAlpha
-                );
-            } else {
-                float sIn = sqrt(dIn);
-                float tI0 = -b - sIn;
-                float tI1 = -b + sIn;
-                if (tI0 > tO0) {
-                    integrateShockShellSegment(
-                        roLocal, rdLocal, tO0, min(tO1, tI0), rIn, rOut, shockR, blastProg, timeSec, dither, 8,
-                        blastColor, blastAlpha
-                    );
-                }
-                if (tO1 > tI1) {
-                    integrateShockShellSegment(
-                        roLocal, rdLocal, max(tO0, tI1), tO1, rIn, rOut, shockR, blastProg, timeSec, dither, 7,
-                        blastColor, blastAlpha
-                    );
+    if (shellLife > 0.002 && dShell > 0.0) {
+        float sShell = sqrt(dShell);
+        float tFront = -b - sShell;
+        float tBack = -b + sShell;
+        if (tFront > 0.0 && tFront <= sceneDistUnits) {
+            evaluateSupernovaShellHit(roLocal + rdLocal * tFront, rdLocal, blastProg, timeSec, shellLife, true, blastColor, blastAlpha);
+        }
+        if (tBack > 0.0 && tBack <= sceneDistUnits) {
+            evaluateSupernovaShellHit(roLocal + rdLocal * tBack, rdLocal, blastProg, timeSec, shellLife, false, blastColor, blastAlpha);
+        }
+    }
+
+    // Turbulent rippled outer shock halo (perturbs shockR +-8% by 3D spherical noise -> organic fractured Cherenkov arcs, zero solid white circle!)
+    float tCenter = -b;
+    if (shellLife > 0.002 && tCenter > 0.0 && tCenter <= sceneDistUnits) {
+        vec3 pRim = roLocal + rdLocal * tCenter;
+        float impact3D = length(pRim);
+        float rimBand = mix(0.32, 1.15, sedov) * max(baseScale, 0.35);
+        if (abs(impact3D - shockR) < rimBand * 1.45) {
+            vec3 dirRim = pRim / max(impact3D, 1.0e-4);
+            float rip1 = noise(dirRim * 4.6 - vec3(0.0, blastProg * 2.2, timeSec * 0.08));
+            float rip2 = noise(dirRim * 11.2 + vec3(rip1 * 1.2, -blastProg * 3.5, 0.0));
+            float warpedR = shockR * (1.0 + 0.068 * rip1 + 0.025 * rip2);
+            float rimDist = (impact3D - warpedR) / max(rimBand * 0.32, 0.07);
+            float rimK = rimDist > 0.0 ? 2.6 : 0.95;
+            float arcMask = smoothstep(-0.28, 0.78, 1.0 - abs(rip2) * 0.72 + rip1 * 0.28);
+            float rimProf = exp(-(rimDist * rimDist) * rimK) * (0.14 + 0.96 * arcMask * arcMask);
+            if (rimProf > 0.002) {
+                float cool = smoothstep(0.05, 0.74, blastProg);
+                vec3 arcTint = mix(vec3(0.54, 1.06, 2.18), vec3(1.56, 1.06, 0.50), cool);
+                vec3 outerWisp = mix(vec3(0.75, 0.45, 1.35), vec3(1.32, 0.52, 0.18), cool);
+                vec3 rimCol = mix(outerWisp, arcTint, clamp(arcMask, 0.0, 1.0));
+                float rimAmp = mix(44.0, 11.0, cool) * shellLife;
+                blastColor += (1.0 - blastAlpha * 0.55) * rimCol * (rimProf * rimAmp);
+                blastAlpha = max(blastAlpha, clamp(rimProf * 0.18 * shellLife, 0.0, 0.40));
+            }
+        }
+    }
+
+    // 3. Shredded Accretion Disk Plasma Tsunami (torn spiral filaments + supersonic radial blast streamers, zero flat plastic ring!)
+    float eqDecay = 1.0 - smoothstep(0.24, 0.80, blastProg);
+    float eqLife = smoothstep(0.008, 0.038, blastProg) * pow(max(eqDecay, 1.0e-6), 1.30) * step(1.0e-6, eqDecay);
+    if (eqLife > 0.002 && abs(rdLocal.y) > 1.0e-4) {
+        float tPlane = -roLocal.y / rdLocal.y;
+        if (tPlane > 0.0 && tPlane <= sceneDistUnits) {
+            vec3 pEq = roLocal + rdLocal * tPlane;
+            float rPlanar = length(pEq.xz);
+            float eqFrontBase = mix(0.85 * baseScale, shockR * 1.12, smoothstep(0.0, 0.18, blastProg));
+            float eqSpan = mix(0.70, 2.85, sedov) * max(baseScale, 0.35);
+
+            if (rPlanar > 0.22 * baseScale && rPlanar < eqFrontBase + eqSpan * 1.45) {
+                float azimTurns = atan2(-pEq.x, -pEq.z) * (1.0 / TWO_PI);
+                float rLog = log(max(rPlanar / max(baseScale, 0.25), 0.35));
+
+                // Perturb tsunami leading edge organically so it billows outward like real shredded gas (never a rigid hula hoop!)
+                float frontPerturb = textureLod(NoiseSampler, vec2(azimTurns * 2.0 - blastProg * 0.35, 0.25 + blastProg * 0.15), 0.0).r;
+                float eqFront = eqFrontBase * (0.90 + 0.22 * frontPerturb);
+
+                // Asymmetric blast profile: crisp front shock edge + wide sweeping plasma wake trailing inward
+                float rNorm = (rPlanar - eqFront) / max(eqSpan, 0.25);
+                float wakeK = rNorm > 0.0 ? 5.6 : 0.62;
+                float wakeProf = exp(-(rNorm * rNorm) * wakeK) * smoothstep(0.22 * baseScale, 0.72 * baseScale, rPlanar);
+
+                if (wakeProf > 0.004) {
+                    // Torn Interstellar spiral ribbons stretched outward + supersonic radial ejecta rays (8x/14x azimuthal needles)
+                    vec2 uvSpiral = vec2(azimTurns * 2.0 - rLog * 0.36 - blastProg * 0.48, rPlanar * 0.14 - blastProg * 0.55);
+                    vec2 uvRays = vec2(azimTurns * 8.0 - rLog * 0.10 - blastProg * 0.20, rPlanar * 0.055 - blastProg * 1.35);
+                    vec2 uvFine = vec2(azimTurns * 14.0 + 0.37, rPlanar * 0.095 - blastProg * 1.85);
+
+                    vec2 rgSp = textureLod(NoiseSampler, uvSpiral, 0.0).rg;
+                    float sp = clamp((rgSp.r - 0.255) * 2.38, 0.0, 1.0);
+                    float ray1 = clamp(textureLod(NoiseSampler, uvRays, 0.0).g * 1.44, 0.0, 1.0);
+                    float ray2 = clamp((textureLod(NoiseSampler, uvFine, 0.0).r - 0.255) * 2.38, 0.0, 1.0);
+
+                    float streamers = pow(max(sp * 0.52 + ray1 * 0.32 + ray2 * 0.16, 1.0e-6), 1.65) * step(1.0e-6, sp + ray1);
+                    float radialSpikes = pow(max(ray1 * 0.65 + ray2 * 0.35, 1.0e-6), 2.15) * step(1.0e-6, ray1 + ray2);
+                    float ejectaTex = streamers * 1.35 + radialSpikes * 1.05;
+
+                    float leadDelta = (rNorm + 0.04) / 0.28;
+                    float leadingArc = exp(-(leadDelta * leadDelta)) * smoothstep(0.22, 0.85, sp * 0.6 + ray1 * 0.4);
+
+                    float coolEq = smoothstep(0.06, 0.68, blastProg);
+                    vec3 wakeDeep = mix(vec3(1.38, 0.58, 0.18), vec3(1.12, 0.34, 0.10), coolEq);
+                    vec3 wakeGold = mix(vec3(1.64, 1.24, 0.66), vec3(1.42, 0.76, 0.28), coolEq);
+                    vec3 shockCrest = mix(vec3(0.86, 1.28, 2.05), vec3(1.72, 1.46, 1.08), smoothstep(0.04, 0.32, blastProg));
+
+                    vec3 eqCol = mix(wakeDeep, wakeGold, smoothstep(0.18, 0.88, ejectaTex));
+                    eqCol = mix(eqCol, shockCrest, clamp(leadingArc * 0.72, 0.0, 0.85));
+
+                    float optThick = clamp(0.45 / max(abs(rdLocal.y), 0.20), 0.45, 1.85);
+                    float eqLumaScale = wakeProf * ejectaTex * optThick * 92.0 * eqLife;
+                    blastColor += (1.0 - blastAlpha * 0.55) * eqCol * eqLumaScale;
+                    blastAlpha = max(blastAlpha, clamp(wakeProf * ejectaTex * 0.28 * optThick * eqLife, 0.0, 0.62));
                 }
             }
         }
     }
 
-    // Stipple-free analytic ionized Mach shock crest along the sphere silhouette edge (evaluated only if unobstructed)
-    float tCenter = -b;
-    if (shellLife > 0.002 && tCenter > 0.0 && tCenter <= sceneDistUnits) {
-        float impact3D = length(roLocal + rdLocal * tCenter);
-        float rimWidth = mix(0.065, 0.22, sedov) * mix(baseScale, 1.0, 0.5);
-        float rimDist = (impact3D - shockR) / max(rimWidth, 0.04);
-        float rimK = rimDist > 0.0 ? 2.4 : 1.1;
-        float rimProfile = exp(-rimDist * rimDist * rimK);
-        if (rimProfile > 0.002) {
-            float cool = smoothstep(0.05, 0.70, blastProg);
-            vec3 rimTint = mix(vec3(0.68, 1.08, 1.92), vec3(1.62, 1.16, 0.62), cool);
-            float rimAmp = mix(115.0, 26.0, smoothstep(0.05, 0.70, blastProg)) * shellLife;
-            blastColor += rimTint * (rimProfile * rimAmp);
-            blastAlpha = max(blastAlpha, clamp(rimProfile * 0.42 * shellLife, 0.0, 0.65));
-        }
-    }
+    // 4. Helical Relativistic Gamma-Ray Burst (GRB) Polar Jets + Polar Shell Breakout Cocoons (+-SpinAxis / +-Y)
+    float jetDecay = 1.0 - smoothstep(0.18, 0.62, blastProg);
+    float jetLife = smoothstep(0.0, 0.025, blastProg) * (jetDecay * jetDecay);
+    if (jetLife > 0.002) {
+        float rdXZ2 = dot(rdLocal.xz, rdLocal.xz);
+        float tJet = (rdXZ2 > 1.0e-5) ? (-dot(roLocal.xz, rdLocal.xz) / rdXZ2) : -dot(roLocal, rdLocal);
+        if (tJet > 0.0 && tJet <= sceneDistUnits) {
+            vec3 pJet = roLocal + rdLocal * tJet;
+            float yAbs = abs(pJet.y);
+            float rJet = length(pJet.xz);
+            float jetStretch = pow(max(clamp(blastProg / 0.20, 0.0, 1.0), 1.0e-5), 0.42);
+            float jetLen = mix(2.5, 24.0, jetStretch) * baseScale;
+            float pinchW = mix(1.32, 0.40, smoothstep(0.10, 0.58, blastProg));
+            float coneW = (0.13 + 0.046 * yAbs) * baseScale * pinchW;
+            float yTipFade = 1.0 - smoothstep(jetLen * 0.28, jetLen, yAbs);
+            float yEnv = smoothstep(0.18 * baseScale, 1.25 * baseScale, yAbs) * (yTipFade * yTipFade);
 
-    // 3. Analytic Shattered Equatorial Accretion Ejecta Ring (100% continuous spiral streaks, zero raymarch striping)
-    float eqDecay = 1.0 - smoothstep(0.26, 0.78, blastProg);
-    float eqLife = smoothstep(0.008, 0.042, blastProg) * pow(max(eqDecay, 1.0e-6), 1.35) * step(1.0e-6, eqDecay);
-    if (eqLife > 0.002) {
-        float eqFront = mix(0.60 * baseScale, shockR * 0.90, smoothstep(0.0, 0.14, blastProg));
-        float eqWidth = mix(0.34, 1.18, sedov) * baseScale;
-        float slabH = mix(0.10, 0.26, sedov) * mix(baseScale, 1.0, 0.5);
+            if (yEnv > 0.002 && rJet < coneW * 4.2) {
+                float r2 = rJet * rJet;
+                float c2 = max(coneW * coneW, 1.0e-4);
+                float jetCore = exp(-r2 / (c2 * 0.20));
+                float jetSheath = exp(-r2 / (c2 * 1.75));
 
-        float rdYabs = max(abs(rdLocal.y), 0.065);
-        float rdYsign = (rdLocal.y >= 0.0) ? 1.0 : -1.0;
-        float tPlane = -roLocal.y / (rdYsign * rdYabs);
+                // Helical magnetic twist + racing relativistic shock knots along +-Y
+                float jetPhi = atan2(pJet.x, pJet.z);
+                float helix = 0.62 + 0.38 * sin(yAbs * 2.4 - blastProg * 34.0 + jetPhi * 2.0);
+                float kp = 0.5 + 0.5 * sin(yAbs * 1.15 - blastProg * 42.0);
+                float kp2 = kp * kp;
+                float knotPulse = 0.72 + 0.45 * (kp2 * kp2);
+                float jetTurb = noise(vec3(pJet.x * 1.5, yAbs * 0.85 - blastProg * 18.0, pJet.z * 1.5)) * 0.32 + 0.76;
+                float jetCool = smoothstep(0.08, 0.56, blastProg);
 
-        if (tPlane > 0.0 && tPlane <= sceneDistUnits) {
-            vec3 pEq = roLocal + rdLocal * tPlane;
-            float rPlanar = length(pEq.xz);
-            float incWeight = clamp(abs(rdLocal.y) / 0.16, 0.35, 1.0);
-            float optThick = min(slabH / rdYabs, 1.15) * incWeight;
+                // Polar breakout bow-shock flare where each jet punches straight through shockR
+                float breakDelta = (yAbs - shockR) / max(0.75 * baseScale, 0.25);
+                float breakR = rJet / max(coneW * 2.8, 0.15);
+                float breakoutCocoon = exp(-(breakDelta * breakDelta) * 1.65) * exp(-(breakR * breakR) * 0.95) * shellLife * 1.55;
 
-            float rNorm = (rPlanar - eqFront) / max(eqWidth, 0.20);
-            float ringK = rNorm > 0.0 ? 6.8 : 1.45;
-            float ringProf = exp(-rNorm * rNorm * ringK);
+                vec3 coreTint = mix(vec3(1.22, 1.62, 2.45), vec3(1.65, 1.44, 1.12), jetCool * 0.58);
+                vec3 sheathTint = mix(vec3(0.42, 0.96, 2.28), vec3(1.48, 0.86, 0.38), jetCool);
+                vec3 jetCol = coreTint * (jetCore * 2.15 * knotPulse)
+                            + sheathTint * (jetSheath * jetTurb * helix * 1.15 + breakoutCocoon * 1.45);
 
-            if (ringProf > 0.004) {
-                float azimTurns = atan2(-pEq.x, -pEq.z) * (1.0 / TWO_PI);
-                vec2 streakUv1 = vec2(azimTurns * 2.0 - log(max(rPlanar, 0.3)) * 0.25 - blastProg * 0.42, rPlanar * 0.11);
-                vec2 streakUv2 = vec2(azimTurns * 3.0 - log(max(rPlanar, 0.3)) * 0.18 - blastProg * 0.58 + 0.37, rPlanar * 0.19);
-                vec3 streak = pow(max(sampleOrganicStreak(streakUv1), vec3(1.0e-6)), vec3(2.05)) * 1.45
-                            + pow(max(sampleOrganicStreak(streakUv2), vec3(1.0e-6)), vec3(2.35)) * 1.25;
-
-                vec3 eqWarm = mix(vec3(1.68, 1.24, 0.72), vec3(1.42, 0.56, 0.18), smoothstep(0.08, 0.64, blastProg));
-                vec3 eqCrest = mix(vec3(1.75, 1.48, 1.15), eqWarm, smoothstep(0.12, 0.55, blastProg));
-                float leadDelta = (rNorm - 0.15) / 0.35;
-                float leadingEdge = exp(-(leadDelta * leadDelta));
-                vec3 eqCol = mix(eqWarm * streak, eqCrest, leadingEdge * 0.55);
-
-                blastColor += eqCol * (ringProf * optThick * 135.0 * eqLife);
-                blastAlpha = max(blastAlpha, clamp(ringProf * optThick * 0.48 * eqLife, 0.0, 0.72));
+                float jetAmp = mix(128.0, 30.0, jetCool) * jetLife * yEnv;
+                blastColor += jetCol * jetAmp;
+                blastAlpha = max(blastAlpha, clamp((jetCore * 0.65 + jetSheath * 0.32 + breakoutCocoon * 0.25) * yEnv * jetLife, 0.0, 0.78));
             }
         }
     }
 
     color += blastColor;
     alpha = clamp(alpha + blastAlpha * (1.0 - alpha), 0.0, 1.0);
-}
-
-// Inverse-square gravitational ray deflection step scaled by arbitrary geodesic step size ds
-void WarpSpace(inout vec3 eyevec, inout vec3 raypos, float stepScale, float lensMult) {
-    vec3 toSingularity = -raypos;
-    float singularityDist = length(toSingularity);
-    if (singularityDist < 1.0e-4) {
-        return;
-    }
-    float warpFactor = 1.0 / (singularityDist * singularityDist + 0.0001);
-    vec3 singularityVector = toSingularity / singularityDist;
-    float warpAmount = 5.0 * lensMult;
-
-    vec3 deflected = eyevec + singularityVector * warpFactor * (warpAmount / 200.0) * stepScale;
-    float deflectedLen = length(deflected);
-    if (deflectedLen > 1.0e-5) {
-        eyevec = deflected / deflectedLen;
-    }
 }
 
 void main() {
@@ -519,9 +486,7 @@ void main() {
 
     vec3 rayDir = normalize(eye.xyz / eye.w);
     vec3 centre = HoleCentre.xyz;
-    float holeDistance = length(centre);
     float along = dot(centre, rayDir);
-    float impact = length(centre - rayDir * along);
 
     bool isBlasting = (HoleState.y > 1.002);
     float blastProg = isBlasting ? clamp((HoleState.y - 1.005) / 0.995, 0.0, 1.0) : 0.0;
@@ -555,9 +520,12 @@ void main() {
     float sceneDistUnits = (!isActualSky) ? (sceneDistance / uScale) : 1.0e5;
 
     float sedov = isBlasting ? pow(max(blastProg, 1.0e-4), 0.54) : 0.0;
-    float shockR = 0.42 * baseScale + 12.2 * sedov;
+    float shockR = 0.45 * baseScale + 12.2 * sedov;
     float shellHalfThick = mix(0.16, 0.64, sedov);
-    float activeBound = isBlasting ? max(boundRadius, shockR + shellHalfThick + 1.5) : boundRadius;
+    float jetStretchBound = isBlasting ? pow(max(clamp(blastProg / 0.20, 0.0, 1.0), 1.0e-5), 0.42) : 0.0;
+    float jetBound = (isBlasting && blastProg < 0.62) ? (mix(2.5, 24.0, jetStretchBound) * baseScale + 2.5) : 0.0;
+    float blastShellBound = max(shockR * 1.28 + shellHalfThick + 2.0, jetBound);
+    float activeBound = isBlasting ? max(boundRadius, blastShellBound) : boundRadius;
 
     vec3 camPosEye = -centre / uScale;
     float holeDistUnits = length(camPosEye);
@@ -590,16 +558,9 @@ void main() {
         }
     }
 
-    // Orthonormal basis mapping eye space into local black-hole disk coordinates (discNormal = +Y)
+    // Orthonormal basis mapping eye space into true world black-hole disk coordinates (discNormal = +Y)
+    // Zero artificial elevation clamp -> 100% smooth continuous parallax when flying across the equatorial plane
     vec3 axis = normalize(SpinAxis.xyz);
-    vec3 camDirUnit = normalize(camPosEye + rayDir * 1.0e-5);
-    // Clamp to a minimum 0.052-radian grazing elevation so edge-on camera angles still display disk thickness
-    float sinElev = dot(camDirUnit, axis);
-    if (abs(sinElev) < 0.052) {
-        float elevSign = sinElev >= 0.0 ? 1.0 : -1.0;
-        float targetSin = elevSign * 0.052;
-        axis = normalize(axis + camDirUnit * (targetSin - sinElev));
-    }
 
     vec3 diskU;
     if (dot(DiskU.xyz, DiskU.xyz) > 0.25) {
@@ -611,86 +572,204 @@ void main() {
     vec3 diskV = normalize(cross(axis, diskU));
 
     vec3 roLocal = vec3(dot(camPosEye, diskU), dot(camPosEye, axis), dot(camPosEye, diskV));
-    vec3 eyevec = normalize(vec3(dot(rayDir, diskU), dot(rayDir, axis), dot(rayDir, diskV)));
-    vec3 camDirLocal = normalize(vec3(dot(camDirUnit, diskU), dot(camDirUnit, axis), dot(camDirUnit, diskV)));
+    vec3 rdLocal = normalize(vec3(dot(rayDir, diskU), dot(rayDir, axis), dot(rayDir, diskV)));
 
     float worldGlowFlag = clamp(DiskShape.x, 0.0, 1.0);
     float diskBrightness = clamp(DiskShape.w, 0.0, 2.0);
     float cinematicWeight = clamp(DiskU.w, 0.0, 1.0);
     float lensMult = (SpinAxis.w >= 0.05) ? 1.0 : 0.0;
     float aberrationMode = SpinAxis.w;
-    float dither = r2Dither(gl_FragCoord.xy);
 
     float shadowAlive = isBlasting ? (1.0 - smoothstep(0.0, 0.030, blastProg)) : 1.0;
     float diskSurvive = isBlasting ? (1.0 - smoothstep(0.0, 0.065, blastProg)) : 1.0;
 
     vec3 color = vec3(0.0);
     float alpha = 0.0;
-    vec3 frontColor = vec3(0.0);
-    float frontAlpha = 0.0;
-    bool hitShadow = false;
 
-    if (diskSurvive > 0.002 && disc >= 0.0 && tFar > 0.0 && (isActualSky || along <= 0.0 || sceneDistance >= (along - boundRadius * uScale))) {
-        float halfSpan = boundRadius;
-        float tStart = max(holeDistUnits - halfSpan, 0.0);
-        vec3 raypos = roLocal + eyevec * tStart;
+    float tNear = (disc >= 0.0) ? max(-bProj - root, 0.0) : 0.0;
+    bool terrainBlocksVolume = (!isActualSky && tNear >= sceneDistUnits);
 
-        int cfgSteps = clamp(int(DiskShape.z + 0.5), 32, 128);
-        int steps = clamp(cfgSteps + 64, 96, MAX_RAY_STEPS);
-        float marchSpan = (holeDistUnits + halfSpan) - tStart;
-        float ds = marchSpan / float(steps);
-        float stepScale = ds / 0.075;
-        raypos += eyevec * dither * ds;
+    if (diskSurvive > 0.002 && disc >= 0.0 && tFar > 0.0 && !terrainBlocksVolume) {
+        float critPow16 = pow(max(crit, 1.0e-6), 1.6) * step(1.0e-6, crit);
+        float vacuumFreeze = isBlasting ? 0.0 : smoothstep(0.86, 1.0, crit);
+        float critPinch = isBlasting ? 0.78 : (mix(1.0, 0.78, critPow16) - 0.14 * vacuumFreeze);
 
-        float horizonThreshold = 0.52 * baseScale * shadowAlive;
+        // Exact Schwarzschild metric scale: r_s = 0.42 * baseScale -> photon sphere 0.63 -> apparent shadow b_crit = 1.091 * baseScale
         float blastLensScale = isBlasting ? (1.0 - smoothstep(0.0, 0.14, blastProg)) : 1.0;
         float effLensMult = lensMult * blastLensScale;
-        float maxHazeR = 2.62 * baseScale;
-        float discOuterGuardR = 0.55 * baseScale + 5.3 * outerScale * 1.15 + ds;
-        float discBaseThickness = 0.15 * mix(baseScale, outerScale, 0.35);
+        float rs = 0.42 * baseScale;
+        float rPhoton = 1.5 * rs;
+        float rHorizon = (effLensMult > 0.05) ? (rs * shadowAlive) : (0.68 * baseScale * shadowAlive);
+        float discInner = 0.72 * baseScale;
+        float discOuter = discInner + 5.25 * outerScale * critPinch;
+        float exitBound = boundRadius * 1.04;
 
-        for (int i = 0; i < MAX_RAY_STEPS; i++) {
-            if (i >= steps || alpha > 0.995) {
+        // Quality tier scales adaptive geodesic curvature precision (ZERO grain even on LOW!)
+        int cfgSteps = clamp(int(DiskShape.z + 0.5), 32, 128);
+        float tierT = clamp((float(cfgSteps) - 32.0) / 96.0, 0.0, 1.0);
+        int steps = clamp(int(mix(56.0, 116.0, tierT) + 0.5), 54, MAX_GEODESIC_STEPS);
+        float stepFrac = mix(0.140, 0.072, tierT);
+        float minStep = mix(0.048, 0.025, tierT) * max(baseScale, 0.25);
+        float maxStep = mix(0.68, 0.36, tierT) * max(baseScale, 0.25);
+
+        // Initialize ray at exact bounding-sphere entry with conserved specific angular momentum h^2 = |x x v|^2
+        vec3 pos = roLocal + rdLocal * tNear;
+        vec3 vel = rdLocal;
+        vec3 hVec = cross(pos, vel);
+        float h2 = dot(hVec, hVec);
+        float gravK = 1.5 * rs * h2 * effLensMult;
+        float minAccelR = max(0.40 * baseScale, 0.05);
+
+        float traveled = tNear;
+        bool hitShadow = false;
+        bool hitTerrain = false;
+        int crossingCount = 0;
+        float minR = length(pos);
+        vec3 minRPos = pos;
+        vec3 minRDir = vel;
+
+        for (int i = 0; i < MAX_GEODESIC_STEPS; i++) {
+            if (i >= steps || alpha > 0.992) {
                 break;
             }
 
-            vec3 prevPos = raypos;
-            WarpSpace(eyevec, raypos, stepScale, effLensMult);
-            raypos += eyevec * ds;
+            // Symplectic Velocity Verlet step under exact GR Binet acceleration a = -1.5 * r_s * h^2 * p / r^5
+            float rNow = length(pos);
+            float rSafe = max(rNow, minAccelR);
+            float rSafe2 = rSafe * rSafe;
+            vec3 acc = pos * (-gravK / (rSafe2 * rSafe2 * rSafe));
 
-            vec3 posEye = centre + (diskU * raypos.x + axis * raypos.y + diskV * raypos.z) * uScale;
-            float distEye = length(posEye);
-            if (!isActualSky && distEye >= sceneDistance) {
-                break;
+            float speedV = max(length(vel), 0.5);
+            float targetArc = clamp((rNow - 0.85 * rs) * stepFrac, minStep, maxStep);
+            float dt = targetArc / speedV;
+
+            vec3 velHalf = vel + acc * (0.5 * dt);
+            vec3 nextPos = pos + velHalf * dt;
+
+            float nr = length(nextPos);
+            float nrSafe = max(nr, minAccelR);
+            float nrSafe2 = nrSafe * nrSafe;
+            vec3 nextAcc = nextPos * (-gravK / (nrSafe2 * nrSafe2 * nrSafe));
+            vec3 nextVel = velHalf + nextAcc * (0.5 * dt);
+
+            vec3 seg = nextPos - pos;
+            float segLen2 = max(dot(seg, seg), 1.0e-8);
+            float segLen = sqrt(segLen2);
+            vec3 segDir = seg / segLen;
+
+            // Continuous closest-approach check to singularity for razor-sharp shadow silhouette & photon-ring tracking
+            float tClosest = clamp(-dot(pos, seg) / segLen2, 0.0, 1.0);
+            vec3 pClosest = pos + seg * tClosest;
+            float rSegMin = length(pClosest);
+            if (rSegMin < minR) {
+                minR = rSegMin;
+                minRPos = pClosest;
+                minRDir = segDir;
             }
 
-            float rNow = length(raypos);
-            if (shadowAlive > 0.001 && rNow < horizonThreshold) {
+            bool segHitsHorizon = (shadowAlive > 0.001 && rSegMin < rHorizon);
+
+            // 1. Exact Analytic Equatorial Plane Crossing (y = 0) -> 0 grain, 0 banding, 1-2 evaluations per pixel!
+            // Strict sign-transition predicate prevents double-counting if a step lands exactly on y = 0.0
+            bool crossedPlane = ((pos.y > 0.0 && nextPos.y <= 0.0) || (pos.y < 0.0 && nextPos.y >= 0.0));
+            if (crossedPlane && (abs(nextPos.y - pos.y) > 1.0e-6)) {
+                float tHit = clamp(-pos.y / (nextPos.y - pos.y), 0.0, 1.0);
+                float hitTravel = traveled + segLen * tHit;
+                bool beforeTerrain = (isActualSky || hitTravel < sceneDistUnits);
+                bool beforeHorizon = (!segHitsHorizon || tHit < tClosest);
+                if (beforeTerrain && beforeHorizon) {
+                    vec3 pHit = pos + seg * tHit;
+                    float rHit = length(pHit);
+                    if (rHit >= discInner && rHit <= discOuter) {
+                        sampleAccretionDisk(
+                            pHit, segDir, rHit,
+                            discInner, discOuter, baseScale,
+                            timeSec, crit, vacuumFreeze,
+                            blastProg, isBlasting, diskSurvive,
+                            aberrationMode, crossingCount,
+                            color, alpha
+                        );
+                        crossingCount++;
+                    }
+                }
+            }
+
+            // 2. Zero-Texture Soft Volumetric Edge-On Cushion (invisible top-down; gives lush continuous 3D thickness right through 0.0 deg edge-on)
+            vec3 midPos = pos + seg * 0.5;
+            float midY = abs(midPos.y);
+            float cushionLimit = 0.34 * baseScale;
+            if (!segHitsHorizon && midY < cushionLimit && (isActualSky || (traveled + segLen * 0.5) < sceneDistUnits)) {
+                float grazing = 1.0 - abs(segDir.y);
+                float edgeWeight = grazing * grazing * grazing;
+                if (edgeWeight > 0.025) {
+                    float rMidXZ = length(midPos.xz);
+                    if (rMidXZ >= discInner * 0.90 && rMidXZ <= discOuter) {
+                        float uMid = clamp((rMidXZ - discInner) / max(discOuter - discInner, 0.25), 0.0, 1.0);
+                        float hSlab = (0.062 + 0.060 * (1.0 - uMid)) * baseScale;
+                        float yRatio = midY / max(hSlab, 0.01);
+                        float yProf = exp(-(yRatio * yRatio));
+                        float rEnv = smoothstep(0.0, 0.07, uMid) * (1.0 - smoothstep(0.35, 1.0, uMid));
+                        float cushionWave = 0.80 + 0.20 * sin(rMidXZ * 8.0 + atan2(-midPos.x, -midPos.z) * 2.0 + timeSec * 0.22);
+                        float cushionRad = (1.0 / (uMid * uMid * 16.5 + 0.075)) * rEnv * yProf * cushionWave * edgeWeight * segLen * 14.5 * diskSurvive;
+                        if (cushionRad > 0.02) {
+                            vec3 orbDir = vec3(-midPos.z, 0.0, midPos.x) / max(rMidXZ, 1.0e-4);
+                            float losC = clamp(dot(orbDir, -segDir), -1.0, 1.0);
+                            float dC = clamp(1.0 / max(1.0 - 0.30 * losC, 0.45), 0.58, 1.75);
+                            vec3 cushionTint = mix(vec3(1.14, 0.98, 0.80), vec3(1.30, 0.64, 0.20), smoothstep(0.08, 0.75, uMid));
+                            float dopplerRad = cushionRad * dC * dC;
+                            color += (1.0 - alpha) * cushionTint * dopplerRad;
+                            float cushionAlpha = clamp(dopplerRad * 0.006 * smoothstep(6.0, 48.0, dopplerRad), 0.0, 0.32);
+                            alpha = clamp(alpha + (1.0 - alpha) * cushionAlpha, 0.0, 1.0);
+                        }
+                    }
+                }
+            }
+
+            if (segHitsHorizon) {
                 hitShadow = true;
                 break;
             }
 
-            float verticalStep = abs(raypos.y - prevPos.y);
-            float discGuardY = max(discBaseThickness, verticalStep * 0.65) + 0.32;
-            bool inDiscSlab = (abs(raypos.y) <= discGuardY) || (abs(prevPos.y) <= discGuardY) || (prevPos.y * raypos.y <= 0.0);
-            if (inDiscSlab && (isBlasting || rNow <= discOuterGuardR)) {
-                bool isFrontSide = (dot(raypos, camDirLocal) > 0.02);
-                GasDisc(
-                    color, alpha, frontColor, frontAlpha, isFrontSide,
-                    prevPos, raypos, camDirLocal, verticalStep,
-                    baseScale, outerScale, timeSec, stepScale,
-                    crit, blastProg, isBlasting, diskSurvive, aberrationMode
-                );
+            traveled += segLen;
+            if (!isActualSky && traveled >= sceneDistUnits) {
+                hitTerrain = true;
+                break;
             }
-            if (rNow < maxHazeR) {
-                Haze(color, raypos, camDirLocal, baseScale, horizonThreshold, alpha, stepScale, crit, shadowAlive);
+
+            pos = nextPos;
+            vel = nextVel;
+
+            if (i > 4 && nr > exitBound && dot(pos, vel) > 0.0) {
+                break;
             }
         }
 
         if (hitShadow) {
-            // Preserve foreground accretion bar in front of the collapsing horizon without hard white circle cutouts
-            color = frontColor;
-            alpha = mix(frontAlpha, 1.0, shadowAlive);
+            // Event horizon absorbs 100% of background light while preserving crisp foreground accretion disk crossings
+            alpha = mix(alpha, 1.0, shadowAlive);
+        } else if (!hitTerrain && shadowAlive > 0.001 && effLensMult > 0.05) {
+            // Hairline General-Relativistic Photon Ring + Airy Soft Outer Corona (0 texture fetches, tighter razor gleam)
+            float invBase = 1.0 / max(baseScale, 0.25);
+            float dPh = max(minR - rPhoton, 0.0) * invBase;
+            float photonRing = exp(-(dPh * dPh) * 340.0) * 88.0;
+            float softCorona = exp(-(dPh * dPh) * 5.6) * (1.0 - smoothstep(0.62, 2.15, dPh)) * 9.0;
+            float haloTotal = photonRing + softCorona;
+            if (haloTotal > 0.01) {
+                float rMinXZ = length(minRPos.xz);
+                float hazeDoppler = 1.0;
+                vec3 hazeTintShift = vec3(1.0);
+                if (rMinXZ > 1.0e-4) {
+                    vec3 orbHaze = vec3(-minRPos.z, 0.0, minRPos.x) / rMinXZ;
+                    float losHaze = clamp(dot(orbHaze, -minRDir), -1.0, 1.0);
+                    hazeDoppler = 1.0 + losHaze * 0.28;
+                    hazeTintShift = mix(vec3(1.12, 0.80, 0.58), vec3(0.86, 0.96, 1.22), losHaze * 0.5 + 0.5);
+                }
+                float critSq = crit * crit;
+                vec3 ringTint = mix(vec3(1.22, 1.06, 0.86), vec3(0.90, 1.16, 1.66), critSq * 0.52);
+                vec3 coronaTint = mix(vec3(1.18, 0.78, 0.46), vec3(0.86, 1.06, 1.56), critSq * 0.46);
+                vec3 haloCol = (ringTint * photonRing + coronaTint * softCorona) * hazeTintShift * (1.0 + 0.95 * critSq) * hazeDoppler;
+                color += (1.0 - alpha) * haloCol * shadowAlive;
+            }
         }
     }
 
@@ -700,14 +779,13 @@ void main() {
     float stateEnergy = openFactor * critEnergy * swallowedBoost * diskBrightness * cinematicBoost;
     color *= stateEnergy;
 
-    // Act 4 Relativistic Singularity Collapse: 3D volumetric Mach shock shell, equatorial plasma ejecta & core flash
+    // Act 4 Analytic Relativistic Hypernova: turbulent supernova nebula shell, shredded accretion tsunami, magnetar core & helical GRB jets
     if (isBlasting) {
-        vec3 rdUnbent = normalize(vec3(dot(rayDir, diskU), dot(rayDir, axis), dot(rayDir, diskV)));
         vec3 blastCol = vec3(0.0);
         float blastAlpha = 0.0;
         evaluateRelativisticDetonation(
-            roLocal, rdUnbent, sceneDistUnits, baseScale,
-            blastProg, timeSec, dither,
+            roLocal, rdLocal, sceneDistUnits, baseScale,
+            blastProg, timeSec,
             blastCol, blastAlpha
         );
         color += blastCol * (openFactor * max(diskBrightness, 0.25) * cinematicBoost);

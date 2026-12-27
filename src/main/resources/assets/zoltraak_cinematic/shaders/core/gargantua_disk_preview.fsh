@@ -33,7 +33,13 @@ float aaCosPeak(float angle, float freq, float sharpExp, float fwAngle) {
 }
 
 void main() {
-    vec2 p = uv * 2.0 - 1.0;
+    float castProgress = clamp(vColor.r, 0.0, 1.0);
+    float pulse = clamp(vColor.g, 0.0, 1.0);
+    float fade = clamp(vColor.a, 0.0, 1.0);
+
+    // Final 15% Implosion Snap: draw reticle rings rapidly inward before Act 1 Spacetime Rupture
+    float implosionSnap = smoothstep(0.85, 1.0, castProgress);
+    vec2 p = (uv * 2.0 - 1.0) * (1.0 + implosionSnap * 0.24);
     float r = length(p);
 
     // Compute screen-space derivatives in uniform control flow (branch-cut-free analytical fwidth(theta))
@@ -52,10 +58,6 @@ void main() {
     }
     float sec = mod(GameTime * 1200.0, 240.0);
     float t = sec * 1.1;
-
-    float castProgress = clamp(vColor.r, 0.0, 1.0);
-    float pulse = clamp(vColor.g, 0.0, 1.0);
-    float fade = clamp(vColor.a, 0.0, 1.0);
 
     // 1. Faster spin near center (Keplerian differential rotation)
     float rotSpeed = t * (0.22 / sqrt(max(r, 0.08)));
@@ -129,8 +131,8 @@ void main() {
     vec3 color = mix(deepAmber, radiantGold, clamp(baseLuma * 0.65, 0.0, 1.0));
     color = mix(color, whiteHot, clamp((photonRing * 1.4 + blastRing * 0.7 + majorTicks) * 0.8, 0.0, 1.0));
 
-    // Boost white-hot emission as spell cast completes
-    color = mix(color, whiteHot, castProgress * 0.45);
+    // Boost white-hot emission as spell cast completes + final implosion flash
+    color = mix(color, whiteHot, clamp(castProgress * 0.45 + implosionSnap * 0.40, 0.0, 1.0));
 
     fragColor = vec4(color * ColorModulator.rgb, totalAlpha);
 }

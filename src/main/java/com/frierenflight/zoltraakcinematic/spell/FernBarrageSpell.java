@@ -41,7 +41,7 @@ public class FernBarrageSpell extends AbstractSpell {
             .setMinRarity(SpellRarity.EPIC)
             .setSchoolResource(com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(1)
-            .setCooldownSeconds(7.0)
+            .setCooldownSeconds(14.0)
             .build();
 
     public static final int BARRAGE_CIRCLE_COUNT = SpellMath.BARRAGE_CIRCLE_COUNT;
@@ -53,12 +53,13 @@ public class FernBarrageSpell extends AbstractSpell {
     public static final float[] BARRAGE_CIRCLE_SCALES = SpellMath.BARRAGE_CIRCLE_SCALES;
 
     public FernBarrageSpell() {
-        // 22 mana per 10-tick ISS deduct interval (~308 mana over full 7s channel); 44 mana needed on Tick 0.
-        this.baseManaCost = 22;
-        this.manaCostPerLevel = 2;
-        this.baseSpellPower = 4;
-        this.spellPowerPerLevel = 4;
-        this.castTime = 140; // Continuous channel up to 7.0 seconds (~10 volleys at 14-tick interval)
+        // 14 mana per 10-tick ISS deduct interval (~196 mana over full 7s channel); 28 mana needed on Tick 0.
+        // baseSpellPower is scaled by 0.01f per bolt (35 -> 0.35 dmg/bolt, ~81 dmg over 231 bolts) to match Iron's Spells baseline.
+        this.baseManaCost = 14;
+        this.manaCostPerLevel = 0;
+        this.baseSpellPower = 35;
+        this.spellPowerPerLevel = 0;
+        this.castTime = 140; // Continuous channel up to 7.0 seconds (~231 bolts at 14-tick cycle)
     }
 
     @Override
@@ -309,15 +310,31 @@ public class FernBarrageSpell extends AbstractSpell {
     }
 
     public float getBulletDamage(int spellLevel, LivingEntity entity) {
-        return Math.max(0.5f, getSpellPower(spellLevel, entity));
+        float base = Math.max(0.05f, getSpellPower(spellLevel, entity) * 0.01f);
+        if (entity instanceof QualBossEntity qual) {
+            base *= (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getQualDamageScale();
+            if (qual.isCataclysmicBarrageEmpowered()) {
+                base *= com.frierenflight.zoltraakcinematic.entity.boss.ai.QualCataclysmicGoal.BARRAGE_DAMAGE_MULT;
+            }
+        }
+        return base;
+    }
+
+    protected int getEstimatedChannelBolts(int spellLevel) {
+        int activeTicks = Math.max(0, this.getCastTime(spellLevel) - BARRAGE_INITIAL_DELAY);
+        int cycleTicks = Math.max(2, com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBarrageFireInterval());
+        return SpellMath.barrageScheduledShotsBefore(activeTicks, cycleTicks);
     }
 
     @Override
     public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
         float bulletDmg = getBulletDamage(spellLevel, caster);
         float salvoDmg = bulletDmg * 24.0f;
+        int estBolts = getEstimatedChannelBolts(spellLevel);
+        float totalDmg = bulletDmg * estBolts;
         return List.of(
-                Component.translatable("ui.irons_spellbooks.damage", Utils.stringTruncation(salvoDmg, 1) + " (" + Utils.stringTruncation(bulletDmg, 1) + "x24)"),
+                Component.translatable("ui.irons_spellbooks.damage", Utils.stringTruncation(salvoDmg, 1) + " (" + Utils.stringTruncation(bulletDmg, 2) + "x24)"),
+                Component.translatable("ui.zoltraak_cinematic.barrage_total", Utils.stringTruncation(totalDmg, 1), estBolts),
                 Component.translatable("spell.zoltraak_cinematic.barrage_rate", "24x Sequential Light Lances"),
                 Component.translatable("spell.zoltraak_cinematic.fern_barrage.perk")
         );

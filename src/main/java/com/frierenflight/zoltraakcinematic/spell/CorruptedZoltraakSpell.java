@@ -36,14 +36,14 @@ public class CorruptedZoltraakSpell extends AbstractSpell {
             .setMinRarity(SpellRarity.EPIC)
             .setSchoolResource(com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(10)
-            .setCooldownSeconds(4.5)
+            .setCooldownSeconds(7.5)
             .build();
 
     public CorruptedZoltraakSpell() {
-        this.baseManaCost = 250;
-        this.manaCostPerLevel = 7;
-        this.baseSpellPower = 100;
-        this.spellPowerPerLevel = 9;
+        this.baseManaCost = 60;
+        this.manaCostPerLevel = 6;
+        this.baseSpellPower = 18;
+        this.spellPowerPerLevel = 2;
         this.castTime = 0;
     }
 
@@ -95,7 +95,7 @@ public class CorruptedZoltraakSpell extends AbstractSpell {
             // keep Phase 4 overdrive burst exclusively for Qual Boss.
             boolean isLarge = entity instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity qualBoss
                     && qualBoss.getPhase() >= 4
-                    && qualBoss.getRandom().nextFloat() < 0.45f;
+                    && qualBoss.getRandom().nextFloat() < 0.30f;
             float range = (float) (isLarge
                     ? com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getGreatBeamRange()
                     : com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamRange());

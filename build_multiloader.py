@@ -16,7 +16,7 @@ import zipfile
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MOD_ID = 'zoltraak_cinematic'
-MOD_VERSION = '2.0.3'
+MOD_VERSION = '3.0.0'
 
 CORE_SHADER_NAMES = [
     'barrage_fx',
@@ -2027,9 +2027,20 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
             )
 
     # Verify optional Arcane Light Bridge 1.1.0+ soft-depend isolation (both NeoForge 1.21.1 & Forge 1.20.1)
+    # NOTE: ordering MUST stay "NONE" because arcanelight_bridge declares optional ordering="AFTER" on zoltraak_cinematic;
+    # mutual ordering="AFTER" triggers NeoForge/Forge ModSorter CyclePresentException at boot.
     manifest_file = spec['manifest_file']
     manifest_txt = z.read(manifest_file).decode('utf-8') if manifest_file in names else ''
-    has_alb_dep = 'arcanelight_bridge' in manifest_txt and '[1.1.0,)' in manifest_txt
+    alb_dep_blocks = [
+        sec for sec in manifest_txt.split('[[')
+        if sec.startswith('dependencies.zoltraak_cinematic]]')
+        and re.search(r'modId\s*=\s*"arcanelight_bridge"', sec)
+    ]
+    has_alb_dep = (
+        len(alb_dep_blocks) == 1
+        and '[1.1.0,)' in alb_dep_blocks[0]
+        and re.search(r'ordering\s*=\s*"NONE"', alb_dep_blocks[0]) is not None
+    )
     outer_compat = 'com/frierenflight/zoltraakcinematic/client/compat/ZoltraakArcaneLightCompat.class'
     inner_prefix = 'com/frierenflight/zoltraakcinematic/client/compat/ZoltraakArcaneLightCompat$BridgeImpl'
     has_compat_outer = outer_compat in names
@@ -2041,7 +2052,7 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
     ]
     rep.check(
         has_alb_dep and has_compat_outer and has_compat_inner and not bundled_alb_classes and not alb_leaks,
-        "Arcane Light Bridge 1.1.0 optional soft-depend: manifest + isolated BridgeImpl verified (0 bundled API classes, 0 outer/server leaks)",
+        "Arcane Light Bridge 1.1.0+ optional soft-depend: manifest (ordering=NONE, acyclic) + isolated BridgeImpl verified (0 bundled API classes, 0 outer/server leaks)",
         f"Arcane Light Bridge soft-depend check failed (dep={has_alb_dep}, outer={has_compat_outer}, inner={has_compat_inner}, bundled={bundled_alb_classes}, leaks={alb_leaks})!",
     )
 

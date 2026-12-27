@@ -38,7 +38,18 @@ public final class SpellMathAndDamageTest {
         Vec3 axisHorizontal = SpellMath.computeGargantuaSpinAxis(eye, new Vec3(0.0, 0.0, 1.0), eye.add(0.0, 0.0, 44.0));
         assertFinite(axisHorizontal, "Horizontal spin axis must be finite");
         assertNear(1.0, axisHorizontal.length(), 1.0e-5, "Horizontal spin axis must be normalized");
-        assertTrue(axisHorizontal.y > 0.95, "Horizontal aim should yield near-vertical Kerr spin axis (~5.8 deg grazing)");
+        assertNear(8.0, Math.toDegrees(Math.acos(axisHorizontal.y)), 0.05,
+                "Horizontal aim must yield fixed 8.0 deg tilt from vertical");
+
+        // Pitch invariance lock: steep downward dive or upward sky aim still keeps exact 8.0 deg horizon-level tilt
+        Vec3 axisSteepDown = SpellMath.computeGargantuaSpinAxis(eye, new Vec3(0.0, -0.866, 0.5), eye.add(0.0, -35.0, 20.0));
+        Vec3 axisSteepUp = SpellMath.computeGargantuaSpinAxis(eye, new Vec3(0.0, 0.866, 0.5), eye.add(0.0, 35.0, 20.0));
+        assertNear(8.0, Math.toDegrees(Math.acos(axisSteepDown.y)), 0.05,
+                "Steep downward dive must keep exact 8.0 deg horizon-level tilt");
+        assertNear(8.0, Math.toDegrees(Math.acos(axisSteepUp.y)), 0.05,
+                "Steep upward aim must keep exact 8.0 deg horizon-level tilt");
+        assertNear(axisHorizontal.x, axisSteepDown.x, 1.0e-5, "Same horizontal azimuth must produce identical X axis tilt");
+        assertNear(axisHorizontal.z, axisSteepUp.z, 1.0e-5, "Same horizontal azimuth must produce identical Z axis tilt");
     }
 
     @UnitTest
@@ -265,5 +276,77 @@ public final class SpellMathAndDamageTest {
         // Fern Barrage 2-3 frame compressed overshoot pop-in
         assertNear(1.12f, SpellMath.barrageCircleSnapScale(0.55f, false), 1.0e-4f, "Barrage circle overshoots to 112% on open");
         assertNear(1.00f, SpellMath.barrageCircleSnapScale(1.00f, false), 1.0e-4f, "Barrage circle settles at 100%");
+    }
+
+    @UnitTest
+    public void explosionCraterSlicesPartitionAllColumnsExactlyOnce() {
+        int[][] ranges = new int[][]{
+                {10, 10},       // single column
+                {10, 12},       // narrower than 4 slices
+                {-16, 16},      // default radius ~22 crater (33 cols)
+                {-35, 35}       // max radius 48 crater (71 cols)
+        };
+        for (int[] r : ranges) {
+            int minX = r[0];
+            int maxX = r[1];
+            int totalCols = maxX - minX + 1;
+            boolean[] covered = new boolean[totalCols];
+            int prevEnd = minX - 1;
+            int coveredCount = 0;
+
+            for (int s = 0; s < 4; s++) {
+                int[] b = SpellMath.computeCraterSliceBounds(minX, maxX, s, 4);
+                if (b[0] <= b[1]) {
+                    assertEquals(prevEnd + 1, b[0], "Slices must be contiguous without gaps/overlap");
+                    for (int x = b[0]; x <= b[1]; x++) {
+                        int idx = x - minX;
+                        assertFalse(covered[idx], "Duplicate column covered: " + x);
+                        covered[idx] = true;
+                        coveredCount++;
+                    }
+                    prevEnd = b[1];
+                }
+            }
+            assertEquals(totalCols, coveredCount, "All columns must be carved across 4 slices for [" + minX + ".." + maxX + "]");
+        }
+        int[] invalid = SpellMath.computeCraterSliceBounds(5, 3, 0, 4);
+        assertTrue(invalid[0] > invalid[1], "Inverted range must yield empty slice");
+    }
+
+    @UnitTest
+    public void gargantuaAdaptiveHdrScaleMatchesQualityPresets() {
+        assertNear(1.00f, SpellMath.computeGargantuaHdrScale(32), 1.0e-5f, "LOW (32 -> 72 steps) stays 1.00x native full-res (no Moire)");
+        assertNear(1.00f, SpellMath.computeGargantuaHdrScale(72), 1.0e-5f, "MEDIUM (72 -> 112 steps) stays 1.00x native full-res");
+        assertNear(1.00f, SpellMath.computeGargantuaHdrScale(96), 1.0e-5f, "HIGH (96 -> 136 steps) stays 1.00x native full-res");
+        assertNear(1.00f, SpellMath.computeGargantuaHdrScale(128), 1.0e-5f, "ULTRA (128 -> 168 steps) stays 1.00x native full-res");
+
+        assertEquals(1536, SpellMath.computeScaledDimension(1920, 0.80f), "computeScaledDimension 0.80x helper check");
+        assertEquals(864, SpellMath.computeScaledDimension(1080, 0.80f), "computeScaledDimension 0.80x height check");
+        assertEquals(1920, SpellMath.computeScaledDimension(1920, 1.00f), "1080p native width");
+        assertEquals(3840, SpellMath.computeScaledDimension(3840, 1.00f), "4K native width");
+        assertEquals(64, SpellMath.computeScaledDimension(80, 0.50f), "Clamps small desktop window to min 64px");
+        assertEquals(48, SpellMath.computeScaledDimension(48, 0.50f), "Tiny window below 64px returns native dim");
+    }
+
+    @UnitTest
+    public void zoltraakBeamPenetrationCapsAtTwoToFourBlocks() {
+        assertEquals(2, SpellMath.computeBeamMaxPenetrationBlocks(ZoltraakMode.SINGLE, 2),
+                "Standard/Corrupted Zoltraak defaults to 2 solid blocks penetration");
+        assertEquals(4, SpellMath.computeBeamMaxPenetrationBlocks(ZoltraakMode.LARGE, 2),
+                "Great Zoltraak defaults to 4 solid blocks penetration (2x)");
+        assertEquals(1, SpellMath.computeBeamMaxPenetrationBlocks(ZoltraakMode.SINGLE, 0),
+                "Depth clamps to min 1 block");
+        assertEquals(16, SpellMath.computeBeamMaxPenetrationBlocks(ZoltraakMode.LARGE, 99),
+                "Depth clamps base to max 8 blocks (16 for LARGE)");
+    }
+
+    @UnitTest
+    public void gargantuaOpeningRadiusHasExplosiveOvershootAndSettles() {
+        assertNear(0.15f, SpellMath.computeGargantuaOpeningRadius(0.0f, 4.0f), 1.0e-5f, "Opening starts at 0.15 pinpoint");
+        assertNear(0.56f, SpellMath.computeGargantuaOpeningRadius(0.18f, 4.0f), 1.0e-4f, "Compression phase reaches 14% smoothly");
+        float peak = SpellMath.computeGargantuaOpeningRadius(0.68f, 4.0f);
+        assertNear(4.32f, peak, 1.0e-4f, "Explosive overshoot peaks at 108% (4.32 r_g)");
+        assertTrue(peak > 4.0f, "Peak radius must exceed resting target radius");
+        assertNear(4.0f, SpellMath.computeGargantuaOpeningRadius(1.0f, 4.0f), 1.0e-5f, "Settles back to exact 100% target radius");
     }
 }

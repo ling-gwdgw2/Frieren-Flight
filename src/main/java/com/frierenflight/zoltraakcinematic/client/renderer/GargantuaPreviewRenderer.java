@@ -50,6 +50,7 @@ public final class GargantuaPreviewRenderer {
 
     // Smoothly interpolated preview coordinates to eliminate frame jitter
     private static Vec3 smoothedTargetPos = null;
+    private static Vec3 smoothedGroundTarget = null;
     private static Vec3 smoothedSpinAxis = null;
     private static long lastSmoothNanos = 0L;
 
@@ -62,31 +63,50 @@ public final class GargantuaPreviewRenderer {
 
     private GargantuaPreviewRenderer() {}
 
-    public record ActiveCastingLight(Vec3 targetWorld, Vec3 spinAxis, float progress) {}
+    public record ActiveCastingLight(
+            Vec3 targetWorld,
+            Vec3 groundWorld,
+            Vec3 spinAxis,
+            float progress,
+            float fade,
+            boolean casting
+    ) {}
 
     public static ActiveCastingLight getActiveCastingLight() {
-        if (!wasCastingGargantua || fadeTicks <= 0) {
+        if (fadeTicks <= 0) {
             return null;
         }
+        boolean casting = wasCastingGargantua || isCurrentlyCastingGargantua();
         Vec3 target = smoothedTargetPos;
+        Vec3 ground = smoothedGroundTarget;
         Vec3 axis = smoothedSpinAxis;
         if (target == null) {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && mc.level != null && mc.player != null) {
                 target = GargantuaSpell.computeTargetPosition(mc.level, mc.player, 1.0f);
                 axis = GargantuaSpell.computeSpinAxis(mc.player, target, 1.0f);
+                ground = computeGroundTarget(mc, target);
                 smoothedTargetPos = target;
+                smoothedGroundTarget = ground;
                 smoothedSpinAxis = axis;
             }
         }
         if (target == null) {
             return null;
         }
+        if (ground == null) {
+            ground = target.subtract(0.0d, 8.0d, 0.0d);
+        }
         if (axis == null || axis.lengthSqr() < 1.0e-6) {
             axis = new Vec3(0.0, 1.0, 0.0);
         }
-        float progress = Mth.clamp(ClientMagicData.getCastCompletionPercent(), 0.0f, 1.0f);
-        return new ActiveCastingLight(target, axis, Math.max(0.15f, progress));
+        float rawFade = Mth.clamp((float) fadeTicks / (float) MAX_FADE_TICKS, 0.0f, 1.0f);
+        float smoothFade = rawFade * rawFade * (3.0f - 2.0f * rawFade);
+        if (smoothFade <= 0.01f) {
+            return null;
+        }
+        float progress = casting ? Math.max(0.15f, Mth.clamp(ClientMagicData.getCastCompletionPercent(), 0.0f, 1.0f)) : 0.0f;
+        return new ActiveCastingLight(target, ground, axis, progress, smoothFade, casting);
     }
 
     public static void clientTick() {
@@ -145,17 +165,16 @@ public final class GargantuaPreviewRenderer {
             if (fadeTicks < MAX_FADE_TICKS) {
                 fadeTicks++;
             }
-            // Pre-sync target coordinates while casting so Forward/Hybrid Shader Packs uploading at
-            // AFTER_SKY (Complementary r5 / Bliss) see fresh Gargantua preview light on frame 1.
-            if (isCastingGargantua) {
-                updateSmoothedTarget(mc, 1.0f);
-            }
+            // Pre-sync target & ground reticle coordinates so Forward/Hybrid Shader Packs uploading at
+            // AFTER_SKY (Complementary r5 / Bliss) see fresh Gargantua preview lights on frame 1.
+            updateSmoothedTarget(mc, 1.0f);
         } else {
             if (fadeTicks > 0) {
                 fadeTicks = Math.max(0, fadeTicks - 2);
             }
             if (fadeTicks == 0) {
                 smoothedTargetPos = null;
+                smoothedGroundTarget = null;
                 smoothedSpinAxis = null;
                 lastSmoothNanos = 0L;
             }
@@ -171,6 +190,7 @@ public final class GargantuaPreviewRenderer {
         lastSpellSelectionIndex = -999;
         wasSelectedLastTick = false;
         smoothedTargetPos = null;
+        smoothedGroundTarget = null;
         smoothedSpinAxis = null;
         lastSmoothNanos = 0L;
         clearDeferred();
@@ -393,6 +413,20 @@ public final class GargantuaPreviewRenderer {
             Vec3 lerpedAxis = smoothedSpinAxis.lerp(rawSpinAxis, alpha);
             smoothedSpinAxis = lerpedAxis.lengthSqr() > 1.0e-6d ? lerpedAxis.normalize() : rawSpinAxis;
         }
+        smoothedGroundTarget = computeGroundTarget(mc, smoothedTargetPos);
+    }
+
+    private static Vec3 computeGroundTarget(Minecraft mc, Vec3 targetPos) {
+        if (mc == null || mc.level == null || mc.player == null || targetPos == null) {
+            return targetPos != null ? targetPos.subtract(0.0d, 16.0d, 0.0d) : Vec3.ZERO;
+        }
+        Vec3 downEnd = targetPos.subtract(0.0d, 128.0d, 0.0d);
+        HitResult groundHit = mc.level.clip(new ClipContext(
+                targetPos, downEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        if (groundHit.getType() != HitResult.Type.MISS) {
+            return groundHit.getLocation();
+        }
+        return targetPos.subtract(0.0d, 16.0d, 0.0d);
     }
 
     private static void renderPreviewGeometry(PoseStack poseStack, MultiBufferSource.BufferSource buffers,
@@ -424,21 +458,9 @@ public final class GargantuaPreviewRenderer {
 
         VertexConsumer lines = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
 
-        // Find the ground position directly below the black hole center
-        Vec3 downStart = targetPos;
-        Vec3 downEnd = targetPos.subtract(0.0d, 128.0d, 0.0d);
-        HitResult groundHit = mc.level.clip(new ClipContext(
-                downStart, downEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-
-        Vec3 groundTarget;
-        double groundDrop;
-        if (groundHit.getType() != HitResult.Type.MISS) {
-            groundTarget = groundHit.getLocation();
-            groundDrop = targetPos.y - groundTarget.y;
-        } else {
-            groundDrop = 16.0d;
-            groundTarget = targetPos.subtract(0.0d, groundDrop, 0.0d);
-        }
+        // Reuse cached ground reticle anchor directly below the black hole center
+        Vec3 groundTarget = smoothedGroundTarget != null ? smoothedGroundTarget : computeGroundTarget(mc, targetPos);
+        double groundDrop = Math.max(0.0d, targetPos.y - groundTarget.y);
 
         // =====================================================================
         // 1. SLEEK VERTICAL LANDING BEAM DOWN THE MIDDLE

@@ -76,8 +76,11 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
     private static final EntityDataAccessor<Float> DATA_TIME_SCALE =
             SynchedEntityData.defineId(ExplosionMagicEntity.class, EntityDataSerializers.FLOAT);
 
+    private static final int CRATER_CARVE_SLICES = 4;
+
     private UUID casterUuid;
     private boolean blastResolved = false;
+    private transient CraterJob pendingCrater;
     public transient boolean clientDetonated = false;
 
     public ExplosionMagicEntity(EntityType<?> entityType, Level level) {
@@ -236,12 +239,25 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
             if (this.tickCount >= detonateTick && !this.blastResolved) {
                 this.blastResolved = true;
                 resolveDetonation(serverLevel);
+            } else if (this.pendingCrater != null) {
+                advanceCraterJob(serverLevel);
             }
 
             if (this.tickCount >= getLifetimeTicks()) {
+                if (this.pendingCrater != null) {
+                    flushPendingCrater(serverLevel);
+                }
                 this.discard();
             }
         }
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel && this.pendingCrater != null) {
+            flushPendingCrater(serverLevel);
+        }
+        super.remove(reason);
     }
 
     private void resolveDetonation(ServerLevel level) {
@@ -255,7 +271,7 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         applyBlastDamage(level, center, radius, owner);
 
         if (ZoltraakCinematicConfig.isExplosionBreakBlocks() && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
-            carveCraterAndFlingDebris(level, center, radius);
+            startProgressiveCrater(level, center, radius);
         }
     }
 
@@ -319,7 +335,7 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         }
     }
 
-    private void carveCraterAndFlingDebris(ServerLevel level, Vec3 center, double radius) {
+    private void startProgressiveCrater(ServerLevel level, Vec3 center, double radius) {
         double craterR = Math.max(4.0, radius * 0.72);
         double depth = Math.min(getCraterDepth(), craterR * 0.55);
         int minY = Math.max(level.getMinBuildHeight() + 1, Mth.floor(center.y - depth - 2.0));
@@ -329,38 +345,65 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         int minZ = Mth.floor(center.z - craterR);
         int maxZ = Mth.ceil(center.z + craterR);
 
-        int sizeX = maxX - minX + 1;
-        int sizeZ = maxZ - minZ + 1;
-        int[][] carvedFloor = new int[sizeX][sizeZ];
-        boolean[][] insideCrater = new boolean[sizeX][sizeZ];
+        this.pendingCrater = new CraterJob(center, craterR, depth, minX, maxX, minY, maxY, minZ, maxZ);
+        // Carve first 25% slice immediately on detonation tick; remaining 3 slices + volcanic scorch run over next 4 ticks while blast flash hides the crater
+        advanceCraterJob(level);
+    }
 
+    private void advanceCraterJob(ServerLevel level) {
+        CraterJob job = this.pendingCrater;
+        if (job == null) return;
+
+        if (job.nextSlice < CRATER_CARVE_SLICES) {
+            int[] bounds = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeCraterSliceBounds(
+                    job.minX, job.maxX, job.nextSlice, CRATER_CARVE_SLICES
+            );
+            job.nextSlice++;
+            if (bounds[0] <= bounds[1]) {
+                carveCraterSlice(level, job, bounds[0], bounds[1]);
+            }
+            if (job.nextSlice >= CRATER_CARVE_SLICES && !ZoltraakCinematicConfig.isExplosionVolcanicCrater()) {
+                this.pendingCrater = null;
+            }
+        } else {
+            scorchCraterVolcanic(level, job);
+            this.pendingCrater = null;
+        }
+    }
+
+    private void flushPendingCrater(ServerLevel level) {
+        while (this.pendingCrater != null) {
+            advanceCraterJob(level);
+        }
+    }
+
+    // Pass 1 slice: Carve parabolic blast bowl for X columns in [sliceMinX..sliceMaxX]
+    private void carveCraterSlice(ServerLevel level, CraterJob job, int sliceMinX, int sliceMaxX) {
         BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
-        double invR2 = 1.0 / (craterR * craterR);
-
-        // Pass 1: Carve parabolic blast bowl and record final floor height per column
-        for (int x = minX; x <= maxX; x++) {
-            double dx = x + 0.5 - center.x;
-            int ix = x - minX;
-            for (int z = minZ; z <= maxZ; z++) {
-                double dz = z + 0.5 - center.z;
-                double hr2 = (dx * dx + dz * dz) * invR2;
+        for (int x = sliceMinX; x <= sliceMaxX; x++) {
+            double dx = x + 0.5 - job.center.x;
+            int ix = x - job.minX;
+            for (int z = job.minZ; z <= job.maxZ; z++) {
+                double dz = z + 0.5 - job.center.z;
+                double hr2 = (dx * dx + dz * dz) * job.invR2;
                 if (hr2 > 1.02) continue;
 
                 // Subtle organic edge roughness so crater isn't a smooth geometric cone
                 double jitter = (Math.sin(x * 0.71 + z * 0.53) + Math.cos(x * 0.47 - z * 0.83)) * 0.45;
                 if (hr2 > 0.94 + jitter * 0.08) continue;
 
-                double bowlFloorY = center.y - depth * (1.0 - Math.min(1.0, hr2)) + jitter * 0.65;
-                int floorBlockY = Math.max(minY, Mth.floor(bowlFloorY));
-                int iz = z - minZ;
-                insideCrater[ix][iz] = true;
-                carvedFloor[ix][iz] = floorBlockY;
+                double bowlFloorY = job.center.y - job.depth * (1.0 - Math.min(1.0, hr2)) + jitter * 0.65;
+                int floorBlockY = Math.max(job.minY, Mth.floor(bowlFloorY));
+                int iz = z - job.minZ;
+                job.insideCrater[ix][iz] = true;
+                job.carvedFloor[ix][iz] = floorBlockY;
 
-                for (int y = maxY; y >= floorBlockY; y--) {
-                    double dy = Math.max(0.0, y + 0.5 - center.y);
-                    if ((dx * dx + dy * dy + dz * dz) * invR2 > 1.04) continue;
+                for (int y = job.maxY; y >= floorBlockY; y--) {
+                    double dy = Math.max(0.0, y + 0.5 - job.center.y);
+                    if ((dx * dx + dy * dy + dz * dz) * job.invR2 > 1.04) continue;
 
                     mPos.set(x, y, z);
+                    if (!level.isLoaded(mPos)) continue;
                     BlockState state = level.getBlockState(mPos);
                     if (state.isAir() || state.hasBlockEntity()) continue;
                     float destroySpeed = state.getDestroySpeed(level, mPos);
@@ -370,12 +413,14 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
                 }
             }
         }
+    }
 
+    // Pass 2: Scorch the carved crater into a volcanic magma core, branching fissures, dark charred stone & scattered fire
+    private void scorchCraterVolcanic(ServerLevel level, CraterJob job) {
         if (!ZoltraakCinematicConfig.isExplosionVolcanicCrater()) {
             return;
         }
 
-        // Pass 2: Scorch the carved crater into a volcanic magma core, branching fissures, dark charred stone & scattered fire
         boolean igniteFire = ZoltraakCinematicConfig.isExplosionCraterFire();
         int seed = getSeed();
         double angleOffset1 = (seed & 255) * 0.02454369;
@@ -386,24 +431,29 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
         BlockState basaltState = Blocks.BASALT.defaultBlockState();
         BlockState deepslateState = Blocks.COBBLED_DEEPSLATE.defaultBlockState();
         BlockState fireState = Blocks.FIRE.defaultBlockState();
+        BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos abovePos = new BlockPos.MutableBlockPos();
 
-        for (int x = minX; x <= maxX; x++) {
-            double dx = x + 0.5 - center.x;
-            int ix = x - minX;
-            for (int z = minZ; z <= maxZ; z++) {
-                int iz = z - minZ;
-                if (!insideCrater[ix][iz]) continue;
+        for (int x = job.minX; x <= job.maxX; x++) {
+            double dx = x + 0.5 - job.center.x;
+            int ix = x - job.minX;
+            for (int z = job.minZ; z <= job.maxZ; z++) {
+                int iz = z - job.minZ;
+                if (!job.insideCrater[ix][iz]) continue;
 
-                double dz = z + 0.5 - center.z;
-                double rNorm = Math.sqrt(Math.max(0.0, (dx * dx + dz * dz) * invR2));
-                int floorBlockY = carvedFloor[ix][iz];
+                double dz = z + 0.5 - job.center.z;
+                double rNorm = Math.sqrt(Math.max(0.0, (dx * dx + dz * dz) * job.invR2));
+                int floorBlockY = job.carvedFloor[ix][iz];
 
                 // Locate exposed solid terrain block at or just below the carved floor (avoids floating blocks over caves/air)
                 int surfaceY = -9999;
                 int searchMinY = Math.max(level.getMinBuildHeight() + 1, floorBlockY - 3);
                 for (int sy = floorBlockY - 1; sy >= searchMinY; sy--) {
                     mPos.set(x, sy, z);
+                    if (!level.isLoaded(mPos)) {
+                        surfaceY = -9999;
+                        break;
+                    }
                     BlockState s = level.getBlockState(mPos);
                     if (!s.getFluidState().isEmpty()) {
                         surfaceY = -9999; // Never scorch underwater or inside lava pools
@@ -420,6 +470,7 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
 
                 // Ensure the block directly above the crater surface is open air (not under a roof or fluid)
                 abovePos.set(x, surfaceY + 1, z);
+                if (!level.isLoaded(abovePos)) continue;
                 BlockState aboveState = level.getBlockState(abovePos);
                 if (!aboveState.isAir() || !aboveState.getFluidState().isEmpty()) continue;
 
@@ -455,10 +506,10 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
 
                 // Also scorch exposed stepped wall sides on steeper inner crater slopes (no raw dirt seams peeking out)
                 int minNeighborFloor = floorBlockY;
-                if (ix > 0 && insideCrater[ix - 1][iz]) minNeighborFloor = Math.min(minNeighborFloor, carvedFloor[ix - 1][iz]);
-                if (ix + 1 < sizeX && insideCrater[ix + 1][iz]) minNeighborFloor = Math.min(minNeighborFloor, carvedFloor[ix + 1][iz]);
-                if (iz > 0 && insideCrater[ix][iz - 1]) minNeighborFloor = Math.min(minNeighborFloor, carvedFloor[ix][iz - 1]);
-                if (iz + 1 < sizeZ && insideCrater[ix][iz + 1]) minNeighborFloor = Math.min(minNeighborFloor, carvedFloor[ix][iz + 1]);
+                if (ix > 0 && job.insideCrater[ix - 1][iz]) minNeighborFloor = Math.min(minNeighborFloor, job.carvedFloor[ix - 1][iz]);
+                if (ix + 1 < job.sizeX && job.insideCrater[ix + 1][iz]) minNeighborFloor = Math.min(minNeighborFloor, job.carvedFloor[ix + 1][iz]);
+                if (iz > 0 && job.insideCrater[ix][iz - 1]) minNeighborFloor = Math.min(minNeighborFloor, job.carvedFloor[ix][iz - 1]);
+                if (iz + 1 < job.sizeZ && job.insideCrater[ix][iz + 1]) minNeighborFloor = Math.min(minNeighborFloor, job.carvedFloor[ix][iz + 1]);
 
                 int wallBottomY = Math.max(level.getMinBuildHeight() + 1, Math.min(surfaceY - 1, minNeighborFloor - 1));
                 int wallLimitY = Math.max(wallBottomY, surfaceY - 2);
@@ -483,6 +534,39 @@ public class ExplosionMagicEntity extends Entity implements TraceableEntity, Own
                     }
                 }
             }
+        }
+    }
+
+    private static final class CraterJob {
+        final Vec3 center;
+        final double depth;
+        final double invR2;
+        final int minX;
+        final int maxX;
+        final int minY;
+        final int maxY;
+        final int minZ;
+        final int maxZ;
+        final int sizeX;
+        final int sizeZ;
+        final int[][] carvedFloor;
+        final boolean[][] insideCrater;
+        int nextSlice = 0;
+
+        CraterJob(Vec3 center, double craterR, double depth, int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
+            this.center = center;
+            this.depth = depth;
+            this.invR2 = 1.0 / (craterR * craterR);
+            this.minX = minX;
+            this.maxX = maxX;
+            this.minY = minY;
+            this.maxY = maxY;
+            this.minZ = minZ;
+            this.maxZ = maxZ;
+            this.sizeX = maxX - minX + 1;
+            this.sizeZ = maxZ - minZ + 1;
+            this.carvedFloor = new int[this.sizeX][this.sizeZ];
+            this.insideCrater = new boolean[this.sizeX][this.sizeZ];
         }
     }
 

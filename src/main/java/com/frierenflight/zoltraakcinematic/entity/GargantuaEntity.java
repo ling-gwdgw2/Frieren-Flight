@@ -7,8 +7,6 @@ import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import io.redspace.ironsspellbooks.damage.DamageSources;
-import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -31,16 +29,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Vec3i;
-import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.world.entity.item.FallingBlockEntity;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.core.Direction;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.*;
 
@@ -95,10 +87,6 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
     private boolean clientBlastTriggered = false;
 
     private boolean clientCutsceneTriggered = false;
-    private int tornBlockCount = 0;
-    private int liveDebrisCount = 0;
-    private final Map<BlockPos, BlockState> tornBlocksHistory = new LinkedHashMap<>();
-    private final Map<Long, Integer> columnInitialSurfaceY = new HashMap<>();
 
     public GargantuaEntity(EntityType<?> entityType, Level level) {
         super(entityType, level);
@@ -239,6 +227,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
     public static boolean isEntityImmuneToVortex(Entity entity, LivingEntity caster) {
         if (entity == null || entity == caster) return true;
         if (entity instanceof net.minecraft.world.entity.decoration.ArmorStand) return true;
+        if (entity instanceof FallingBlockEntity) return true;
         LivingEntity living = (entity instanceof LivingEntity l) ? l : ZoltraakDamage.resolveLivingTarget(entity);
         if (living == caster && caster != null) return true;
         if (living instanceof Player p) {
@@ -332,8 +321,9 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         int holdEnd = getHoldEndTick();
         int critEnd = getCriticalEndTick();
         if (age < (float) tearEnd) {
-            float p = smoothstep(age / (float) tearEnd);
-            return Mth.clamp(0.15f + (GRAVITATIONAL_RADIUS - 0.15f) * p, 0.15f, GRAVITATIONAL_RADIUS);
+            return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaOpeningRadius(
+                    age / (float) tearEnd, GRAVITATIONAL_RADIUS
+            );
         }
         if (age <= (float) holdEnd) {
             return GRAVITATIONAL_RADIUS;
@@ -486,12 +476,7 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             // Anti-Burial Levitation (Auto Ground-Clearance System)
             applyGroundClearance(serverLevel);
 
-            // Surface block tearing during active phase
-            if (this.tickCount >= getTearEndTick() && this.tickCount <= getHoldEndTick()) {
-                tearSurfaceBlocks(serverLevel);
-            }
-
-            // Gravitational pull applies until criticality ends
+            // Gravitational pull applies until criticality ends (entities, projectiles, and items only; zero block tearing)
             if (this.tickCount <= getCriticalEndTick()) {
                 applyPull(serverLevel);
             }
@@ -503,7 +488,6 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
             }
 
             if (this.tickCount >= getMaxLifetimeTicks()) {
-                reconstructSurfaceBlocks(serverLevel);
                 this.discard();
                 return;
             }
@@ -602,41 +586,12 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         }
     }
 
-    private static final java.util.Set<GargantuaEntity> ACTIVE_SERVER_INSTANCES =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
-
     @Override
     public void remove(RemovalReason reason) {
-        if (!this.level().isClientSide() && this.level() instanceof ServerLevel serverLevel) {
-            reconstructSurfaceBlocks(serverLevel);
-        }
         super.remove(reason);
         if (this.level().isClientSide() && Services.PLATFORM.isClient()) {
             ClientHandler.onClientRemove(this);
         }
-    }
-
-    public void reconstructSurfaceBlocks(ServerLevel level) {
-        ACTIVE_SERVER_INSTANCES.remove(this);
-        if (!ZoltraakCinematicConfig.isReconstructBlocksEnabled() || tornBlocksHistory.isEmpty()) return;
-        for (Map.Entry<BlockPos, BlockState> entry : tornBlocksHistory.entrySet()) {
-            BlockPos bp = entry.getKey();
-            if (level.isLoaded(bp) && level.getBlockState(bp).isAir()) {
-                level.setBlock(bp, entry.getValue(), 3);
-            }
-        }
-        tornBlocksHistory.clear();
-    }
-
-    public static void reconstructAllServerInstances() {
-        for (GargantuaEntity g : java.util.List.copyOf(ACTIVE_SERVER_INSTANCES)) {
-            if (g.level() instanceof ServerLevel sl) {
-                g.reconstructSurfaceBlocks(sl);
-            } else {
-                ACTIVE_SERVER_INSTANCES.remove(g);
-            }
-        }
-        ACTIVE_SERVER_INSTANCES.clear();
     }
 
     private static final class ClientHandler {
@@ -667,107 +622,6 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         }
     }
 
-    private void tearSurfaceBlocks(ServerLevel level) {
-        if (!ZoltraakCinematicConfig.isTearBlocksEnabled()) return;
-
-        if (ZoltraakCinematicConfig.isRespectMobGriefing() &&
-                !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
-            return;
-        }
-
-        // Limit both total torn blocks and simultaneously orbiting debris to protect server TPS and client chunk rebuilds
-        int maxTotal = ZoltraakCinematicConfig.getMaxDebrisBlocks();
-        int maxLive = Math.min(40, maxTotal);
-        if (this.tornBlockCount >= maxTotal || this.liveDebrisCount >= maxLive) return;
-        if (this.tickCount % 5 != 0) return;
-
-        Vec3 center = centre(1.0f);
-        double minRadius = 2.5d;
-        double maxRadius = 18.0d;
-        Vec3 axis = spinAxis();
-
-        int attempts = 2;
-        double minTraceY = Math.max(level.getMinBuildHeight() + 2, center.y - 48.0d);
-        int maxAllowedY = Mth.floor(center.y) - 1;
-        for (int i = 0; i < attempts; i++) {
-            if (this.tornBlockCount >= maxTotal || this.liveDebrisCount >= maxLive) break;
-            double angle = this.random.nextDouble() * Math.PI * 2.0;
-            double r = minRadius + Math.sqrt(this.random.nextDouble()) * (maxRadius - minRadius);
-
-            int x = Mth.floor(center.x + Math.cos(angle) * r);
-            int z = Mth.floor(center.z + Math.sin(angle) * r);
-            BlockPos startColPos = BlockPos.containing(x + 0.5, center.y, z + 0.5);
-            if (!level.isLoaded(startColPos)) continue;
-            // Skip columns blocked by solid geometry at singularity altitude (e.g. solid cave walls)
-            if (!level.getBlockState(startColPos).getCollisionShape(level, startColPos).isEmpty()) continue;
-
-            // Raycast downward from singularity altitude so outdoors hits terrain beneath the 34m lift
-            // and caves/indoors hit the local cave floor instead of the Overworld surface above the roof.
-            Vec3 rayStart = new Vec3(x + 0.5, center.y, z + 0.5);
-            Vec3 rayEnd = new Vec3(x + 0.5, minTraceY, z + 0.5);
-            BlockHitResult hit = level.clip(new ClipContext(
-                    rayStart, rayEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this
-            ));
-            if (hit.getType() != HitResult.Type.BLOCK) continue;
-
-            BlockPos targetPos = hit.getBlockPos();
-            if (targetPos.getY() > maxAllowedY || !level.isLoaded(targetPos)) continue;
-            // Ensure the block is an exposed floor surface (allow non-colliding grass/flowers/snow above, skip solid rock)
-            BlockPos abovePos = targetPos.above();
-            if (!level.getBlockState(abovePos).getCollisionShape(level, abovePos).isEmpty()) continue;
-
-            if (!canTearBlock(level, targetPos)) {
-                BlockPos below = targetPos.below();
-                if (!canTearBlock(level, below)) continue;
-                targetPos = below;
-            }
-
-            long colKey = (((long) x) << 32) ^ (z & 0xffffffffL);
-            final int tearY = targetPos.getY();
-            int origSurfaceY = columnInitialSurfaceY.computeIfAbsent(colKey, k -> tearY);
-            double normR = r / maxRadius;
-            double maxDepth = Math.max(1.0, 4.0 * (1.0 - normR * normR));
-            if (tearY < origSurfaceY - maxDepth) continue;
-
-            BlockState state = level.getBlockState(targetPos);
-            this.tornBlockCount++;
-            this.liveDebrisCount++;
-            if (ZoltraakCinematicConfig.isReconstructBlocksEnabled()) {
-                tornBlocksHistory.putIfAbsent(targetPos.immutable(), state);
-                ACTIVE_SERVER_INSTANCES.add(this);
-            }
-
-            FallingBlockEntity falling = FallingBlockEntity.fall(level, targetPos, state);
-            falling.dropItem = false;
-            falling.disableDrop();
-            falling.time = 1;
-            falling.setNoGravity(true);
-            falling.addTag("gargantua_debris");
-
-            Vec3 delta = center.subtract(targetPos.getX() + 0.5, targetPos.getY() + 0.5, targetPos.getZ() + 0.5);
-            Vec3 inward = delta.lengthSqr() > 1.0e-6 ? delta.normalize() : new Vec3(0.0, 1.0, 0.0);
-            Vec3 rawTangent = axis.cross(inward);
-            Vec3 tangent = rawTangent.lengthSqr() > 1.0e-6 ? rawTangent.normalize() : new Vec3(1.0, 0.0, 0.0);
-
-            Vec3 initVel = new Vec3(
-                    tangent.x * 0.35 + inward.x * 0.15,
-                    0.42 + this.random.nextDouble() * 0.15,
-                    tangent.z * 0.35 + inward.z * 0.15
-            );
-            falling.setDeltaMovement(initVel);
-            falling.hurtMarked = true;
-        }
-    }
-
-    private boolean canTearBlock(ServerLevel level, BlockPos pos) {
-        BlockState state = level.getBlockState(pos);
-        if (state.isAir() || !state.getFluidState().isEmpty()) return false;
-        if (state.getDestroySpeed(level, pos) < 0) return false;
-        if (level.getBlockEntity(pos) != null) return false;
-        if (pos.getY() <= level.getMinBuildHeight() + 2) return false;
-        return true;
-    }
-
     private void applyPull(ServerLevel level) {
         Vec3 center = centre(1.0f);
         double eventHorizonDist = (double) (HORIZON_RADIUS * GRAVITATIONAL_RADIUS); // 7.2 blocks
@@ -775,7 +629,6 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         double pullDist = ZoltraakCinematicConfig.getPullRadius(); // 100.0 blocks
         double pullDistSq = pullDist * pullDist;
         LivingEntity caster = resolveCaster(level);
-        Vec3 axis = spinAxis();
 
         AABB box = new AABB(center.x - pullDist, center.y - pullDist, center.z - pullDist,
                 center.x + pullDist, center.y + pullDist, center.z + pullDist);
@@ -786,17 +639,8 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         boolean doDamageTick = (this.tickCount % 8 == 0);
         java.util.Map<UUID, Entity> tidalHits = doDamageTick ? new java.util.LinkedHashMap<>() : null;
         java.util.Map<UUID, Double> tidalDists = doDamageTick ? new java.util.HashMap<>() : null;
-        int seenDebris = 0;
 
         for (Entity e : list) {
-            if (e instanceof FallingBlockEntity falling) {
-                if (falling.tickCount > 240) {
-                    falling.discard();
-                    continue;
-                }
-                seenDebris++;
-            }
-
             // Distance measured to closest point on bounding box surface (crucial for giant bosses)
             double boxDistSq = e.getBoundingBox().distanceToSqr(center);
             if (boxDistSq > pullDistSq) continue;
@@ -820,24 +664,13 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 }
             }
 
-            // Stagger server->client motion packet syncing for debris and items to prevent network floods
+            // Stagger server->client motion packet syncing for dropped items to prevent network floods
             boolean syncMotionPacket = (e instanceof Player)
                     || (e instanceof LivingEntity)
                     || (((this.tickCount + e.getId()) % 3) == 0);
 
             // --- PHYSICAL MOVEMENT & ACCELERATION LOGIC ---
             if (d <= eventHorizonDist) {
-                if (e instanceof FallingBlockEntity falling) {
-                    noteSwallowed();
-                    seenDebris = Math.max(0, seenDebris - 1);
-                    if ((this.tickCount & 1) == 0) {
-                        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, falling.getBlockState()),
-                                falling.getX(), falling.getY(), falling.getZ(),
-                                6, 0.35, 0.35, 0.35, 0.12);
-                    }
-                    falling.discard();
-                    continue;
-                }
                 if (e instanceof Projectile) {
                     noteSwallowed();
                     e.discard();
@@ -851,37 +684,6 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 e.setDeltaMovement(e.getDeltaMovement().scale(0.50).add(inward));
                 e.hurtMarked = true;
             } else {
-                if (e instanceof FallingBlockEntity falling) {
-                    falling.time = 1;
-                    falling.setNoGravity(true);
-
-                    Vec3 inward = delta.scale(1.0 / d);
-                    Vec3 tangent = axis.cross(inward);
-                    double tanLen = tangent.length();
-                    if (tanLen > 1.0e-4) {
-                        tangent = tangent.scale(1.0 / tanLen);
-                    }
-
-                    double proximity = Mth.clamp((pullDist - d) / (pullDist - eventHorizonDist), 0.0, 1.0);
-                    double inwardSpeed = 0.25 + proximity * 0.55;
-                    double tangentSpeed = 0.40 + proximity * 0.85;
-
-                    double verticalDist = center.y - (falling.getY() + 0.5);
-                    double verticalSpeed = Mth.clamp(verticalDist * 0.12, -0.4, 0.4);
-
-                    Vec3 targetVel = new Vec3(
-                            inward.x * inwardSpeed + tangent.x * tangentSpeed,
-                            verticalSpeed + inward.y * (inwardSpeed * 0.5),
-                            inward.z * inwardSpeed + tangent.z * tangentSpeed
-                    );
-
-                    falling.setDeltaMovement(falling.getDeltaMovement().scale(0.60).add(targetVel.scale(0.40)));
-                    if (syncMotionPacket) {
-                        falling.hurtMarked = true;
-                    }
-                    continue;
-                }
-
                 double proximity = computePullProximity(d, pullDist);
                 double strength = baseAccel * (1.0 + proximity * 3.5);
                 Vec3 accel = delta.scale(strength / d);
@@ -928,7 +730,6 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
                 }
             }
         }
-        this.liveDebrisCount = seenDebris;
     }
 
     private void resolveBlast(ServerLevel level) {
@@ -941,15 +742,6 @@ public class GargantuaEntity extends Entity implements TraceableEntity, OwnableE
         double blastRadius = ZoltraakCinematicConfig.getBlastRadius();
         AABB blastBox = new AABB(center.x - blastRadius, center.y - blastRadius, center.z - blastRadius,
                 center.x + blastRadius, center.y + blastRadius, center.z + blastRadius);
-
-        // Vaporize any remaining swirling debris at detonation
-        List<FallingBlockEntity> debrisList = level.getEntitiesOfClass(FallingBlockEntity.class, blastBox,
-                f -> f.getTags().contains("gargantua_debris"));
-        for (FallingBlockEntity debris : debrisList) {
-            level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, debris.getBlockState()),
-                    debris.getX(), debris.getY(), debris.getZ(), 8, 0.4, 0.4, 0.4, 0.2);
-            debris.discard();
-        }
 
         List<Entity> list = level.getEntities(this, blastBox, e -> e.isAlive() && !isEntityImmuneToVortex(e, caster));
         java.util.Map<UUID, Entity> bestBlastHits = new java.util.LinkedHashMap<>();

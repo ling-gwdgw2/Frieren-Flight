@@ -50,9 +50,16 @@ public class QualCombatGoal extends Goal {
 
         qual.getLookControl().setLookAt(target, 35.0f, 35.0f);
 
+        int externalDelay = qual.consumeCombatRecovery();
+        if (externalDelay > 0) {
+            attackTimer = Math.max(attackTimer, externalDelay);
+        }
+
         if (!qual.isCasting()) {
             if (attackTimer > 0) {
-                attackTimer--;
+                if (!qual.shouldSkipActionTick()) {
+                    attackTimer--;
+                }
             } else {
                 executeAttack(target);
             }
@@ -64,33 +71,33 @@ public class QualCombatGoal extends Goal {
 
         switch (phase) {
             case 1 -> {
-                // Phase 1: Probing Stance — Single Corrupted Zoltraak
-                qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 6);
-                attackTimer = 70 + qual.getRandom().nextInt(30); // ~3.5 - 5.0s (70-100 ticks)
+                // Phase 1: Probing Stance — Single Corrupted Zoltraak (Lv 4 -> 24 base)
+                qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 4);
+                attackTimer = 75 + qual.getRandom().nextInt(30); // ~3.75 - 5.25s
             }
             case 2 -> {
-                // Phase 2: Demonic Barrage Matrix
-                if (qual.getRandom().nextFloat() < 0.65f) {
+                // Phase 2: Demonic Barrage Matrix (Lv 6 -> 28 base)
+                if (qual.getRandom().nextFloat() < 0.60f) {
                     qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1);
                     attackTimer = calculateRecoveryWindow();
                 } else {
-                    qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 7);
-                    attackTimer = 70 + qual.getRandom().nextInt(30); // ~3.5 - 5.0s (70-100 ticks)
+                    qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 6);
+                    attackTimer = 70 + qual.getRandom().nextInt(30); // ~3.5 - 5.0s
                 }
             }
             case 3 -> {
-                // Phase 3: Tactical Adaptation
+                // Phase 3: Tactical Adaptation (Lv 8 -> 32 base)
                 if (qual.getRandom().nextFloat() < 0.55f) {
                     qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1);
                     attackTimer = calculateRecoveryWindow();
                 } else {
-                    qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 9);
-                    attackTimer = 70 + qual.getRandom().nextInt(30); // ~3.5 - 5.0s (70-100 ticks)
+                    qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 8);
+                    attackTimer = 65 + qual.getRandom().nextInt(30); // ~3.25 - 4.75s
                 }
             }
             case 4 -> {
-                // Phase 4: Overdrive Sustained Fire
-                if (qual.getRandom().nextFloat() < 0.5f) {
+                // Phase 4: Overdrive Sustained Fire (Lv 10 -> 36 base; 30% Large 48.6)
+                if (qual.getRandom().nextFloat() < 0.50f) {
                     qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1);
                     attackTimer = calculateRecoveryWindow();
                 } else {

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.entity.boss.ai;
 
-import com.frierenflight.zoltraakcinematic.entity.GargantuaEntity;
 import com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,27 +14,25 @@ import net.minecraft.world.phys.Vec3;
 import java.util.EnumSet;
 
 /**
- * 📜 QualCataclysmicGoal — Phase 4 Ultimate: Cosmic Singularity (มหาเวทเอกภาวะหลุมดำ - Gargantua Black Hole).
+ * 📜 QualCataclysmicGoal — Phase 4 Ultimate: Cataclysmic Corrupted Barrage.
  *
  * Triggered when Qual is at critical health (HP < 20%):
- * 1. CHARGING STANCE (70 ticks / 3.5 seconds):
- *    - Qual halts motionlessly mid-air
- *    - Massive dark mana logarithmic singularity vortex collapses inward towards Qual
- *    - Demonic resonance & spatial tearing audio
+ * 1. CHARGING STANCE (50 ticks / 2.5 seconds):
+ *    - Qual hovers motionless with dark overdrive charge aura & warning resonance
+ *    - Chronos Time Watch (DIG_SLOWDOWN) noticeably slows the charge countdown
  *
- * 2. EVENT HORIZON SUMMON (400 ticks / 20.0 seconds active lifetime):
- *    - Spawns a colossal rotating Kerr black hole (GargantuaEntity) midway towards the player
- *    - Relativistic accretion disk shears anything in range, inward gravitational pull across 100 blocks
- *    - Terminates with an apocalyptic Supernova implosion detonation
- *    - Cooldown: 200 seconds (4000 ticks) as explicitly configured
+ * 2. OVERDRIVE BARRAGE RELEASE:
+ *    - Unleashes an empowered 24-circle Corrupted Zoltraak Barrage (1.35x bolt power)
+ *    - Fair, readable counterplay via Defense Barrier, dodging, or terrain cover
+ *    - Cooldown: 20 seconds (400 ticks)
  */
 public class QualCataclysmicGoal extends Goal {
-    public static final int COOLDOWN_TICKS = 4000; // 200 seconds cooldown
-    private static final int CHARGE_DURATION = 70;  // 3.5 seconds
-    private static final int BLACK_HOLE_LIFETIME = 400; // 20.0 seconds
+    public static final int COOLDOWN_TICKS = 400;     // 20.0 seconds cooldown
+    public static final float BARRAGE_DAMAGE_MULT = 1.35f; // Phase 4 empowered overdrive barrage multiplier
+    private static final int CHARGE_DURATION = 50;    // 2.5 seconds telegraph
 
     private final QualBossEntity qual;
-    private int cooldown = 200; // Initial delay upon entering Phase 4 (10s buffer)
+    private int cooldown = 120; // Initial delay upon entering Phase 4 (6.0s buffer)
     private int chargeTimer = 0;
 
     public QualCataclysmicGoal(QualBossEntity qual) {
@@ -47,7 +45,7 @@ public class QualCataclysmicGoal extends Goal {
     }
 
     public void setCooldown(int ticks) {
-        this.cooldown = Math.max(0, ticks);
+        this.cooldown = Math.min(COOLDOWN_TICKS, Math.max(0, ticks));
     }
 
     @Override
@@ -58,7 +56,9 @@ public class QualCataclysmicGoal extends Goal {
         }
 
         if (cooldown > 0) {
-            cooldown--;
+            if (!qual.shouldSkipActionTick()) {
+                cooldown--;
+            }
             return false;
         }
 
@@ -70,7 +70,7 @@ public class QualCataclysmicGoal extends Goal {
         this.chargeTimer = CHARGE_DURATION;
         qual.setCataclysmicCharging(true);
         if (qual.level() instanceof ServerLevel serverLevel) {
-            serverLevel.playSound(null, qual.blockPosition(), ModCinematicSounds.QUAL_CATACLYSMIC_CHARGE.get(), SoundSource.HOSTILE, 3.0f, 0.95f);
+            serverLevel.playSound(null, qual.blockPosition(), ModCinematicSounds.QUAL_CATACLYSMIC_CHARGE.get(), SoundSource.HOSTILE, 2.6f, 0.95f);
         }
     }
 
@@ -100,40 +100,31 @@ public class QualCataclysmicGoal extends Goal {
         LivingEntity target = qual.getTarget();
         if (target == null) return;
 
-        // Lock onto target during ultimate charge
-        qual.getLookControl().setLookAt(target, 20.0f, 20.0f);
-        qual.setDeltaMovement(Vec3.ZERO); // Stationary floating during charge
+        // Lock onto target during ultimate telegraph
+        qual.getLookControl().setLookAt(target, 28.0f, 28.0f);
+        qual.faceTargetDirectly(target);
+        qual.setDeltaMovement(Vec3.ZERO);
 
-        if (qual.level() instanceof ServerLevel serverLevel) {
-            // Sync 40-tick (2.0s) crossfade cadence with 2.65s singularity_active.ogg to avoid bass stacking
-            if (chargeTimer % 40 == 0) {
-                serverLevel.playSound(null, qual.blockPosition(), ModCinematicSounds.SINGULARITY_ACTIVE.get(), SoundSource.HOSTILE, 1.8f, 1.0f);
-            }
+        if (!qual.shouldSkipActionTick()) {
+            chargeTimer--;
         }
 
-        chargeTimer--;
-
         if (chargeTimer <= 0) {
-            summonGargantuaSingularity(target);
+            unleashCataclysmicBarrage(target);
             qual.setCataclysmicCharging(false);
-            cooldown = COOLDOWN_TICKS; // 200 seconds cooldown (4000 ticks)
+            cooldown = COOLDOWN_TICKS;
         }
     }
 
-    private void summonGargantuaSingularity(LivingEntity target) {
+    private void unleashCataclysmicBarrage(LivingEntity target) {
         if (!(qual.level() instanceof ServerLevel serverLevel)) return;
 
-        Vec3 bossPos = qual.position().add(0, 1.5, 0);
-        Vec3 targetPos = target.position().add(0, 1.0, 0);
+        qual.faceTargetDirectly(target);
+        qual.triggerTeleportFlash();
+        serverLevel.playSound(null, qual.blockPosition(), ModCinematicSounds.QUAL_PHASE_TRANSITION.get(), SoundSource.HOSTILE, 2.0f, 1.15f);
 
-        // Spawn singularity elevated midway towards target (65% towards target, 4.5m elevated)
-        Vec3 spawnPos = bossPos.lerp(targetPos, 0.65).add(0, 4.5, 0);
-
-        Vec3 spinAxis = new Vec3(0.22d, 0.96d, 0.15d).normalize();
-        float spellPower = 600.0f; // Boss cataclysmic tier spell power
-
-        GargantuaEntity blackHole = new GargantuaEntity(serverLevel, qual, spawnPos, spinAxis, spellPower, BLACK_HOLE_LIFETIME);
-        serverLevel.addFreshEntity(blackHole);
-        // GargantuaEntity plays SINGULARITY_CHARGE on tick 1; avoid duplicate double-echo at spawn
+        qual.setCataclysmicBarrageEmpowered(true);
+        qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1);
+        qual.setCombatRecovery(Math.max(80, com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getQualRestMinTicks()));
     }
 }

@@ -256,7 +256,9 @@ public final class GargantuaPostProcessor {
 
         try {
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-            ensureTargets(main.width, main.height);
+            int holeStepsCfg = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getHoleSteps();
+            float hdrScale = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaHdrScale(holeStepsCfg);
+            ensureTargets(main.width, main.height, hdrScale);
 
             if (prevScissor) {
                 GL11.glDisable(GL11.GL_SCISSOR_TEST);
@@ -328,8 +330,11 @@ public final class GargantuaPostProcessor {
 
                 float uScale = Math.max(rg * 1.65f, 0.05f);
                 float sedov = isBlasting ? (float) Math.pow(Math.max(blastProg, 1.0e-4f), 0.54) : 0.0f;
-                float shockR = 0.42f + 12.2f * sedov;
-                float activeBoundUnit = isBlasting ? Math.max(boundRadiusUnit, shockR + 4.5f) : boundRadiusUnit;
+                float shockR = 0.45f + 12.2f * sedov;
+                float jetBoundUnit = (isBlasting && blastProg < 0.62f)
+                        ? (Mth.lerp((float) Math.pow(Mth.clamp(blastProg / 0.20f, 0.0f, 1.0f), 0.42), 2.5f, 24.0f) * 1.25f + 3.0f)
+                        : 0.0f;
+                float activeBoundUnit = isBlasting ? Math.max(boundRadiusUnit, Math.max(shockR * 1.28f + 4.5f, jetBoundUnit)) : boundRadiusUnit;
 
                 boolean hasFullScreenEffect = worldGlowActive
                         || (isBlasting ? (blastProg < 0.045f) : (crit > 0.01f));
@@ -386,8 +391,11 @@ public final class GargantuaPostProcessor {
                 // gravitational lensing + CA never read stale/black sceneCopy edges, and 6-level bloom never clips.
                 float uScale = Math.max(rg * 1.65f, 0.05f);
                 float sedov = isBlasting ? (float) Math.pow(Math.max(blastProg, 1.0e-4f), 0.54) : 0.0f;
-                float shockR = 0.42f + 12.2f * sedov;
-                float activeBoundUnit = isBlasting ? Math.max(boundRadiusUnit, shockR + 4.5f) : boundRadiusUnit;
+                float shockR = 0.45f + 12.2f * sedov;
+                float jetBoundUnit = (isBlasting && blastProg < 0.62f)
+                        ? (Mth.lerp((float) Math.pow(Mth.clamp(blastProg / 0.20f, 0.0f, 1.0f), 0.42), 2.5f, 24.0f) * 1.25f + 3.0f)
+                        : 0.0f;
+                float activeBoundUnit = isBlasting ? Math.max(boundRadiusUnit, Math.max(shockR * 1.28f + 4.5f, jetBoundUnit)) : boundRadiusUnit;
 
                 boolean usePass1Scissor = false;
                 int px0 = 0;
@@ -474,26 +482,47 @@ public final class GargantuaPostProcessor {
                 float timeSec = ((entity.level().getGameTime() % 72000L) + partialTicks) / 20.0f;
                 float swallowed = (float) Math.min(entity.getSwallowedCount(), 10);
 
-                float holeSteps = (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getHoleSteps();
+                float holeSteps = (float) holeStepsCfg;
                 float rayGlowFlag = configWorldGlow ? 1.0f : 0.0f;
                 float worldGlowFlag = worldGlowActive ? 1.0f : 0.0f;
                 float lensFlareFlag = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled() ? 1.0f : 0.0f;
                 float effectiveBrightness = brightness * com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getGargantuaGlow();
 
-                float ndcX0 = (2.0f * px0) / main.width - 1.0f;
-                float ndcY0 = (2.0f * py0) / main.height - 1.0f;
-                float ndcX1 = (2.0f * px1) / main.width - 1.0f;
-                float ndcY1 = (2.0f * py1) / main.height - 1.0f;
-                float u0 = (float) px0 / main.width;
-                float v0 = (float) py0 / main.height;
-                float u1 = (float) px1 / main.width;
-                float v1 = (float) py1 / main.height;
+                // Map full-res screen scissor into adaptive hdrFbo coordinates with 2px filter padding
+                int hdrPx0 = 0;
+                int hdrPy0 = 0;
+                int hdrPx1 = hdrWidth;
+                int hdrPy1 = hdrHeight;
+                if (usePass1Scissor) {
+                    if (px1 <= px0 || py1 <= py0) {
+                        hdrPx0 = 0;
+                        hdrPy0 = 0;
+                        hdrPx1 = 0;
+                        hdrPy1 = 0;
+                    } else {
+                        float sx = (float) hdrWidth / (float) main.width;
+                        float sy = (float) hdrHeight / (float) main.height;
+                        hdrPx0 = Mth.clamp((int) Math.floor(px0 * sx) - 2, 0, hdrWidth);
+                        hdrPy0 = Mth.clamp((int) Math.floor(py0 * sy) - 2, 0, hdrHeight);
+                        hdrPx1 = Mth.clamp((int) Math.ceil(px1 * sx) + 2, 0, hdrWidth);
+                        hdrPy1 = Mth.clamp((int) Math.ceil(py1 * sy) + 2, 0, hdrHeight);
+                    }
+                }
+
+                float ndcX0 = (2.0f * hdrPx0) / hdrWidth - 1.0f;
+                float ndcY0 = (2.0f * hdrPy0) / hdrHeight - 1.0f;
+                float ndcX1 = (2.0f * hdrPx1) / hdrWidth - 1.0f;
+                float ndcY1 = (2.0f * hdrPy1) / hdrHeight - 1.0f;
+                float u0 = (float) hdrPx0 / hdrWidth;
+                float v0 = (float) hdrPy0 / hdrHeight;
+                float u1 = (float) hdrPx1 / hdrWidth;
+                float v1 = (float) hdrPy1 / hdrHeight;
 
                 // =========================================================================
-                // PASS 1: Relativistic Volumetric Raymarching -> hdrFbo (GL_RGBA16F)
+                // PASS 1: Relativistic Volumetric Raymarching -> hdrFbo (Adaptive GL_RGBA16F)
                 // =========================================================================
                 GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, hdrFbo);
-                GlStateManager._viewport(0, 0, main.width, main.height);
+                GlStateManager._viewport(0, 0, hdrWidth, hdrHeight);
                 GL11.glDisable(GL11.GL_SCISSOR_TEST);
 
                 if (usePass1Scissor) {
@@ -501,11 +530,11 @@ public final class GargantuaPostProcessor {
                     GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
                 }
 
-                boolean runPass1 = !usePass1Scissor || (px1 > px0 && py1 > py0);
+                boolean runPass1 = !usePass1Scissor || (hdrPx1 > hdrPx0 && hdrPy1 > hdrPy0);
                 if (runPass1) {
                     if (usePass1Scissor) {
                         GL11.glEnable(GL11.GL_SCISSOR_TEST);
-                        GL11.glScissor(px0, py0, px1 - px0, py1 - py0);
+                        GL11.glScissor(hdrPx0, hdrPy0, hdrPx1 - hdrPx0, hdrPy1 - hdrPy0);
                     }
 
                     rayShader.setSampler("DepthSampler", depthSamplerId);
@@ -527,8 +556,8 @@ public final class GargantuaPostProcessor {
                     RenderSystem.setShader(() -> downShader);
                     for (int lvl = 0; lvl < BLOOM_LEVELS; lvl++) {
                         int srcTex = (lvl == 0) ? hdrTex : downTexs[lvl - 1];
-                        int srcW = (lvl == 0) ? main.width : mipWidths[lvl - 1];
-                        int srcH = (lvl == 0) ? main.height : mipHeights[lvl - 1];
+                        int srcW = (lvl == 0) ? hdrWidth : mipWidths[lvl - 1];
+                        int srcH = (lvl == 0) ? hdrHeight : mipHeights[lvl - 1];
 
                         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, downFbos[lvl]);
                         GlStateManager._viewport(0, 0, mipWidths[lvl], mipHeights[lvl]);
@@ -642,7 +671,7 @@ public final class GargantuaPostProcessor {
         }
     }
 
-    private static void ensureTargets(int width, int height) {
+    private static void ensureTargets(int width, int height, float hdrScale) {
         if (postTarget == null || postTarget.width != width || postTarget.height != height) {
             if (postTarget != null) postTarget.destroyBuffers();
             postTarget = new TextureTarget(width, height, false, Minecraft.ON_OSX);
@@ -655,21 +684,24 @@ public final class GargantuaPostProcessor {
             sceneCopy.setFilterMode(GL11.GL_LINEAR);
         }
 
-        if (hdrFbo == 0 || hdrWidth != width || hdrHeight != height) {
+        int targetHdrW = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeScaledDimension(width, hdrScale);
+        int targetHdrH = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeScaledDimension(height, hdrScale);
+
+        if (hdrFbo == 0 || hdrWidth != targetHdrW || hdrHeight != targetHdrH) {
             destroyHdrBuffers();
-            hdrWidth = width;
-            hdrHeight = height;
+            hdrWidth = targetHdrW;
+            hdrHeight = targetHdrH;
 
             int prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             int prevFbo = GL30.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
 
             hdrTex = GlStateManager._genTexture();
             hdrFbo = GL30.glGenFramebuffers();
-            initRgba16fTarget(hdrFbo, hdrTex, width, height);
+            initRgba16fTarget(hdrFbo, hdrTex, targetHdrW, targetHdrH);
 
             for (int lvl = 0; lvl < BLOOM_LEVELS; lvl++) {
-                int mw = Math.max(1, width >> (lvl + 1));
-                int mh = Math.max(1, height >> (lvl + 1));
+                int mw = Math.max(1, targetHdrW >> (lvl + 1));
+                int mh = Math.max(1, targetHdrH >> (lvl + 1));
                 mipWidths[lvl] = mw;
                 mipHeights[lvl] = mh;
 

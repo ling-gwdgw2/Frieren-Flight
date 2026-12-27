@@ -509,11 +509,11 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                 if (wFade > 0.008F) {
                     float crownFade = wFade * (1.0F - smoothstep(0.42F, 0.82F, wp));
                     if (crownFade > 0.01F) {
-                        int crownCount = 32;
+                        int crownCount = 24;
                         double crownR = domeRadius * (0.54 + 0.22 * wp);
                         double crownY = domeRadius * (0.72 + 0.54 * wp);
-                        double cHalfW = domeRadius * (0.19 + 0.09 * wp);
-                        double cHalfH = domeRadius * (0.082 + 0.042 * wp);
+                        double cHalfW = domeRadius * (0.19 + 0.09 * wp) * 1.08;
+                        double cHalfH = domeRadius * (0.082 + 0.042 * wp) * 1.08;
                         for (int i = 0; i < crownCount; i++) {
                             float hj = hashFloat(seed + i * 31 + 101);
                             float hw = hashFloat(seed + i * 43 + 113);
@@ -531,11 +531,11 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                         }
                     }
 
-                    int waistCount = 38;
+                    int waistCount = 30;
                     double beltR = domeRadius * (0.94 + 0.44 * Math.pow(wp, 0.68));
                     double waistY = domeRadius * (0.35 + 0.14 * wp);
-                    double halfW = domeRadius * (0.22 + 0.10 * wp);
-                    double halfH = domeRadius * (0.095 + 0.044 * wp);
+                    double halfW = domeRadius * (0.22 + 0.10 * wp) * 1.08;
+                    double halfH = domeRadius * (0.095 + 0.044 * wp) * 1.08;
                     for (int i = 0; i < waistCount; i++) {
                         float hj = hashFloat(seed + i * 23 + 211);
                         float hw = hashFloat(seed + i * 37 + 223);
@@ -562,10 +562,10 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                 float dp = Mth.clamp((safeDt - 1.5F) / 186.5F, 0.0F, 1.0F);
                 float dFade = smoothstep(dp / 0.04F) * (1.0F - smoothstep((dp - 0.54F) / 0.46F));
                 if (dFade > 0.008F) {
-                    int puffCount = 64;
+                    int puffCount = 48;
                     double wallR = visualR * (0.56 + 1.58 * Math.pow(dp, 0.50));
-                    double halfW = visualR * (0.22 + 0.18 * smoothstep(dp / 0.36F));
-                    double halfH = visualR * (0.090 + 0.098 * smoothstep(dp / 0.50F));
+                    double halfW = visualR * (0.22 + 0.18 * smoothstep(dp / 0.36F)) * 1.08;
+                    double halfH = visualR * (0.090 + 0.098 * smoothstep(dp / 0.50F)) * 1.08;
                     for (int i = 0; i < puffCount; i++) {
                         float hj = hashFloat(seed + i * 19 + 307);
                         float hw = hashFloat(seed + i * 41 + 317);
@@ -585,12 +585,12 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                 }
             }
 
-            // 26 Wispy Soot-Smoke Trails launching outward through the fireball (Type 0.50, dt = 1.5..124)
+            // 20 Wispy Soot-Smoke Trails launching outward through the fireball (Type 0.50, dt = 1.5..124)
             if (safeDt >= 1.5F && safeDt < 124.0F) {
                 float sp = (safeDt - 1.5F) / 122.5F;
                 float smokeAlpha = smoothstep(sp / 0.08F) * (1.0F - smoothstep(0.45F, 0.94F, sp));
                 float tSec = safeDt * 0.032F;
-                int chunkCount = 26;
+                int chunkCount = 20;
                 for (int i = 0; i < chunkCount; i++) {
                     float h1 = hashFloat(seed + i * 29 + 401);
                     float h2 = hashFloat(seed + i * 47 + 409);
@@ -602,7 +602,7 @@ public class ExplosionMagicRenderer extends EntityRenderer<ExplosionMagicEntity>
                     double gz = Math.sin(ang) * (visualR * 0.24 + vH * tSec / (1.0 + tSec * 0.60));
                     double gy = 1.2 + vU * tSec - 0.5 * 9.5 * tSec * tSec;
                     if (gy < 0.25) continue;
-                    double cSz = 0.70 + 0.90 * h1 + sp * 0.80;
+                    double cSz = (0.70 + 0.90 * h1 + sp * 0.80) * 1.08;
                     Vec3 scPos = relTarget.add(gx, gy, gz);
                     emitBillboardQuad(dustVc, mat, scPos, camRight, camUp, cSz * 1.15, cSz * 0.92, sp, h2, 0.50F, smokeAlpha * 0.45F);
                 }

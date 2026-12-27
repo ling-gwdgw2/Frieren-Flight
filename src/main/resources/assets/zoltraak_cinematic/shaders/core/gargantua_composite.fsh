@@ -251,7 +251,9 @@ void main() {
             return;
         }
     } else if (blastProg >= 0.045) {
-        float blastCullBound = max(bloomBound, shockR + max(4.5, 0.14 * holeDistUnits));
+        float jetStretchCull = pow(max(clamp(blastProg / 0.20, 0.0, 1.0), 1.0e-5), 0.42);
+        float jetCullBound = (blastProg < 0.62) ? (mix(2.5, 24.0, jetStretchCull) * baseScale + 3.0) : 0.0;
+        float blastCullBound = max(max(bloomBound, jetCullBound), shockR * 1.32 + max(4.5, 0.14 * holeDistUnits));
         if (holeDistUnits > blastCullBound) {
             bool outOfBlast = (along <= 0.0 || impactR >= blastCullBound * 1.15);
             bool occludedInFront = (!isActualSky && along > 0.0 && sceneDistance < (along - blastCullBound * uScale));
@@ -275,7 +277,8 @@ void main() {
     float lensFrontFade = smoothstep(-0.25 * boundRadius, 0.35 * boundRadius, along / uScale);
     float edgeFade = (1.0 - smoothstep(boundRadius * 0.24, boundRadius * 0.96, impactR)) * lensFrontFade;
     float rSafe = max(impactR, photonR * 0.92);
-    float gravWeight = isBlasting ? (1.0 - smoothstep(0.0, 0.14, blastProg)) * 1.45 : (1.0 + 0.55 * crit * crit);
+    float vacuumFreeze = isBlasting ? 0.0 : smoothstep(0.86, 1.0, crit);
+    float gravWeight = isBlasting ? (1.0 - smoothstep(0.0, 0.14, blastProg)) * 1.45 : (1.0 + 0.55 * crit * crit + 0.75 * vacuumFreeze);
     float bendAngle = (1.35 * horizonR / (rSafe * rSafe + 0.08)
                      + 0.48 * (horizonR * horizonR) / max(rSafe * rSafe * rSafe, 0.02))
                      * edgeFade * openFactor * lensMult * gravWeight;
@@ -417,8 +420,11 @@ void main() {
     // Hermite S-curve contrast
     color = mix(color, color * color * (3.0 - 2.0 * color), vec3(1.0));
 
-    // Warm channel power grading (preserves fiery amber-orange outer dust & white-gold core without turning dim haze purple)
-    color = pow(max(color, vec3(1.0e-6)), vec3(1.02, 1.12, 1.28)) * step(vec3(1.0e-6), color);
+    // Highlight-preserving warm channel grading: keeps outer amber-crimson dust warm while letting
+    // approaching Doppler highlights, Act 3 violet-blue criticality, and Act 4 blue-white polar jets shine vividly
+    float preGradeLuma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    vec3 gradePow = mix(vec3(1.02, 1.12, 1.28), vec3(1.00, 1.03, 1.06), smoothstep(0.42, 0.90, preGradeLuma));
+    color = pow(max(color, vec3(1.0e-6)), gradePow) * step(vec3(1.0e-6), color);
     vec3 preLift = saturateVec3(color * 1.02);
 
     // Smooth filmic gamma lift that keeps faint outer haze transparent against the Minecraft sky
@@ -438,16 +444,19 @@ void main() {
     float holePresence = clamp(max(gradedHole.r, max(gradedHole.g, gradedHole.b)), 0.0, 1.0);
     vec3 composite = behindEffect * (1.0 - holePresence * 0.85) + gradedHole;
 
-    // Act 4 brief 4-frame Impact Frame snap (high-contrast optical glint at detonation core, fades before obscuring wave)
+    // Act 4 brief 4-frame Sakuga Blue-White Impact Snap (crisp high-contrast flash at detonation core)
     if (isBlasting && blastProg < 0.038 && singularityVisible) {
         float impT = clamp(blastProg / 0.038, 0.0, 1.0);
         float impEnv = sin(impT * 3.14159265) * pow(max(1.0 - impT, 1.0e-5), 0.65);
-        float impR = impactR / 1.4;
-        float radialGlint = 0.04;
+        float impR = impactR / 1.55;
+        float radialGlint = 0.05;
         if (along > 0.0) {
             radialGlint = exp(-(impR * impR));
         }
-        composite = composite * (1.0 + impEnv * 0.22) + vec3(0.42, 0.46, 0.56) * (impEnv * radialGlint * 0.35);
+        float impLuma = dot(composite, vec3(0.2126, 0.7152, 0.0722));
+        vec3 sakugaTint = mix(vec3(0.06, 0.10, 0.18), vec3(0.95, 1.02, 1.18), smoothstep(0.18, 0.72, impLuma));
+        composite = mix(composite, sakugaTint, impEnv * 0.42 * (0.35 + 0.65 * radialGlint));
+        composite = composite * (1.0 + impEnv * 0.28) + vec3(0.55, 0.72, 1.05) * (impEnv * radialGlint * 0.42);
     }
 
     composite = clamp(composite, vec3(0.0), vec3(1.0));
@@ -464,10 +473,12 @@ void main() {
         finalOut = mix(finalScene, composite, clamp(revealWeight, 0.0, 1.0));
     }
 
-    // Act 3 optical periphery compression (radial, applied once on final entity pass, never compounded)
+    // Act 3 optical periphery compression + final 5-tick Vacuum Freeze inhale (never compounded)
     if (vignetteCrit > 0.01) {
         float vigDist = smoothstep(0.45, 1.38, length(vUv * 2.0 - 1.0));
-        finalOut *= (1.0 - 0.34 * vignetteCrit * vignetteCrit * vigDist);
+        float vigVacuum = smoothstep(0.86, 1.0, vignetteCrit);
+        float vigStrength = 0.34 * vignetteCrit * vignetteCrit + 0.24 * vigVacuum;
+        finalOut *= (1.0 - clamp(vigStrength, 0.0, 0.58) * vigDist);
     }
 
     fragColor = vec4(clamp(finalOut, vec3(0.0), vec3(1.0)), 1.0);

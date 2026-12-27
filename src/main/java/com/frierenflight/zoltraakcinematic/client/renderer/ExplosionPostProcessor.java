@@ -52,8 +52,10 @@ public final class ExplosionPostProcessor {
     private static final float[] SCRATCH_CLEAR_COLOR = new float[4];
 
     public record ExplosionLightInfo(
+            Vec3 startWorld,
             Vec3 blastWorld,
             Vec3 skyApexWorld,
+            double baseRadius,
             float visualRadius,
             float chargeIntensity,
             float normTime,
@@ -187,6 +189,18 @@ public final class ExplosionPostProcessor {
         }
         float distFactor = (float) Math.pow(Mth.clamp(1.0 - dist / maxDist, 0.0, 1.0), 0.72);
 
+        boolean isShaderPack = ShaderCompatibility.useFullDetailPass();
+        boolean wantWorldGlow = !ZoltraakLightBridge.isNativeTerrainLightingActive()
+                && ZoltraakCinematicClientConfig.isWorldGlowActive(isShaderPack);
+        boolean impactEnabled = ZoltraakCinematicClientConfig.isScreenFlashEnabled();
+        boolean hasShockOrHeat = job.dt >= 0.0f && job.dt < 95.0f;
+        boolean hasMieGlow = job.dt >= 0.0f && job.blastProgress < 0.88f;
+        boolean hasEclipseOrTension = job.chargeIntensity > 0.32f || (job.normTime >= 0.0f && job.dt < 12.0f);
+        boolean hasImpact = impactEnabled && job.dt >= 0.0f && job.dt < 4.5f;
+        if (!wantWorldGlow && !hasShockOrHeat && !hasMieGlow && !hasEclipseOrTension && !hasImpact) {
+            return;
+        }
+
         int prevReadFbo = GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int prevDrawFbo = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
@@ -210,7 +224,6 @@ public final class ExplosionPostProcessor {
             if (prevStencil) GL11.glDisable(GL11.GL_STENCIL_TEST);
             RenderSystem.colorMask(true, true, true, true);
 
-            boolean isShaderPack = ShaderCompatibility.useFullDetailPass();
             int irisDepthTex = ShaderCompatibility.getShaderDepthTexture();
             int activeDrawFbo = isShaderPack ? main.frameBufferId : ((prevDrawFbo != 0) ? prevDrawFbo : main.frameBufferId);
 
@@ -293,13 +306,12 @@ public final class ExplosionPostProcessor {
             }
 
             float bloomScale = ZoltraakCinematicClientConfig.getExplosionGlow();
-            float flashStrength = ZoltraakCinematicClientConfig.isScreenFlashEnabled()
+            float flashStrength = impactEnabled
                     ? ZoltraakCinematicClientConfig.getFlashStrength()
                     : 0.0f;
-            float worldGlowFlag = (!ZoltraakLightBridge.isNativeTerrainLightingActive()
-                    && ZoltraakCinematicClientConfig.isWorldGlowActive(isShaderPack)) ? 1.0f : 0.0f;
+            float worldGlowFlag = wantWorldGlow ? 1.0f : 0.0f;
             float caFlag = ZoltraakCinematicClientConfig.isColorFringeEnabled() ? 1.0f : 0.0f;
-            float impactFlag = ZoltraakCinematicClientConfig.isScreenFlashEnabled() ? 1.0f : 0.0f;
+            float impactFlag = impactEnabled ? 1.0f : 0.0f;
 
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
@@ -397,8 +409,12 @@ public final class ExplosionPostProcessor {
                 target = entPos;
             }
             double radius = uninitializedSync ? ZoltraakCinematicConfig.getExplosionRadius() : best.getRadius();
+            Vec3 startPos = best.getStartPos();
+            if (startPos == null || startPos.distanceToSqr(target) > 256.0 * 256.0) {
+                startPos = null;
+            }
             Vec3 apex = target.add(0.0, ExplosionMagicRenderer.getSkyApexHeight(radius), 0.0);
-            return new ExplosionLightInfo(target, apex, (float) (radius * domeScale), 0.0F, t, dt, blastProg);
+            return new ExplosionLightInfo(startPos, target, apex, radius, (float) (radius * domeScale), 0.0F, t, dt, blastProg);
         }
 
         ExplosionChargeRenderer.ChargePostAnchor charge = ExplosionChargeRenderer.getStrongestChargeAnchor(mc, partial);
@@ -406,22 +422,22 @@ public final class ExplosionPostProcessor {
             Vec3 target = charge.targetWorld();
             double radius = charge.radius();
             Vec3 apex = target.add(0.0, ExplosionMagicRenderer.getSkyApexHeight(radius), 0.0);
-            return new ExplosionLightInfo(target, apex, (float) (radius * domeScale), charge.progress(), -1.0F, -10.0F, -1.0F);
+            return new ExplosionLightInfo(null, target, apex, radius, (float) (radius * domeScale), charge.progress(), -1.0F, -10.0F, -1.0F);
         }
         return null;
     }
 
     /**
-     * Resolves ALL simultaneously active Explosion entities and channeling anchors for multi-light
-     * external Shader Light Bridge mods (deduplicating any charge anchor overlapping an active entity).
+     * Resolves ALL simultaneously active {@link ExplosionMagicEntity} detonation instances for
+     * external Shader Light Bridge mods (charge magic circles are emitted separately with full
+     * caster + staff + sky anchors via {@link ExplosionChargeRenderer#getAllActiveBridgeLights}).
      */
-    static List<ExplosionLightInfo> resolveAllActiveLightInfos(Minecraft mc, Vec3 camPos, float partial, float domeScale) {
+    static List<ExplosionLightInfo> resolveActiveEntityLightInfos(Minecraft mc, float partial, float domeScale) {
         List<ExplosionMagicEntity> active = ExplosionMagicRenderer.getActiveClientEntities(mc, partial);
-        List<ExplosionChargeRenderer.ChargePostAnchor> charges = ExplosionChargeRenderer.getAllActiveChargeAnchors(mc, partial);
-        if (active.isEmpty() && charges.isEmpty()) {
+        if (active.isEmpty()) {
             return java.util.Collections.emptyList();
         }
-        List<ExplosionLightInfo> out = new java.util.ArrayList<>(active.size() + charges.size());
+        List<ExplosionLightInfo> out = new java.util.ArrayList<>(active.size());
         for (int i = 0; i < active.size(); i++) {
             ExplosionMagicEntity exp = active.get(i);
             if (exp == null || exp.isRemoved()) continue;
@@ -437,26 +453,12 @@ public final class ExplosionPostProcessor {
                 target = entPos;
             }
             double radius = uninitializedSync ? ZoltraakCinematicConfig.getExplosionRadius() : exp.getRadius();
-            Vec3 apex = target.add(0.0, ExplosionMagicRenderer.getSkyApexHeight(radius), 0.0);
-            out.add(new ExplosionLightInfo(target, apex, (float) (radius * domeScale), 0.0F, t, dt, blastProg));
-        }
-
-        int entityCount = out.size();
-        for (int i = 0; i < charges.size(); i++) {
-            ExplosionChargeRenderer.ChargePostAnchor charge = charges.get(i);
-            if (charge == null || charge.progress() <= 0.28F) continue;
-            Vec3 target = charge.targetWorld();
-            boolean overlapsEntity = false;
-            for (int e = 0; e < entityCount; e++) {
-                if (out.get(e).blastWorld().distanceToSqr(target) < 16.0) {
-                    overlapsEntity = true;
-                    break;
-                }
+            Vec3 startPos = exp.getStartPos();
+            if (startPos == null || startPos.distanceToSqr(target) > 256.0 * 256.0) {
+                startPos = null;
             }
-            if (overlapsEntity) continue;
-            double radius = charge.radius();
             Vec3 apex = target.add(0.0, ExplosionMagicRenderer.getSkyApexHeight(radius), 0.0);
-            out.add(new ExplosionLightInfo(target, apex, (float) (radius * domeScale), charge.progress(), -1.0F, -10.0F, -1.0F));
+            out.add(new ExplosionLightInfo(startPos, target, apex, radius, (float) (radius * domeScale), 0.0F, t, dt, blastProg));
         }
         return out;
     }

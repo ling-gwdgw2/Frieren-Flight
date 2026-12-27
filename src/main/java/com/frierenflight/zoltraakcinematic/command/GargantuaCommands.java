@@ -35,24 +35,12 @@ public class GargantuaCommands {
 
         dispatcher.register(Commands.literal("gargantua")
                 .requires(source -> source.hasPermission(2))
-                .executes(context -> spawnGargantua(context.getSource()))
-                .then(Commands.literal("night")
-                        .executes(context -> setNightTime(context.getSource()))));
+                .executes(context -> spawnGargantua(context.getSource())));
 
         dispatcher.register(Commands.literal("zoltraak")
                 .then(Commands.literal("gargantua")
                         .requires(source -> source.hasPermission(2))
-                        .executes(context -> spawnGargantua(context.getSource()))
-                        .then(Commands.literal("night")
-                                .executes(context -> setNightTime(context.getSource())))));
-    }
-
-    private static int setNightTime(CommandSourceStack source) {
-        if (!(source.getLevel() instanceof ServerLevel serverLevel)) return 0;
-        com.frierenflight.zoltraakcinematic.spell.GargantuaSpell.applyNightTimeOnActivation(serverLevel, true);
-        source.sendSuccess(() -> Component.literal("§d[Zoltraak] §fSet world time to night ("
-                + com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getNightTimeTicks() + ")."), true);
-        return 1;
+                        .executes(context -> spawnGargantua(context.getSource()))));
     }
 
     private static int spawnGargantua(CommandSourceStack source) {
@@ -106,8 +94,6 @@ public class GargantuaCommands {
                 spellPower = (float) (500.0 * schoolHolder.get().getPowerFor(caster));
             }
         }
-
-        com.frierenflight.zoltraakcinematic.spell.GargantuaSpell.applyNightTimeOnActivation(serverLevel, false);
 
         GargantuaEntity blackHole = new GargantuaEntity(serverLevel, caster, pos, spinAxis, spellPower);
         serverLevel.addFreshEntity(blackHole);

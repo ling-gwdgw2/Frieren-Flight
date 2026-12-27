@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Cinematic Zoltraak (一般攻撃魔法 - ゾルトラーク), Defensive Magic, Flight, Explosion Magic &amp; Relativistic Black Hole Spells for Iron's Spells 'n Spellbooks</strong><br>
-  <em>เวอร์ชัน 2.0.3 — รองรับทั้ง Minecraft NeoForge 1.21.1 และ Forge 1.20.1 พร้อมเอนจินเรนเดอร์และ GLSL 150 Shaders ในตัว 100%</em>
+  <em>เวอร์ชัน 3.0.0 — รองรับทั้ง Minecraft NeoForge 1.21.1 และ Forge 1.20.1 พร้อมเอนจินเรนเดอร์และ GLSL 150 Shaders ในตัว 100%</em>
 </p>
 
 <p align="center">
@@ -24,11 +24,11 @@
 
 **Zoltraak: Cinematic Edition** (`zoltraak_cinematic`) is a non-commercial fan modification inspired by *Sousou no Frieren* (*Frieren: Beyond Journey's End*) and *KonoSuba: God's Blessing on This Wonderful World!*, built on top of **Iron's Spells 'n Spellbooks** for **NeoForge 1.21.1** and **Forge 1.20.1**.
 
-In v2.0.0, all rendering, camera choreography, shaders, and audio run completely standalone without external particle-engine dependencies:
-- **Procedural Vector Geometry (Blaze3D & JOML)**: Real-time dynamic ribbons, tapered cylinders, 24-circle barrage arrays, layered blast debris/embers, and Class-I Frequency-7 geodesic shields (`492` cells / `1,470` edges).
-- **28 Original GLSL 150 Core Shaders (84 files)**: Dedicated vertex/fragment pipelines including a 4-pass `GL_RGBA16F` relativistic black hole pipeline (`gargantua`, `gargantua_bloom_down`, `gargantua_bloom_up`, `gargantua_composite`), lensing previews, photonic/abyssal beams, pyroclastic impact domes (`zoltraak_blast_dome`, `zoltraak_pyroclast`), stylized Explosion Magic pipelines (`explosion_dome`, `explosion_dust_wave`, `explosion_post`, `explosion_pyroclast`, `explosion_vortex_ring`), hexagonal barriers, shockwaves, and unsealing rituals.
-- **Iris / Oculus & Sodium / Embeddium Compatibility**: Automatic shader-pack detection with deferred emissive passes (`ShaderCompatibility`, `ZoltraakRenderPass`) plus native Video Settings integration for **Sodium** (NeoForge 1.21.1) and **Embeddium** (Forge 1.20.1).
-- **Keyframe Camera Rig & Custom Anime Audio Suite**: Smooth cutscene camera control (`CinematicRigController`) and **11** custom Mono 44.1 kHz `.ogg` sound assets covering Zoltraak, Gargantua, and Explosion phases (`17` sound events total, with Qual boss events using vanilla sounds), with full **English (`en_us`) & Thai (`th_th`)** localization (`244` keys).
+In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run completely standalone without external particle-engine dependencies:
+- **Procedural Vector Geometry (Blaze3D & JOML)**: Real-time dynamic ribbons, tapered cylinders, 6-layer Z-parallax procedural SDF magic circles, wide 24-circle barrage arrays, layered blast debris/embers, and Class-I Frequency-7 geodesic shields (`492` cells / `1,470` edges).
+- **29 Original GLSL 150 Core Shaders (87 files)**: Studio MADHOUSE-inspired 4-layer HDR cel-glow beams, 24 fps 4-stage motion choreography + Sakuga impact frame post-processor (`zoltraak_impact_frame`), 4-pass `GL_RGBA16F` relativistic black hole pipeline (`gargantua`, `gargantua_bloom_down`, `gargantua_bloom_up`, `gargantua_composite`), lensing previews, pyroclastic impact domes (`zoltraak_blast_dome`, `zoltraak_pyroclast`), stylized Explosion Magic pipelines (`explosion_dome`, `explosion_dust_wave`, `explosion_post`, `explosion_pyroclast`, `explosion_vortex_ring`), hexagonal barriers, shockwaves, and unsealing rituals.
+- **Universal `AFTER_LEVEL` Rendering, Iris/Oculus & Arcane Light Bridge ABI v2.0**: Universal deferred rendering prevents Vanilla water, ice, clouds, weather, and Fabulous! Graphics from occluding spells; automatic Iris/Oculus Dual-Pass Emissive Bridge (`ShaderCompatibility`, `ZoltraakRenderPass`), native Video Settings integration for **Sodium** (NeoForge 1.21.1) and **Embeddium** (Forge 1.20.1), and optional Zero-GC **Arcane Light Bridge (`1.1.0+`)** soft-depend streaming physically calibrated `POINT` / `CAPSULE` / `SPOT` / `RING` / `DISC` PBR lights, 3D voxel shadows, and water reflections directly to supported shaderpacks.
+- **Keyframe Camera Rig & Custom Anime Audio Suite**: Smooth cutscene camera control (`CinematicRigController`) and **11** custom Mono 44.1 kHz `.ogg` sound assets covering Zoltraak, Gargantua, and Explosion phases (`17` sound events total, with Qual boss events using vanilla sounds), with full **English (`en_us`) & Thai (`th_th`)** localization (`245` keys).
 
 ---
 
@@ -43,8 +43,8 @@ In v2.0.0, all rendering, camera choreography, shaders, and audio run completely
 | `corrupted_barrage` | **Corrupted Zoltraak: Rapid Barrage** | `ordinary_magic` | Dark-matter **24-circle** rapid barrage designed to pressure barriers and wither targets. |
 | `defense` | **Defensive Magic (防御魔法)** | `ordinary_magic` | Deploys a hexagonal magic shield in front of the caster, or a **360° Geodesic Dome** when sneaking/double-pressing, while still allowing offensive casting. |
 | `flight` | **Flight Magic (飛行魔法)** | `ordinary_magic` | Free 3D aerial flight with dynamic mana consumption based on altitude and sprint speed, HUD readout, and camera turn-tilt. |
-| `gargantua` | **Gargantua: Event Horizon** | `black_hole` | 4.0-second incantation summoning a supermassive black hole with gravitational light bending, accretion disk, debris pull, and collapse detonation. |
-| `explosion` | **Explosion Magic** | `irons_spellbooks:fire` | 5.5-second Crimson Demon-style incantation channeling stacked sky vortex rings before unleashing a sky strike, sunburst blast dome, volcanic crater, full mana drain, and brief exhaustion. |
+| `gargantua` | **Gargantua: Event Horizon** | `black_hole` | 4.0-second incantation summoning a supermassive black hole rendered with an **Adaptive Schwarzschild Geodesic** engine (zero grain, seamless edge-on parallax, fixed `8.0°` horizon-level tilt, 2-phase Keplerian flow), entity/projectile/item pull (zero terrain/time mutation), and an **Analytic Relativistic Hypernova** detonation with helical GRB polar jets. |
+| `explosion` | **Explosion Magic** | `irons_spellbooks:fire` | 5.5-second Crimson Demon-style incantation channeling stacked sky vortex rings before unleashing a sky strike, sunburst blast dome, optional volcanic crater (`false` by default), full mana drain, and brief exhaustion. |
 
 ### 2. Boss Encounter & Unsealing Ritual
 - **Qual, Elder Sage of Corruption (`qual_boss`)**: Multi-phase aerial boss (`2000` base HP + player scaling) featuring 4-tier combat AI (`QualCataclysmicGoal`, `QualAntiBarrierGoal` with anti-shield Shadow Blink, `QualCombatGoal`, `QualFollowPlayerGoal`).
@@ -55,10 +55,10 @@ In v2.0.0, all rendering, camera choreography, shaders, and audio run completely
 - **Curios Relics**: `Ring of the Mirror Lotus` (`mirror_lotus_ring`), `Mana Concealment Pendant` (`mana_concealment_pendant`), `Qual's Core of Corruption` (`corruption_core`), `Chronos Time Watch` (`chronos_dilatation_watch` — activates a Time Dilation Field)
 - **Progression & Utility**: `Horn of Corruption` (`horn_of_corruption`), `Scroll of Black Hole` (`gargantua_scroll`), `Qual's Sealing Stone` (`qual_sealing_stone`), `Qual Spawn Egg` (`qual_spawn_egg`)
 
-### 4. Visual Settings Studio & Configuration (`96` Options: `34` Client + `62` Common/Server)
-- **In-Game Client Settings (Real-Time — `zoltraak_cinematic-client.toml`)**: Press `\` (**Backslash**, chosen to avoid colliding with Iris's default `K` key) or open **Mods → Zoltraak → Config** (or **Video Settings → Zoltraak** on **Sodium** / **Embeddium**) to tune first-person barrier/circle visibility (`CENTER_FADE` / `MINIMAL` / `EDGE_ONLY` / `FULL`), per-spell glow brightness (`0%–200%`), Gargantua raymarch quality (`Low 32` to `Ultra 128`), Explosion particle/flare counts, screen flashes, camera shake, cutscenes, and mod sound volume live without restarting.
-- **Gameplay & Server Balance (`zoltraak_cinematic-common.toml`)**: Configure spell damage, block breaking / anti-griefing, Gargantua block reconstruction, Flight mana scaling & auto-fly, Barrier durability, Qual boss stats, relic bonuses, and Explosion crater depth in `config/zoltraak_cinematic-common.toml`.
-- **Need help with config options?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player & server-admin guide covering all `96` options, ready-to-use presets (Performance, Eye Comfort, Shaders, Safe SMP / Anti-Grief, Relaxed Flight), and an FAQ!
+### 4. Visual Settings Studio & Configuration (`93` Options: `34` Client + `59` Common/Server)
+- **In-Game Client Settings (Real-Time — `zoltraak_cinematic-client.toml`)**: Press `\` (**Backslash**, chosen to avoid colliding with Iris's default `K` key) or open **Mods → Zoltraak → Config** (or **Video Settings → Zoltraak** on **Sodium** / **Embeddium**) to tune first-person barrier/circle visibility (`CENTER_FADE` / `MINIMAL` / `EDGE_ONLY` / `FULL`), per-spell glow brightness (`0%–200%`), Gargantua raymarch quality (`Low` to `Ultra`, 100% native full-res across all tiers), Explosion particle/flare counts, screen flashes, camera shake, cutscenes, and mod sound volume live without restarting.
+- **Gameplay & Server Balance (`zoltraak_cinematic-common.toml`)**: Configure spell damage, Zoltraak charge telegraph (`beamChargeTicks`), optional block breaking (`beamBreakBlocks` & `explosionBreakBlocks` default to `false` to protect builds; Zoltraak penetrates `2–4` solid blocks via `beamBreakDepth` when enabled; Gargantua never destroys blocks or alters server world time), Flight mana scaling & auto-fly, Barrier durability, Qual boss stats, relic bonuses, and Explosion crater depth in `config/zoltraak_cinematic-common.toml`.
+- **Need help with config options?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player & server-admin guide covering all `93` options, ready-to-use presets (Performance, Eye Comfort, Shaders, Safe SMP / Anti-Grief, Relaxed Flight), and an FAQ!
 
 ---
 
@@ -96,7 +96,6 @@ All spells integrate directly with **Iron's Spells 'n Spellbooks** progression (
 ### Operator Commands (Permission Level 2)
 - `/singularity` or `/zoltraak singularity` — Summons a Gargantua black hole at your crosshair target.
 - `/gargantua` or `/zoltraak gargantua` — Summons a Gargantua black hole at your crosshair target.
-- `/gargantua night` or `/zoltraak gargantua night` — Sets the world time to night for optimal black hole & shader visibility.
 
 ---
 
@@ -105,8 +104,8 @@ All spells integrate directly with **Iron's Spells 'n Spellbooks** progression (
 ### Supported Targets
 | Platform | Minecraft | Mod Loader | Output Artifact |
 | :--- | :---: | :---: | :--- |
-| **NeoForge** | `1.21.1` | NeoForge `21.1+` | `zoltraak_cinematic-neoforge-1.21.1-2.0.3.jar` |
-| **Forge** | `1.20.1` | Forge `47+` | `zoltraak_cinematic-forge-1.20.1-2.0.3.jar` |
+| **NeoForge** | `1.21.1` | NeoForge `21.1+` | `zoltraak_cinematic-neoforge-1.21.1-3.0.0.jar` |
+| **Forge** | `1.20.1` | Forge `47+` | `zoltraak_cinematic-forge-1.20.1-3.0.0.jar` |
 
 ### Dependencies
 - **Required**:
@@ -115,6 +114,7 @@ All spells integrate directly with **Iron's Spells 'n Spellbooks** progression (
   - [Curios API](https://www.curseforge.com/minecraft/mc-mods/curios) *(for Curio ring, necklace, charm, and spellbook slots)*
 - **Optional / Supported**:
   - **Iris** / **Oculus** Shaders
+  - **Arcane Light Bridge (`1.1.0+`)** *(optional companion mod — automatically enables native HDR PBR terrain lighting, 3D voxel shadows, and water/glass reflections across all spells via GPU ABI v2.0 with Zero-GC direct streaming and automatic fallback when absent)*
   - **Sodium** (native config integration on NeoForge 1.21.1) & **Embeddium** (native config integration on Forge 1.20.1)
 
 ### Installation Steps
@@ -145,7 +145,7 @@ python build_multiloader.py --target forge --verify
 # Run the full verification suite standalone on existing JARs (ASM bytecode/Mixin links, shaders, config parity, Python + Java unit tests)
 python build_multiloader.py --test
 
-# Run fast Python (23) + Pure-Java (35) unit tests without rebuilding Forge
+# Run fast Python (24) + Pure-Java (55) unit tests without rebuilding Forge
 python build_multiloader.py --unit-test
 python build_multiloader.py --python-tests
 ```
@@ -163,8 +163,8 @@ python build_multiloader.py --target neoforge --deploy --deploy-dir "path/to/ins
 
 ## Documentation / เอกสารประกอบในโปรเจกต์
 
-- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player & server-admin configuration guide explaining all `96` options (`client.toml` + `common.toml`), recommended presets, and FAQ.
-- **[`CHANGELOG.md`](CHANGELOG.md)**: Release history and detailed patch notes (v2.0.3, v2.0.2, v2.0.1 & v2.0.0).
+- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player & server-admin configuration guide explaining all `93` options (`client.toml` + `common.toml`), recommended presets, and FAQ.
+- **[`CHANGELOG.md`](CHANGELOG.md)**: Release history and detailed patch notes (v3.0.0, v2.0.3, v2.0.2, v2.0.1 & v2.0.0).
 - **[`ARCHITECTURE.md`](ARCHITECTURE.md)**: Technical architecture, rendering pipeline, dual-loader staging, verification/testing suite, and entity/shader diagrams.
 - **[`LICENSE`](LICENSE)**: Full proprietary license terms (`All Rights Reserved`) with explicit permissions and Thai summary.
 - **[`NOTICE.txt`](NOTICE.txt)**: Clean-room originality statement, asset/shader/audio inventory, third-party exceptions, and fan work disclaimer.

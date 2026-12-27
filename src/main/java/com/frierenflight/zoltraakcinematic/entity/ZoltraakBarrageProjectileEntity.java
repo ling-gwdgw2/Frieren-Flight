@@ -72,7 +72,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
             SynchedEntityData.defineId(ZoltraakBarrageProjectileEntity.class, EntityDataSerializers.BOOLEAN);
 
     public static final int MAX_LIFETIME = 35; // ~1.75 seconds flight time
-    private float damage = 8.5f;
+    private float damage = 0.35f;
     private Vec3 spawnOrigin;
     private float clientImpactAge = -1.0f;
     private boolean clientEffectsTriggered = false;
@@ -651,7 +651,8 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
                         if (spTarget == null) continue;
                         double dist = splashDists.get(entry.getKey());
                         float factor = (float) (1.0 - (dist / blastR));
-                        float splashDmg = Math.max(1.0f, splashBase * factor);
+                        float splashDmg = splashBase * factor;
+                        if (splashDmg <= 0.01f) continue;
                         net.minecraft.world.damagesource.DamageSource source = buildDamageSource(isPurple, shooter);
                         ZoltraakDamage.applyToHitEntity(candidate, spTarget, splashDmg, source, ModCinematicSchools.ORDINARY_MAGIC.get(), false);
                     }
@@ -706,19 +707,23 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
             net.minecraft.world.damagesource.DamageSource source = buildDamageSource(isPurple, shooter);
             boolean damaged = ZoltraakDamage.applyToHitEntity(rawHit, livingTarget, finalDamage, source, ModCinematicSchools.ORDINARY_MAGIC.get(), true);
 
-            // Stagger effect: cancel item use & disable shield when attack is effective
+            // Only Corrupted Barrage chips away at blocking vanilla shields (15% chance per bolt);
+            // avoid stopUsingItem() spam so targets can still heal/eat/drink during a multi-second barrage.
             if (damaged) {
-                if (livingTarget.isUsingItem()) {
-                    livingTarget.stopUsingItem();
-                }
-                if (livingTarget instanceof Player p && p.isBlocking()) {
+                if (isPurple && livingTarget instanceof Player p && p.isBlocking() && random.nextFloat() < 0.15f) {
                     p.disableShield();
                 }
 
-                // Extra human-killing debuff
+                // Extra human-killing debuff (refresh cleanly without resetting every tick)
                 if (isPurple) {
-                    livingTarget.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 0));
-                    livingTarget.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 30, 0));
+                    MobEffectInstance curWither = livingTarget.getEffect(MobEffects.WITHER);
+                    if (curWither == null || curWither.getDuration() < 20) {
+                        livingTarget.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 0));
+                    }
+                    MobEffectInstance curSlow = livingTarget.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+                    if (curSlow == null || curSlow.getDuration() < 12) {
+                        livingTarget.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 30, 0));
+                    }
                 }
             }
         }

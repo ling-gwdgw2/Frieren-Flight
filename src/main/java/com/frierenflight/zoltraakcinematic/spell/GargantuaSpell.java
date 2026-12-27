@@ -182,8 +182,8 @@ public class GargantuaSpell extends AbstractSpell {
     }
 
     /**
-     * Computes the 3D world-space Kerr spin axis (~5.8 deg Interstellar grazing angle + ~3.8 deg roll)
-     * relative to the caster's line of sight toward targetPos.
+     * Computes the horizon-level 3D world-space Kerr spin axis with a consistent fixed 8.0-degree tilt
+     * aligned to the caster's horizontal azimuth (independent of look pitch).
      */
     public static Vec3 computeSpinAxis(LivingEntity entity, Vec3 targetPos, float partialTicks) {
         return computeSpinAxis(entity.getEyePosition(partialTicks), entity.getViewVector(partialTicks), targetPos);
@@ -196,52 +196,9 @@ public class GargantuaSpell extends AbstractSpell {
         return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGargantuaSpinAxis(eyePos, lookVec, targetPos);
     }
 
-    /**
-     * Transitions world time to night when the Gargantua black hole spell is activated,
-     * preserving the day counter cleanly and immediately syncing connected clients.
-     *
-     * @param force true when invoked explicitly from a command; false when auto-triggered on spell activation.
-     */
-    public static void applyNightTimeOnActivation(ServerLevel serverLevel, boolean force) {
-        if (serverLevel == null) {
-            return;
-        }
-        if (!force && !com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isSetNightTimeEnabled()) {
-            return;
-        }
-
-        long targetMod = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getNightTimeTicks();
-        long currentDayTime = serverLevel.getDayTime();
-        long currentMod = Math.floorMod(currentDayTime, 24000L);
-        if (!force && currentMod >= 14000L && currentMod <= 22000L) {
-            // Already deep night: preserve existing nocturnal progression without skipping a day.
-            return;
-        }
-
-        long delta = Math.floorMod(targetMod - currentMod, 24000L);
-        long nextDayTime = currentDayTime + delta;
-
-        net.minecraft.server.MinecraftServer server = serverLevel.getServer();
-        if (server != null) {
-            for (ServerLevel lvl : server.getAllLevels()) {
-                lvl.setDayTime(nextDayTime);
-            }
-            boolean daylight = serverLevel.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DAYLIGHT);
-            server.getPlayerList().broadcastAll(
-                    new net.minecraft.network.protocol.game.ClientboundSetTimePacket(
-                            serverLevel.getGameTime(), nextDayTime, daylight),
-                    serverLevel.dimension()
-            );
-        } else {
-            serverLevel.setDayTime(nextDayTime);
-        }
-    }
-
     @Override
     public void onCast(Level level, int spellLevel, LivingEntity entity, CastSource castSource, MagicData playerMagicData) {
         if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
-            applyNightTimeOnActivation(serverLevel, false);
-
             Vec3 targetPos = computeTargetPosition(serverLevel, entity, 1.0f);
             Vec3 spinAxis = computeSpinAxis(entity, targetPos, 1.0f);
 

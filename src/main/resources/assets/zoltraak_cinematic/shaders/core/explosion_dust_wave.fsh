@@ -27,11 +27,9 @@ float valNoise2(vec2 p) {
 }
 
 float fbm2(vec2 p) {
-    float v = 0.54 * valNoise2(p);
-    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.05;
-    v += 0.30 * valNoise2(p);
-    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.08;
-    v += 0.16 * valNoise2(p);
+    float v = 0.65 * valNoise2(p);
+    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.06;
+    v += 0.35 * valNoise2(p);
     return v;
 }
 
@@ -67,9 +65,9 @@ void main() {
     }
     vec2 angDir = vec2(cos(angle), sin(angle));
 
-    // Domain-warped FBM creates billowing, non-oval vapor wisps surging UPWARD over time
-    float warpA = fbm2(baseShape * 2.3 + vec2(t * 0.22, -t * 0.24) + liveDrift + seedVal * 5.3);
-    float warpB = fbm2(baseShape * 3.8 + vec2(-t * 0.31, t * 0.27) - liveDrift * 0.8 + seedVal * 9.7);
+    // Fast 20-hash domain-warped FBM billowing vapor wisps surging UPWARD over time (2x faster than 3-oct x3)
+    float warpA = valNoise2(baseShape * 2.3 + vec2(t * 0.22, -t * 0.24) + liveDrift + seedVal * 5.3);
+    float warpB = valNoise2(baseShape * 3.8 + vec2(-t * 0.31, t * 0.27) - liveDrift * 0.8 + seedVal * 9.7);
     vec2 warpedPos = baseShape + vec2(warpA - 0.5, warpB - 0.5) * (0.28 + 0.16 * progress);
     float r = length(warpedPos);
 

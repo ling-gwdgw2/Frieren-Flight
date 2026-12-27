@@ -97,36 +97,27 @@ void main() {
     float rawDot = dot(E, V);
     float frontOnly = smoothstep(-0.04, 0.12, rawDot);
     float ndotv = clamp(abs(rawDot), 0.0, 1.0);
-
-    // 2-layer 3D domain warp for billowing organic plasma relief (computed before per-pixel discard for clean dFdx/dFdy)
-    vec3 q = L * 3.4 + vec3(0.0, -t * 0.45, 0.0);
-    vec3 warp = vec3(fbm3(q), fbm3(q + vec3(7.1, 3.3, 11.7)), fbm3(q + vec3(19.3, 5.1, 2.9))) - 0.5;
-    float nWobble = fbm3(q + warp * 0.85);
-    float boilCell = worley3(L * 4.4 + warp * 1.05 + vec3(0.0, -t * 0.52, 0.0));
-    float boilFine = worley3(L * 8.2 + warp * 0.65 + vec3(0.0, -t * 0.88, 0.0));
-    float cellular = clamp(boilCell * 0.68 + boilFine * 0.32, 0.0, 1.0);
+    // Compute derivative in uniform control flow before per-pixel discard
     float ndotvAA = clamp(fwidth(ndotv), 0.002, 0.075);
 
+    // Early backface discard before any 3D noise evaluation (cuts ~50% fragment work immediately)
     if (frontOnly < 0.02) discard;
 
-    // Organic boiling ground-root feathering: eliminates any flat knife-cut equator at terrain contact
-    float rootTurbulence = (nWobble * 0.58 + boilFine * 0.42 - 0.5) * 0.26;
-    float rootMerge = smoothstep(-0.20, 0.26, L.y + rootTurbulence)
-                    * smoothstep(0.0, 0.16, elev + (nWobble - 0.5) * 0.10);
-
-    // Organic turbulent outer limb feathering: dissolves hard sphere rim into the exterior blast corona
-    float innerLimbFade = smoothstep(0.02, 0.22 + (1.0 - cellular) * 0.18, ndotv);
-
-    // 1. Wide Exterior Volumetric Bloom Corona Shell (1.48x radius)
+    // 1. Wide Exterior Volumetric Bloom Corona Shell (1.48x radius) — fast 1x valNoise3 (8 hashes)
     if (shellLayer > 0.78) {
         float haloLife = 1.0 - smoothstep(0.36, 0.76, progress);
         if (haloLife < 0.005) discard;
+
+        float coronaNoise = valNoise3(L * 3.8 + vec3(0.0, -t * 0.55, 0.0));
+        float rootTurbulence = (coronaNoise - 0.5) * 0.24;
+        float rootMerge = smoothstep(-0.20, 0.26, L.y + rootTurbulence)
+                        * smoothstep(0.0, 0.16, elev + (coronaNoise - 0.5) * 0.10);
 
         float outsideLimb = clamp(ndotv / 0.73, 0.0, 1.0);
         float outsideGlow = (outsideLimb * outsideLimb) * smoothstep(0.0, 0.32, ndotv);
         float insideAtten = 1.0 - smoothstep(0.73, 0.95, ndotv) * 0.76;
         float baseGlow = outsideGlow * insideAtten;
-        float glowStrength = baseGlow * rootMerge * (0.80 + 0.32 * cellular);
+        float glowStrength = baseGlow * rootMerge * (0.80 + 0.32 * coronaNoise);
 
         vec3 crimsonOuter = vec3(1.06, 0.18, 0.02);
         vec3 amberBloom = vec3(1.22, 0.58, 0.08);
@@ -140,8 +131,14 @@ void main() {
         return;
     }
 
-    // 2. Fast Translucent Spherical Pressure Shockwave Dome (supersonic Mach wave shell)
+    // 2. Fast Translucent Spherical Pressure Shockwave Dome (supersonic Mach wave shell) — fast 1x valNoise3 (8 hashes)
     if (shellLayer > 0.35) {
+        float shockNoise = valNoise3(L * 6.4 + vec3(0.0, -t * 0.75, 0.0));
+        float rootTurbulence = (shockNoise - 0.5) * 0.22;
+        float rootMerge = smoothstep(-0.20, 0.26, L.y + rootTurbulence)
+                        * smoothstep(0.0, 0.16, elev + (shockNoise - 0.5) * 0.08);
+        float innerLimbFade = smoothstep(0.02, 0.22 + (1.0 - shockNoise) * 0.16, ndotv);
+
         float rimWidth = max(0.118, ndotvAA * 1.85);
         float rimDelta = (ndotv - 0.15) / rimWidth;
         float rimWave = exp(-rimDelta * rimDelta) * 0.86;
@@ -149,7 +146,7 @@ void main() {
         float doubleRipple = exp(-rippleDelta * rippleDelta) * 0.32;
         float shellFill = pow(max(1.0 - ndotv, 1.0e-5), 2.8) * 0.30;
         float shockFade = 1.0 - smoothstep(0.30, 0.96, progress);
-        float machShimmer = 0.90 + 0.16 * boilFine;
+        float machShimmer = 0.90 + 0.16 * shockNoise;
         float alpha = clamp((rimWave + doubleRipple + shellFill) * machShimmer * shockFade * rootMerge * innerLimbFade * frontOnly * fade * 0.72 * ColorModulator.a, 0.0, 1.0);
         if (alpha < 0.004) discard;
         vec3 col = mix(vec3(1.06, 0.68, 0.26), vec3(1.34, 1.28, 1.14), clamp(rimWave, 0.0, 1.0));
@@ -157,14 +154,29 @@ void main() {
         return;
     }
 
-    // 3. Boiling Cel-Shaded Cellular Fireball Core (no beachball vertical stripes!)
+    // 3. Boiling Cel-Shaded Cellular Fireball Core (1x fbm3 + analytic curl warp + 2x worley3 + 1x valNoise3)
+    vec3 q = L * 3.4 + vec3(0.0, -t * 0.45, 0.0);
+    float nWobble = fbm3(q);
+    vec3 warp = sin(q.yzx * 1.45 + vec3(0.0, 2.094, 4.189)) * 0.32 + vec3(nWobble - 0.5) * 0.45;
+    float boilCell = worley3(L * 4.4 + warp + vec3(0.0, -t * 0.52, 0.0));
+    float boilFine = valNoise3(L * 8.6 + warp * 0.65 + vec3(0.0, -t * 0.88, 0.0));
+    float cellular = clamp(boilCell * 0.70 + boilFine * 0.30, 0.0, 1.0);
+
+    // Organic boiling ground-root feathering: eliminates any flat knife-cut equator at terrain contact
+    float rootTurbulence = (nWobble * 0.58 + boilFine * 0.42 - 0.5) * 0.26;
+    float rootMerge = smoothstep(-0.20, 0.26, L.y + rootTurbulence)
+                    * smoothstep(0.0, 0.16, elev + (nWobble - 0.5) * 0.10);
+
+    // Organic turbulent outer limb feathering: dissolves hard sphere rim into the exterior blast corona
+    float innerLimbFade = smoothstep(0.02, 0.22 + (1.0 - cellular) * 0.18, ndotv);
+
     float fresnelRim = pow(max(1.0 - ndotv, 1.0e-5), 2.6);
     float poleCap = smoothstep(0.70, 0.94, elev);
 
     // Distance- & camera-invariant world-space finite-difference relief along fixed top-lit sun direction
     vec3 sunDir = normalize(vec3(0.35, 0.88, 0.32));
     vec3 tanSun = sunDir - L * dot(sunDir, L);
-    float boilCellLit = worley3((L + tanSun * 0.045) * 4.4 + warp * 1.05 + vec3(0.0, -t * 0.52, 0.0));
+    float boilCellLit = worley3((L + tanSun * 0.045) * 4.4 + warp + vec3(0.0, -t * 0.52, 0.0));
     float bumpRelief = clamp((boilCell - boilCellLit) * 2.4, -0.45, 0.45);
     float animeLight = clamp(0.52 + dot(L, sunDir) * 0.34 + bumpRelief, 0.0, 1.0);
 

@@ -15,12 +15,6 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.DoubleValue TIDAL_DAMAGE;
     public static final ModConfigSpec.DoubleValue BLAST_DAMAGE;
     public static final ModConfigSpec.DoubleValue BLAST_RADIUS;
-    public static final ModConfigSpec.BooleanValue RECONSTRUCT_BLOCKS;
-    public static final ModConfigSpec.BooleanValue TEAR_BLOCKS;
-    public static final ModConfigSpec.IntValue MAX_DEBRIS_BLOCKS;
-    public static final ModConfigSpec.BooleanValue RESPECT_MOB_GRIEFING;
-    public static final ModConfigSpec.BooleanValue SET_NIGHT_TIME;
-    public static final ModConfigSpec.IntValue NIGHT_TIME_TICKS;
 
     // --- Flight Magic ---
     public static final ModConfigSpec.DoubleValue BASE_MANA_PER_SEC;
@@ -44,6 +38,7 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.BooleanValue PROTECT_ALLIES;
     public static final ModConfigSpec.BooleanValue BEAM_BREAK_BLOCKS;
     public static final ModConfigSpec.DoubleValue BEAM_BREAK_RADIUS;
+    public static final ModConfigSpec.IntValue BEAM_BREAK_DEPTH;
 
     // --- Barrage ---
     public static final ModConfigSpec.DoubleValue BARRAGE_HOMING;
@@ -64,6 +59,7 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.DoubleValue QUAL_HEALTH_PER_PLAYER;
     public static final ModConfigSpec.DoubleValue QUAL_ARMOR;
     public static final ModConfigSpec.DoubleValue QUAL_ARMOR_TOUGHNESS;
+    public static final ModConfigSpec.DoubleValue QUAL_DAMAGE_SCALE;
     public static final ModConfigSpec.IntValue QUAL_REST_MIN_TICKS;
     public static final ModConfigSpec.IntValue QUAL_REST_MAX_TICKS;
     public static final ModConfigSpec.DoubleValue QUAL_RESET_DISTANCE;
@@ -108,24 +104,6 @@ public class ZoltraakCinematicConfig {
         BLAST_RADIUS = builder
                 .comment("Final explosion radius in blocks.")
                 .defineInRange("blastRadius", 32.0d, 5.0d, 200.0d);
-        RECONSTRUCT_BLOCKS = builder
-                .comment("Restore torn blocks after the spell ends (disabled by default for server performance).")
-                .define("reconstructBlocks", false);
-        TEAR_BLOCKS = builder
-                .comment("Pull surface blocks off the ground into swirling debris.")
-                .define("tearBlocks", true);
-        MAX_DEBRIS_BLOCKS = builder
-                .comment("Max surface blocks torn into debris per cast to protect server TPS.")
-                .defineInRange("maxDebrisBlocks", 180, 0, 1000);
-        RESPECT_MOB_GRIEFING = builder
-                .comment("Respect the vanilla mobGriefing gamerule.")
-                .define("respectMobGriefing", true);
-        SET_NIGHT_TIME = builder
-                .comment("Switch world time to night when casting Gargantua.")
-                .define("setNightTime", true);
-        NIGHT_TIME_TICKS = builder
-                .comment("Target night time in ticks when Gargantua is cast (13000 = dusk, 18000 = midnight).")
-                .defineInRange("nightTimeTicks", 18000, 13000, 23000);
         builder.pop();
 
         // 2. Flight Magic
@@ -186,11 +164,14 @@ public class ZoltraakCinematicConfig {
                 .comment("Prevent beams from hitting team members, allies, or tamed pets.")
                 .define("protectAllies", true);
         BEAM_BREAK_BLOCKS = builder
-                .comment("Allow beams to carve tunnels through blocks when mobGriefing is enabled.")
-                .define("beamBreakBlocks", true);
+                .comment("Allow beams to penetrate and carve blocks when mobGriefing is enabled (disabled by default to protect builds).")
+                .define("beamBreakBlocks", false);
         BEAM_BREAK_RADIUS = builder
-                .comment("Tunnel radius in blocks for standard beams (Great Zoltraak uses 2x).")
+                .comment("Tunnel radius in blocks for standard beams (Great Zoltraak uses 1.85x).")
                 .defineInRange("beamBreakRadius", 1.25d, 0.5d, 4.0d);
+        BEAM_BREAK_DEPTH = builder
+                .comment("Max solid blocks a standard Zoltraak beam can penetrate when beamBreakBlocks is enabled (Great Zoltraak uses 2x, i.e., 2-4 blocks by default).")
+                .defineInRange("beamBreakDepth", 2, 1, 8);
         builder.pop();
 
         // 4. Barrage
@@ -234,17 +215,20 @@ public class ZoltraakCinematicConfig {
         // 6. Qual Boss
         builder.comment("Qual Boss Settings").push("qual_boss");
         QUAL_BASE_HEALTH = builder
-                .comment("Qual's base max health for solo fights.")
-                .defineInRange("baseHealth", 2000.0d, 200.0d, 10000.0d);
+                .comment("Qual's base max health for solo fights (Iron's Spells / Vanilla balanced default: 750).")
+                .defineInRange("baseHealth", 750.0d, 200.0d, 10000.0d);
         QUAL_HEALTH_PER_PLAYER = builder
                 .comment("Extra health added for each nearby player.")
-                .defineInRange("healthPerPlayer", 200.0d, 0.0d, 2000.0d);
+                .defineInRange("healthPerPlayer", 350.0d, 0.0d, 2000.0d);
         QUAL_ARMOR = builder
                 .comment("Qual's base armor.")
-                .defineInRange("armor", 30.0d, 0.0d, 100.0d);
+                .defineInRange("armor", 18.0d, 0.0d, 100.0d);
         QUAL_ARMOR_TOUGHNESS = builder
                 .comment("Qual's armor toughness.")
-                .defineInRange("armorToughness", 10.0d, 0.0d, 50.0d);
+                .defineInRange("armorToughness", 6.0d, 0.0d, 50.0d);
+        QUAL_DAMAGE_SCALE = builder
+                .comment("Global damage multiplier for Qual boss's beams, barrage bolts, and Phase 4 Cataclysmic Barrage.")
+                .defineInRange("damageScale", 1.0d, 0.1d, 5.0d);
         QUAL_REST_MIN_TICKS = builder
                 .comment("Minimum pause ticks after Qual finishes barrage (200 ticks = 10.0s).")
                 .defineInRange("restMinTicks", 200, 60, 400);
@@ -283,8 +267,8 @@ public class ZoltraakCinematicConfig {
                 .comment("Maximum blast and crater radius (in blocks) for Explosion Magic.")
                 .defineInRange("explosionRadius", 22.0d, 8.0d, 48.0d);
         EXPLOSION_BREAK_BLOCKS = builder
-                .comment("Whether Explosion Magic carves a shallow crater and flings real FallingBlockEntity rock debris (also respects mobGriefing).")
-                .define("explosionBreakBlocks", true);
+                .comment("Whether Explosion Magic carves a custom parabolic volcanic crater (disabled by default to protect builds; also respects mobGriefing).")
+                .define("explosionBreakBlocks", false);
         EXPLOSION_CRATER_DEPTH = builder
                 .comment("Maximum crater depth (in blocks) at the center of Explosion Magic.")
                 .defineInRange("explosionCraterDepth", 6.0d, 1.0d, 16.0d);
@@ -333,30 +317,6 @@ public class ZoltraakCinematicConfig {
 
     public static double getBlastRadius() {
         return SPEC.isLoaded() ? BLAST_RADIUS.get() : 32.0d;
-    }
-
-    public static boolean isReconstructBlocksEnabled() {
-        return SPEC.isLoaded() && RECONSTRUCT_BLOCKS.get();
-    }
-
-    public static boolean isTearBlocksEnabled() {
-        return !SPEC.isLoaded() || TEAR_BLOCKS.get();
-    }
-
-    public static int getMaxDebrisBlocks() {
-        return SPEC.isLoaded() ? MAX_DEBRIS_BLOCKS.get() : 180;
-    }
-
-    public static boolean isRespectMobGriefing() {
-        return !SPEC.isLoaded() || RESPECT_MOB_GRIEFING.get();
-    }
-
-    public static boolean isSetNightTimeEnabled() {
-        return !SPEC.isLoaded() || SET_NIGHT_TIME.get();
-    }
-
-    public static int getNightTimeTicks() {
-        return SPEC.isLoaded() ? NIGHT_TIME_TICKS.get() : 18000;
     }
 
     // --- Flight ---
@@ -426,11 +386,15 @@ public class ZoltraakCinematicConfig {
     }
 
     public static boolean isBeamBreakBlocks() {
-        return !SPEC.isLoaded() || BEAM_BREAK_BLOCKS.get();
+        return SPEC.isLoaded() && BEAM_BREAK_BLOCKS.get();
     }
 
     public static double getBeamBreakRadius() {
         return SPEC.isLoaded() ? BEAM_BREAK_RADIUS.get() : 1.25d;
+    }
+
+    public static int getBeamBreakDepth() {
+        return SPEC.isLoaded() ? BEAM_BREAK_DEPTH.get() : 2;
     }
 
     public static int getBeamChargeTicks() {
@@ -481,19 +445,23 @@ public class ZoltraakCinematicConfig {
 
     // --- Qual Boss ---
     public static double getQualBaseHealth() {
-        return SPEC.isLoaded() ? QUAL_BASE_HEALTH.get() : 2000.0d;
+        return SPEC.isLoaded() ? QUAL_BASE_HEALTH.get() : 750.0d;
     }
 
     public static double getQualHealthPerPlayer() {
-        return SPEC.isLoaded() ? QUAL_HEALTH_PER_PLAYER.get() : 200.0d;
+        return SPEC.isLoaded() ? QUAL_HEALTH_PER_PLAYER.get() : 350.0d;
     }
 
     public static double getQualArmor() {
-        return SPEC.isLoaded() ? QUAL_ARMOR.get() : 30.0d;
+        return SPEC.isLoaded() ? QUAL_ARMOR.get() : 18.0d;
     }
 
     public static double getQualArmorToughness() {
-        return SPEC.isLoaded() ? QUAL_ARMOR_TOUGHNESS.get() : 10.0d;
+        return SPEC.isLoaded() ? QUAL_ARMOR_TOUGHNESS.get() : 6.0d;
+    }
+
+    public static double getQualDamageScale() {
+        return SPEC.isLoaded() ? QUAL_DAMAGE_SCALE.get() : 1.0d;
     }
 
     public static int getQualRestMinTicks() {
@@ -538,7 +506,7 @@ public class ZoltraakCinematicConfig {
     }
 
     public static boolean isExplosionBreakBlocks() {
-        return !SPEC.isLoaded() || EXPLOSION_BREAK_BLOCKS.get();
+        return SPEC.isLoaded() && EXPLOSION_BREAK_BLOCKS.get();
     }
 
     public static double getExplosionCraterDepth() {

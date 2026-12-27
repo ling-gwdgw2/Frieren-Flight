@@ -471,7 +471,7 @@ public final class DefenseBarrierEntity extends Entity {
                                     pDmg = bp.getDamage() * barrageScale;
                                 }
 
-                                // Corrupted Barrage shreds barrier capacity 2x faster and pierces 25% wither bleed.
+                                // Corrupted Barrage shreds barrier capacity 1.5x faster and pierces 10% wither bleed.
                                 if (p instanceof ZoltraakBarrageProjectileEntity bp) {
                                     applyBarrageBoltInterception(serverLevel, caster, bp, contact.get());
                                 } else {
@@ -532,20 +532,23 @@ public final class DefenseBarrierEntity extends Entity {
             return;
         }
         boolean corruptedBolt = bp.black();
-        float barrierMult = corruptedBolt ? 2.0F : 1.0F;
+        float barrierMult = corruptedBolt ? 1.5F : 1.0F;
         float absorbed = this.absorb(pDmg * barrierMult, contactPoint);
         float remainingOrig = pDmg * Math.max(0.0F, 1.0F - absorbed / Math.max(0.001F, pDmg * barrierMult));
 
         if (corruptedBolt) {
             if (remainingOrig <= 0.001F) {
                 if (caster != null && caster.isAlive()) {
-                    float bleedDmg = pDmg * 0.25F;
+                    float bleedDmg = pDmg * 0.10F;
                     DamageSource bleedSrc = (bp.getOwner() instanceof LivingEntity livingShooter)
                             ? ModCinematicSpells.CORRUPTED_BARRAGE.get().getDamageSource(bp, livingShooter)
                             : serverLevel.damageSources().magic();
                     ZoltraakDamage.runBypassingBarriers(() -> {
                         if (ZoltraakDamage.apply(caster, bleedDmg, bleedSrc, ModCinematicSchools.ORDINARY_MAGIC.get(), true)) {
-                            caster.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 0));
+                            MobEffectInstance curWither = caster.getEffect(MobEffects.WITHER);
+                            if (curWither == null || curWither.getDuration() < 20) {
+                                caster.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 0));
+                            }
                         }
                     });
                 }

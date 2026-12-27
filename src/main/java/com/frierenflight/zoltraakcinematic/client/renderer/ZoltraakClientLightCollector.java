@@ -307,9 +307,11 @@ public final class ZoltraakClientLightCollector {
                             dark ? 1.240f : 1.220f,
                             SCRATCH_LIN_RGB
                     );
-                    float cInten = job.circlePower() * 0.88f * mult * cPeak;
+                    float circleScale = isLarge ? 3.10f : 1.0f;
+                    float cInten = Math.min(26.0f, job.circlePower() * 0.88f * circleScale * mult * cPeak);
                     if (cInten > 1.0e-4f) {
                         Vec3 circlePos = job.originWorld();
+                        float circleMaxR = isLarge ? 48.0f : (13.0f * s);
                         double cPriority = isLarge
                                 ? (ZoltraakLightBridge.PRIORITY_HERO * 0.85 * Mth.clamp(job.circlePower(), 0.5f, 1.4f))
                                 : (ZoltraakLightBridge.PRIORITY_SPELL * Mth.clamp(job.circlePower(), 0.4f, 1.5f));
@@ -320,14 +322,14 @@ public final class ZoltraakClientLightCollector {
                             emitter.emitRing(
                                     circlePos.x, circlePos.y, circlePos.z,
                                     (float) dir.x, (float) dir.y, (float) dir.z,
-                                    outerR, innerR, true, 13.0f * s,
+                                    outerR, innerR, true, circleMaxR,
                                     SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
-                                    cInten * 1.12f, isLarge, cVol, cPriority
+                                    Math.min(28.0f, cInten * 1.12f), isLarge, cVol, cPriority
                             );
                         } else {
                             emitter.emitPoint(
                                     circlePos.x, circlePos.y, circlePos.z,
-                                    13.0f * s, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
+                                    circleMaxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
                                     cInten, Math.max(0.45f, 0.85f * s), isLarge, cVol, cPriority
                             );
                         }
@@ -335,7 +337,7 @@ public final class ZoltraakClientLightCollector {
                         // 1b. Charge Focus Cone (ABI v2.0 directional SPOT light while charging before release)
                         if (abiV20 && !job.fired() && job.chargeProgress() > 0.15f) {
                             float chg = Mth.clamp(job.chargeProgress(), 0.0f, 1.0f);
-                            float spotInten = chg * (isLarge ? 1.45f : 1.05f) * mult * cPeak;
+                            float spotInten = Math.min(28.0f, chg * (isLarge ? 4.80f : 1.05f) * mult * cPeak);
                             if (spotInten > 1.0e-4f) {
                                 double sPriority = isLarge
                                         ? (ZoltraakLightBridge.PRIORITY_HERO * 0.80 * chg)
@@ -343,12 +345,12 @@ public final class ZoltraakClientLightCollector {
                                 emitter.emitSpot(
                                         circlePos.x, circlePos.y, circlePos.z,
                                         (float) dir.x, (float) dir.y, (float) dir.z,
-                                        isLarge ? 46.0f : (18.0f * s),
+                                        isLarge ? 64.0f : (18.0f * s),
                                         isLarge ? 18.0f : 14.0f,
                                         isLarge ? 38.0f : 32.0f,
                                         SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
                                         spotInten,
-                                        isLarge ? 1.6f : Math.max(0.45f, 0.75f * s),
+                                        isLarge ? 2.4f : Math.max(0.45f, 0.75f * s),
                                         1.4f, true,
                                         0.65f * chg * job.distFactor(),
                                         sPriority
@@ -366,7 +368,10 @@ public final class ZoltraakClientLightCollector {
                             dark ? 1.220f : 1.280f,
                             SCRATCH_LIN_RGB
                     );
-                    float bInten = job.beamPower() * 1.18f * mult * bPeak;
+                    float coreR = Math.max(0.25f, job.voidCoreRadius());
+                    float bInten = isLarge
+                            ? computeGreatZoltraakBeamIntensity(job.beamPower(), coreR, mult, bPeak)
+                            : (job.beamPower() * 1.18f * mult * bPeak);
                     if (bInten > 1.0e-4f) {
                         double bPriority = isLarge
                                 ? (ZoltraakLightBridge.PRIORITY_HERO * Mth.clamp(job.beamPower(), 0.5f, 1.4f))
@@ -374,8 +379,8 @@ public final class ZoltraakClientLightCollector {
                         emitter.emitCapsule(
                                 job.startWorld().x, job.startWorld().y, job.startWorld().z,
                                 job.endWorld().x, job.endWorld().y, job.endWorld().z,
-                                20.0f * s,
-                                Math.max(0.25f, job.voidCoreRadius()),
+                                isLarge ? 72.0f : (20.0f * s),
+                                coreR,
                                 SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
                                 bInten, dark, true,
                                 0.90f * job.beamPower() * job.distFactor(),
@@ -392,15 +397,20 @@ public final class ZoltraakClientLightCollector {
                             dark ? 1.180f : 1.380f,
                             SCRATCH_LIN_RGB
                     );
-                    float iInten = job.impactPower() * 1.35f * mult * iPeak;
+                    float iInten = isLarge
+                            ? computeGreatZoltraakImpactIntensity(job.impactPower(), mult, iPeak)
+                            : (job.impactPower() * 1.35f * mult * iPeak);
                     if (iInten > 1.0e-4f) {
                         double iPriority = isLarge
                                 ? (ZoltraakLightBridge.PRIORITY_HERO * 0.95 * Mth.clamp(job.impactPower(), 0.5f, 1.4f))
                                 : (ZoltraakLightBridge.PRIORITY_BEAM * 1.09 * Mth.clamp(job.impactPower(), 0.5f, 1.5f));
                         emitter.emitPoint(
                                 job.blastWorld().x, job.blastWorld().y, job.blastWorld().z,
-                                26.0f * s, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
-                                iInten, Math.max(0.85f, 1.40f * s), true,
+                                isLarge ? 88.0f : (26.0f * s),
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
+                                iInten,
+                                isLarge ? 4.0f : Math.max(0.85f, 1.40f * s),
+                                true,
                                 0.85f * job.impactPower() * job.distFactor(),
                                 iPriority
                         );
@@ -464,6 +474,44 @@ public final class ZoltraakClientLightCollector {
                                 aux.radius(), SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], peak,
                                 0.95f, true, aux.bloomWeight(), qPriority
                         );
+
+                        if (abiV20 && (cataclysmic || tpTicks > 0)) {
+                            float qDistFactor = ZoltraakLightBufferPacker.worldDistanceFade(
+                                    camPos.distanceTo(aux.posWorld()), 145.0);
+                            float qGlowMult = qDistFactor * Mth.clamp(qualGlow, 0.0f, 2.0f);
+                            Vec3 qualBase = qual.getPosition(partialTick);
+                            if (qGlowMult > 0.001f && cataclysmic) {
+                                float bodyYawRad = Mth.rotLerp(partialTick, qual.yBodyRotO, qual.yBodyRot) * Mth.DEG_TO_RAD;
+                                float fx = -Mth.sin(bodyYawRad);
+                                float fz = Mth.cos(bodyYawRad);
+                                Vec3 vortexWorld = qualBase.add(fx * 1.35, 1.85, fz * 1.35);
+                                float vPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.12f, 0.24f, 1.32f, SCRATCH_LIN_RGB);
+                                float vInten = Math.min(18.0f, 2.40f * qGlowMult * vPeak);
+                                emitter.emitRing(
+                                        vortexWorld.x, vortexWorld.y, vortexWorld.z,
+                                        fx, 0.0f, fz,
+                                        3.6f, 1.2f, true, 24.0f,
+                                        SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], vInten,
+                                        false, 0.65f * qDistFactor, 320.0
+                                );
+                            }
+                            if (qGlowMult > 0.001f && tpTicks > 0) {
+                                float tpProg = Mth.clamp(1.0f - Math.max(0.0f, (tpTicks - partialTick) / 12.0f), 0.0f, 1.0f);
+                                float ringEnv = (1.0f - tpProg) * (1.0f - tpProg);
+                                if (ringEnv > 0.015f) {
+                                    float outerR = Math.max(0.6f, 5.2f * (1.0f - (float) Math.exp(-4.5 * tpProg)));
+                                    float rPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.05f, 0.30f, 1.32f, SCRATCH_LIN_RGB);
+                                    float rInten = Math.min(18.0f, ringEnv * 2.80f * qGlowMult * rPeak);
+                                    emitter.emitRing(
+                                            qualBase.x, qualBase.y + 1.2, qualBase.z,
+                                            0.0f, 1.0f, 0.0f,
+                                            outerR, Math.max(0.2f, outerR * 0.62f), true, 18.0f + outerR,
+                                            SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], rInten,
+                                            false, 0.55f * ringEnv * qDistFactor, 290.0 * ringEnv
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
                 continue;
@@ -570,7 +618,7 @@ public final class ZoltraakClientLightCollector {
                 if (pillar != null) {
                     float peak = ZoltraakLightBufferPacker.linearizeHuePreserving(pillar.r(), pillar.g(), pillar.b(), SCRATCH_LIN_RGB);
                     if (peak > 1.0e-4f) {
-                        float beamProg = Mth.clamp((progress - 0.58f) / 0.37f, 0.0f, 1.0f);
+                        float beamProg = Mth.clamp((progress - 0.60f) / 0.35f, 0.0f, 1.0f);
                         emitter.emitCapsule(
                                 pillar.startWorld().x, pillar.startWorld().y, pillar.startWorld().z,
                                 pillar.endWorld().x, pillar.endWorld().y, pillar.endWorld().z,
@@ -584,33 +632,88 @@ public final class ZoltraakClientLightCollector {
             }
         }
 
-        // 4. Gargantua Casting Preview (Tilted RING) + Active Black Holes (Balanced Core POINT + Tilted Accretion RING)
+        // 4. Gargantua Aiming/Casting Preview (Ground Holographic Disk RING + Vertical Laser CAPSULE + Epicenter RING)
+        //    + Active Black Holes (Height/Radius-Compensated Core POINT + Tilted Accretion RING)
         if (gargGlow > 0.005f) {
+            float clampedGargGlow = Mth.clamp(gargGlow, 0.0f, 2.0f);
             GargantuaPreviewRenderer.ActiveCastingLight gargCast = GargantuaPreviewRenderer.getActiveCastingLight();
-            if (gargCast != null) {
+            if (gargCast != null && gargCast.fade() > 0.01f) {
                 if (camPos == null) camPos = new Vec3(camX, camY, camZ);
-                AuxPointLight preview = evalGargantuaPreviewLight(gargCast, camPos, gargGlow, true);
-                if (preview != null) {
-                    float peak = ZoltraakLightBufferPacker.linearizeHuePreserving(preview.r(), preview.g(), preview.b(), SCRATCH_LIN_RGB);
-                    if (peak > 1.0e-4f) {
-                        float prog = gargCast.progress();
-                        float power = 0.45f + 0.75f * prog;
-                        double pPriority = 140.0 * Mth.clamp(power, 0.5f, 1.3f);
+                float prog = gargCast.progress();
+                float pFade = gargCast.fade();
+                boolean casting = gargCast.casting();
+                float modeScale = casting ? (0.85f + 0.80f * prog) : 0.42f;
+                float basePower = modeScale * pFade;
+
+                // 4a. Ground Holographic Keplerian Accretion Disk Reticle (always grounded right above terrain!)
+                Vec3 groundPos = gargCast.groundWorld().add(0.0, 0.28, 0.0);
+                float gDistFactor = ZoltraakLightBufferPacker.worldDistanceFade(camPos.distanceTo(groundPos), 140.0);
+                if (gDistFactor > 0.001f) {
+                    float gdPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.36f, 0.84f, 0.26f, SCRATCH_LIN_RGB);
+                    float gdInten = Math.min(16.0f, basePower * 1.35f * gDistFactor * clampedGargGlow * gdPeak);
+                    float gdMaxR = 18.0f + 8.0f * prog;
+                    double gdPriority = (casting ? 145.0 : 85.0) * pFade;
+                    if (abiV20) {
+                        float outerR = 2.8f + 0.6f * prog;
+                        emitter.emitRing(
+                                groundPos.x, groundPos.y, groundPos.z,
+                                0.0f, 1.0f, 0.0f,
+                                outerR, outerR * 0.42f, true, gdMaxR,
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], gdInten,
+                                false, (0.38f + 0.28f * prog) * pFade * gDistFactor, gdPriority
+                        );
+                    } else {
+                        emitter.emitPoint(
+                                groundPos.x, groundPos.y, groundPos.z,
+                                gdMaxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], gdInten,
+                                1.2f, false, (0.38f + 0.28f * prog) * pFade * gDistFactor, gdPriority
+                        );
+                    }
+                }
+
+                // 4b. Vertical Golden Landing Beam connecting ground disk up to the singularity epicenter
+                Vec3 beamStart = gargCast.groundWorld().add(0.0, 0.20, 0.0);
+                Vec3 beamEnd = gargCast.targetWorld();
+                if (beamEnd.y - beamStart.y > 1.6) {
+                    float bDistFactor = ZoltraakLightBufferPacker.worldDistanceFade(
+                            segmentDistance(camPos, beamStart, beamEnd), 150.0);
+                    if (bDistFactor > 0.001f) {
+                        float vbPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.40f, 0.92f, 0.36f, SCRATCH_LIN_RGB);
+                        float vbInten = Math.min(14.0f, basePower * 0.95f * bDistFactor * clampedGargGlow * vbPeak);
+                        emitter.emitCapsule(
+                                beamStart.x, beamStart.y, beamStart.z,
+                                beamEnd.x, beamEnd.y, beamEnd.z,
+                                12.0f + 6.0f * prog, 0.28f,
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], vbInten,
+                                false, false, (0.32f + 0.28f * prog) * pFade * bDistFactor,
+                                (casting ? 135.0 : 75.0) * pFade
+                        );
+                    }
+                }
+
+                // 4c. Airborne Kerr Metric Sphere & Focal Ring at targetWorld
+                if (casting || pFade > 0.25f) {
+                    float aDistFactor = ZoltraakLightBufferPacker.worldDistanceFade(camPos.distanceTo(beamEnd), 165.0);
+                    if (aDistFactor > 0.001f) {
+                        float aPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.32f, 0.80f, 0.30f, SCRATCH_LIN_RGB);
+                        float aInten = Math.min(18.0f, basePower * 1.45f * aDistFactor * clampedGargGlow * aPeak);
+                        float aMaxR = 20.0f + 12.0f * prog;
+                        double aPriority = (casting ? 140.0 : 70.0) * pFade;
                         if (abiV20) {
                             Vec3 axis = gargCast.spinAxis();
-                            float outerR = 3.2f + 2.4f * prog;
+                            float outerR = 1.4f + 2.6f * prog;
                             emitter.emitRing(
-                                    preview.posWorld().x, preview.posWorld().y, preview.posWorld().z,
+                                    beamEnd.x, beamEnd.y, beamEnd.z,
                                     (float) axis.x, (float) axis.y, (float) axis.z,
-                                    outerR, outerR * 0.45f, true, preview.radius(),
-                                    SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], peak * 1.08f,
-                                    false, preview.bloomWeight(), pPriority
+                                    outerR, outerR * 0.45f, true, aMaxR,
+                                    SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], aInten,
+                                    false, (0.42f + 0.32f * prog) * pFade * aDistFactor, aPriority
                             );
                         } else {
                             emitter.emitPoint(
-                                    preview.posWorld().x, preview.posWorld().y, preview.posWorld().z,
-                                    preview.radius(), SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], peak,
-                                    1.4f, false, preview.bloomWeight(), pPriority
+                                    beamEnd.x, beamEnd.y, beamEnd.z,
+                                    aMaxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], aInten,
+                                    1.4f, false, (0.42f + 0.32f * prog) * pFade * aDistFactor, aPriority
                             );
                         }
                     }
@@ -627,18 +730,23 @@ public final class ZoltraakClientLightCollector {
                 float brightness = hole.brightness(partialTick);
                 if (rg < 0.01f || opened <= 0.001f || brightness <= 0.0f) continue;
 
+                boolean blasting = hole.isBlasting(partialTick);
+                float blastProg = blasting ? hole.blastProgress(partialTick) : 0.0f;
+                float crit = hole.criticality(partialTick);
+                // Keep effective scale radius at full GRAVITATIONAL_RADIUS during criticality pinch & supernova blast
+                float effectiveRg = (crit > 0.01f || blasting)
+                        ? Math.max(rg, GargantuaEntity.GRAVITATIONAL_RADIUS)
+                        : rg;
+
                 Vec3 center = hole.centre(partialTick);
                 double dist = camPos.distanceTo(center);
-                float maxR = Math.max(36.0f, rg * 24.0f);
+                float maxR = Math.min(512.0f, Math.max(48.0f, effectiveRg * 30.0f));
                 double maxDist = maxR * 3.5;
                 float farFade = ZoltraakLightBufferPacker.worldDistanceFade(dist, maxDist);
                 if (farFade <= 0.001f) continue;
 
-                boolean blasting = hole.isBlasting(partialTick);
-                float blastProg = blasting ? hole.blastProgress(partialTick) : 0.0f;
-                float crit = hole.criticality(partialTick);
                 float blastEnv = blasting ? (float) Math.exp(-blastProg * 3.6) * 2.1f : (0.75f + 0.85f * crit);
-                float effInt = brightness * opened * blastEnv * farFade * Mth.clamp(gargGlow, 0.0f, 2.0f);
+                float effInt = brightness * opened * blastEnv * farFade * clampedGargGlow;
                 if (effInt <= 0.01f) continue;
 
                 float hotMix = blasting ? Mth.clamp(1.0f - blastProg * 2.2f, 0.0f, 1.0f) : crit * 0.35f;
@@ -649,13 +757,13 @@ public final class ZoltraakClientLightCollector {
                         SCRATCH_LIN_RGB
                 );
                 boolean emitAccretionRing = abiV20 && !blasting && rg >= 0.05f;
-                // Split radiance cleanly across Core POINT (0.72x) + Accretion RING (0.45x) so ground brightness stays balanced
-                float coreScale = emitAccretionRing ? 0.72f : 1.0f;
+                float coreInten = computeGargantuaCoreIntensity(effInt, effectiveRg, emitAccretionRing, gPeak);
+                float coreSoftR = Math.min(12.0f, Math.max(1.5f, rg * 1.8f));
                 double corePriority = blasting ? 450.0 : (380.0 + crit * 50.0);
                 emitter.emitPoint(
                         center.x, center.y, center.z,
-                        maxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], effInt * gPeak * coreScale,
-                        Math.max(1.5f, rg * 1.8f), true,
+                        maxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], coreInten,
+                        coreSoftR, true,
                         0.95f * opened * farFade, corePriority
                 );
 
@@ -667,124 +775,425 @@ public final class ZoltraakClientLightCollector {
                     }
                     float outerR = Math.max(2.2f, rg * 5.2f);
                     float innerR = Math.max(0.8f, rg * 1.6f);
+                    float ringInten = computeGargantuaRingIntensity(effInt, effectiveRg, gPeak);
                     emitter.emitRing(
                             center.x, center.y, center.z,
                             (float) axis.x, (float) axis.y, (float) axis.z,
-                            outerR, innerR, true, maxR * 0.85f,
-                            SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], effInt * gPeak * 0.45f,
+                            outerR, innerR, true, Math.min(512.0f, maxR * 0.92f),
+                            SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], ringInten,
                             false, 0.45f * opened * farFade, 300.0
                     );
                 }
             }
         }
 
-        // 5. Explosion Magic (ALL simultaneous Sky Vortex RINGs, Downward SPOT Beacons, Stage 3 CAPSULEs, Stage 4 Fireballs)
+        // 5. Explosion Magic (Caster Charge Circles & Staff Orb + Height-Compensated Sky Vortex RING/SPOT + Strike Beams + Fireball)
         if (expGlow > 0.005f) {
             float domeScale = ZoltraakCinematicClientConfig.getExplosionDomeScale();
+            float clampedExpGlow = Mth.clamp(expGlow, 0.0f, 2.0f);
             List<ExplosionPostProcessor.ExplosionLightInfo> exps =
-                    ExplosionPostProcessor.resolveAllActiveLightInfos(mc, camPos, partialTick, domeScale);
-            if (!exps.isEmpty() && camPos == null) camPos = new Vec3(camX, camY, camZ);
+                    ExplosionPostProcessor.resolveActiveEntityLightInfos(mc, partialTick, domeScale);
+            List<ExplosionChargeRenderer.ChargeBridgeLight> charges =
+                    ExplosionChargeRenderer.getAllActiveBridgeLights(mc, partialTick);
+            if ((!exps.isEmpty() || !charges.isEmpty()) && camPos == null) {
+                camPos = new Vec3(camX, camY, camZ);
+            }
+
+            // 5a. Active Channeling & Release Outro Lights (Caster Ground/Overhead RINGs, Staff Orb POINT, Target Sky Vortex)
+            for (int cIdx = 0; cIdx < charges.size(); cIdx++) {
+                ExplosionChargeRenderer.ChargeBridgeLight charge = charges.get(cIdx);
+                if (charge == null || charge.fade() <= 0.008f) continue;
+
+                float p = charge.progress();
+                float fade = charge.fade();
+                boolean releasing = charge.releasing();
+                boolean firedRelease = charge.firedRelease();
+                float op = charge.outroProgress();
+                double baseRadius = charge.radius();
+
+                // Caster-side lights evaluated against distance to caster (not the distant target!)
+                double casterDist = camPos.distanceTo(charge.casterWorld());
+                double casterMaxDist = Math.max(96.0, baseRadius * 4.5);
+                float casterDistFactor = ZoltraakLightBufferPacker.worldDistanceFade(casterDist, casterMaxDist);
+                if (casterDistFactor > 0.001f) {
+                    float casterGlow = casterDistFactor * clampedExpGlow;
+                    float openMix = (!releasing && p < 0.24f) ? (1.0f - smooth01(p / 0.24f)) : 0.0f;
+                    float openFlash = (!releasing && p < 0.28f) ? (float) Math.exp(-(p / 0.28f) * 2.6) : 0.0f;
+                    float overloadPulse = (!releasing && p > 0.72f)
+                            ? (float) Math.sin(((p - 0.72f) / 0.28f) * Math.PI)
+                            : 0.0f;
+                    float releasePulse = (firedRelease && op < 0.45f)
+                            ? (1.0f - smooth01(op / 0.45f)) * 0.45f
+                            : 0.0f;
+
+                    // Caster Ground Crimson-Gold Swirling Magic Circle (RING in ABI v2.0, POINT fallback in v1.x)
+                    float groundExpand = releasing
+                            ? (1.0f + (firedRelease ? 0.16f : 0.08f) * smooth01(op / 0.72f))
+                            : 1.0f;
+                    float groundR = (3.2f + 4.4f * smooth01(p / 0.42f)) * groundExpand;
+                    float hotBoost = Math.min(1.0f, overloadPulse * 0.65f + releasePulse);
+                    float gPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
+                            Mth.lerp(openMix, Mth.lerp(hotBoost, 1.34f, 1.48f), 1.22f),
+                            Mth.lerp(openMix, Mth.lerp(hotBoost, 0.44f, 0.68f), 0.30f),
+                            Mth.lerp(openMix, Mth.lerp(hotBoost, 0.09f, 0.16f), 0.92f),
+                            SCRATCH_LIN_RGB
+                    );
+                    float gInten = Math.min(24.0f,
+                            (0.85f + 0.85f * p + 0.25f * openMix + 0.35f * releasePulse) * fade * casterGlow * gPeak);
+                    Vec3 groundPos = charge.casterWorld().add(0.0, 0.35, 0.0);
+                    float groundMaxR = 24.0f + 10.0f * p;
+                    if (abiV20) {
+                        float outerR = Mth.clamp(groundR, 2.8f, 8.8f);
+                        emitter.emitRing(
+                                groundPos.x, groundPos.y, groundPos.z,
+                                0.0f, 1.0f, 0.0f,
+                                outerR, outerR * 0.48f, true, groundMaxR,
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], gInten,
+                                false, 0.45f * fade * casterDistFactor, 175.0 * fade
+                        );
+                    } else {
+                        emitter.emitPoint(
+                                groundPos.x, groundPos.y, groundPos.z,
+                                groundMaxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], gInten,
+                                1.6f, false, 0.45f * fade * casterDistFactor, 175.0 * fade
+                        );
+                    }
+
+                    // Caster Staff Orb + Opening Magenta Flash (POINT with 3D voxel shadows)
+                    float orbFade = releasing
+                            ? (1.0f - smooth01(op / (firedRelease ? 0.34f : 0.55f)))
+                            : fade;
+                    if (orbFade > 0.015f) {
+                        float staffMagenta = Math.min(1.0f, openFlash * 1.15f + openMix * 0.45f);
+                        float sPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
+                                Mth.lerp(staffMagenta, 1.42f, 1.40f),
+                                Mth.lerp(staffMagenta, 0.62f, 0.36f),
+                                Mth.lerp(staffMagenta, 0.16f, 1.12f),
+                                SCRATCH_LIN_RGB
+                        );
+                        float sInten = Math.min(24.0f,
+                                (0.62f + 0.68f * p + 0.90f * openFlash + 0.35f * overloadPulse) * orbFade * casterGlow * sPeak);
+                        emitter.emitPoint(
+                                charge.staffWorld().x, charge.staffWorld().y, charge.staffWorld().z,
+                                18.0f + 8.0f * p,
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], sInten,
+                                0.75f, true, (0.55f + 0.30f * openFlash) * orbFade * casterDistFactor,
+                                185.0 * orbFade
+                        );
+                    }
+
+                    // Two Caster Overhead Crimson Magic Rings (combined ABI v2.0 RING at +4.4..+6.2m)
+                    if (abiV20 && p > 0.10f) {
+                        float ohReveal = smooth01((p - 0.10f) / 0.18f);
+                        float ohTier2 = smooth01((p - 0.20f) / 0.20f);
+                        double ohY = 4.6 + 1.4 * ohTier2 + (releasing ? 0.8 * op : 0.0);
+                        float ohOuterR = (2.5f + 1.5f * ohTier2) * (releasing ? (1.0f + 0.12f * op) : 1.0f);
+                        float ohPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.32f, 0.42f, 0.09f, SCRATCH_LIN_RGB);
+                        float ohInten = Math.min(18.0f, (0.68f + 0.72f * p) * ohReveal * fade * casterGlow * ohPeak);
+                        emitter.emitRing(
+                                charge.casterWorld().x, charge.casterWorld().y + ohY, charge.casterWorld().z,
+                                0.0f, -1.0f, 0.0f,
+                                ohOuterR, ohOuterR * 0.50f, true, 26.0f,
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], ohInten,
+                                false, 0.35f * ohReveal * fade * casterDistFactor, 155.0 * ohReveal * fade
+                        );
+                    }
+                }
+
+                // Target Sky Vortex Magic Circles during channeling (starts at p > 0.12 matching ExplosionChargeRenderer)
+                // Deduplicated once ExplosionMagicEntity arrives at targetWorld so handoff has zero pop or double-brightening.
+                boolean skyHandedOff = firedRelease && op >= 0.16f;
+                if (!skyHandedOff && p > 0.12f) {
+                    boolean overlapsEntity = false;
+                    for (int eIdx = 0; eIdx < exps.size(); eIdx++) {
+                        ExplosionPostProcessor.ExplosionLightInfo exp = exps.get(eIdx);
+                        if (exp != null && exp.blastWorld().distanceToSqr(charge.targetWorld()) < 16.0) {
+                            overlapsEntity = true;
+                            break;
+                        }
+                    }
+                    if (!overlapsEntity) {
+                        float visualR = (float) (baseRadius * domeScale);
+                        double targetDist = camPos.distanceTo(charge.targetWorld());
+                        double targetMaxDist = Math.max(160.0, visualR * 7.5);
+                        float targetDistFactor = ZoltraakLightBufferPacker.worldDistanceFade(targetDist, targetMaxDist);
+                        if (targetDistFactor > 0.001f) {
+                            float skyReveal = smooth01((p - 0.12f) / 0.26f);
+                            float skyFade = firedRelease ? 1.0f : fade;
+                            float skyActivity = skyReveal * (0.45f + 0.55f * p) * skyFade;
+                            float hotMix = smooth01((p - 0.54f) / 0.46f) * 0.35f;
+                            emitExplosionSkyVortexLights(
+                                    emitter, abiV20, charge.targetWorld(), baseRadius, visualR,
+                                    skyActivity, targetDistFactor, targetDistFactor * clampedExpGlow, hotMix
+                            );
+                        }
+                    }
+                }
+            }
+
+            // 5b. Active Detonation Entities (Sky Vortex RING/SPOT, Stage 1 Diagonal Strike, Stage 3 Sky Pillar, Stage 4 Fireball)
             for (int eIdx = 0; eIdx < exps.size(); eIdx++) {
                 ExplosionPostProcessor.ExplosionLightInfo exp = exps.get(eIdx);
                 if (exp == null) continue;
                 float visualR = exp.visualRadius();
+                double baseRadius = exp.baseRadius();
                 double dist = camPos.distanceTo(exp.blastWorld());
                 double maxDist = Math.max(160.0, visualR * 7.5);
                 float distFactor = ZoltraakLightBufferPacker.worldDistanceFade(dist, maxDist);
                 if (distFactor <= 0.001f) continue;
-                float glowMult = distFactor * Mth.clamp(expGlow, 0.0f, 2.0f);
+                float glowMult = distFactor * clampedExpGlow;
+                float t = exp.normTime();
 
-                float skyPillarFade = (exp.normTime() >= 0.0f && exp.normTime() < 50.0f)
-                        ? (1.0f - smooth01((exp.normTime() - 26.0f) / 24.0f)) * 0.92f
-                        : 0.0f;
-                float skyActivity = Math.max(exp.chargeIntensity() * 0.65f, skyPillarFade);
-                if (skyActivity > 0.01f) {
-                    Vec3 skyLightPos = exp.blastWorld().lerp(exp.skyApexWorld(), 0.58);
-                    float sPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.12f, 0.48f, 0.10f, SCRATCH_LIN_RGB);
-                    float sInten = skyActivity * 0.95f * glowMult * sPeak;
-                    double skyPriority = 240.0 * Mth.clamp(skyActivity, 0.4f, 1.3f);
-                    if (abiV20) {
-                        float outerR = Math.max(4.5f, visualR * 0.65f);
-                        // Balanced additive split: overhead sky RING (0.85x) + downward target SPOT (1.15x)
-                        emitter.emitRing(
-                                skyLightPos.x, skyLightPos.y, skyLightPos.z,
-                                0.0f, -1.0f, 0.0f,
-                                outerR, outerR * 0.52f, true, visualR * 4.5f,
-                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], sInten * 0.85f,
-                                false, 0.70f * skyActivity * distFactor, skyPriority
-                        );
-                        // Downward Sky Beacon Spotlight illuminating the target zone from the overhead crimson vortex
-                        if (skyActivity > 0.05f) {
-                            float apexDist = (float) exp.skyApexWorld().distanceTo(exp.blastWorld());
-                            emitter.emitSpot(
-                                    exp.skyApexWorld().x, exp.skyApexWorld().y, exp.skyApexWorld().z,
-                                    0.0f, -1.0f, 0.0f,
-                                    Math.min(512.0f, apexDist + 28.0f),
-                                    16.0f, 34.0f,
+                // Overhead 8-Ring Sky Vortex RING + Downward Sky Beacon SPOT (t = 0..50, Stage 2 apex flare boost at t = 6.2..22)
+                if (t >= 0.0f && t < 50.0f) {
+                    float skyPillarFade = (1.0f - smooth01((t - 26.0f) / 24.0f)) * 0.95f;
+                    float flareBoost = (t >= 6.2f && t < 22.0f)
+                            ? (float) Math.sin(((t - 6.2f) / 15.8f) * Math.PI) * 0.35f
+                            : 0.0f;
+                    float skyActivity = skyPillarFade + flareBoost;
+                    float hotMix = Mth.clamp(0.32f + flareBoost * 1.45f, 0.0f, 0.88f);
+                    emitExplosionSkyVortexLights(
+                            emitter, abiV20, exp.blastWorld(), baseRadius, visualR,
+                            skyActivity, distFactor, glowMult, hotMix
+                    );
+                }
+
+                // Stage 1 Diagonal Golden Ascent Strike Beam (t = 0..14.5) + Launch Muzzle Burst (t = 0..16.0)
+                if (exp.startWorld() != null && t >= 0.0f && t < 16.0f
+                        && exp.startWorld().distanceToSqr(exp.skyApexWorld()) > 16.0) {
+                    if (t < 14.5f) {
+                        float diagFade = 1.0f - smooth01((t - 8.5f) / 6.0f);
+                        if (diagFade > 0.015f) {
+                            float diagReach = Mth.clamp(t / 6.8f, 0.08f, 1.0f);
+                            Vec3 diagHead = exp.startWorld().lerp(exp.skyApexWorld(), diagReach);
+                            float dPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.45f, 0.72f, 0.18f, SCRATCH_LIN_RGB);
+                            emitter.emitCapsule(
+                                    exp.startWorld().x, exp.startWorld().y, exp.startWorld().z,
+                                    diagHead.x, diagHead.y, diagHead.z,
+                                    Math.max(24.0f, visualR * 1.4f), 0.95f,
                                     SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
-                                    sInten * 1.15f,
-                                    Math.max(1.5f, visualR * 0.22f), 1.2f, true,
-                                    0.72f * skyActivity * distFactor,
-                                    260.0 * Mth.clamp(skyActivity, 0.4f, 1.3f)
+                                    Math.min(28.0f, diagFade * 2.25f * glowMult * dPeak),
+                                    false, true, 0.85f * diagFade * distFactor,
+                                    310.0 * Mth.clamp(diagFade, 0.4f, 1.2f)
                             );
                         }
-                    } else {
-                        emitter.emitPoint(
-                                skyLightPos.x, skyLightPos.y, skyLightPos.z,
-                                visualR * 4.5f, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
-                                sInten, Math.max(1.8f, visualR * 0.25f), false,
-                                0.70f * skyActivity * distFactor, skyPriority
-                        );
+                    }
+                    double startDist = camPos.distanceTo(exp.startWorld());
+                    float startDistFactor = ZoltraakLightBufferPacker.worldDistanceFade(startDist, Math.max(120.0, visualR * 5.0));
+                    if (startDistFactor > 0.001f) {
+                        float mFade = (float) Math.exp(-t * 0.16) * (1.0f - smooth01((t - 9.0f) / 7.0f));
+                        if (mFade > 0.015f) {
+                            float mPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.52f, 0.84f, 0.24f, SCRATCH_LIN_RGB);
+                            emitter.emitPoint(
+                                    exp.startWorld().x, exp.startWorld().y, exp.startWorld().z,
+                                    22.0f, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
+                                    Math.min(24.0f, mFade * 2.10f * startDistFactor * clampedExpGlow * mPeak),
+                                    0.90f, true, 0.70f * mFade * startDistFactor,
+                                    260.0 * Mth.clamp(mFade, 0.4f, 1.2f)
+                            );
+                        }
                     }
                 }
 
-                // Stage 3 Vertical Sky Laser Pillar (normTime 14..46)
-                if (exp.normTime() >= 14.0f && exp.normTime() < 46.0f) {
-                    float pillarEnv = smooth01((exp.normTime() - 14.0f) / 3.0f)
-                            * (1.0f - smooth01((exp.normTime() - 28.0f) / 18.0f));
+                // Stage 3 Vertical Heavens Pillar Descent (t = 15.0..50.0, synced 1:1 with ExplosionMagicRenderer)
+                if (t >= 15.0f && t < 50.0f) {
+                    float pillarEnv = smooth01((t - 15.0f) / 1.8f)
+                            * (1.0f - smooth01((t - 26.0f) / 24.0f));
                     if (pillarEnv > 0.02f) {
-                        float pPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.42f, 0.62f, 0.16f, SCRATCH_LIN_RGB);
+                        float strikeReach = Mth.clamp((t - 15.0f) / 4.2f, 0.08f, 1.0f);
+                        Vec3 headPos = exp.skyApexWorld().lerp(exp.blastWorld(), strikeReach);
+                        float pPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(1.46f, 0.66f, 0.18f, SCRATCH_LIN_RGB);
                         emitter.emitCapsule(
-                                exp.blastWorld().x, exp.blastWorld().y, exp.blastWorld().z,
                                 exp.skyApexWorld().x, exp.skyApexWorld().y, exp.skyApexWorld().z,
-                                Math.max(28.0f, visualR * 2.4f),
-                                Math.max(1.0f, visualR * 0.12f),
+                                headPos.x, headPos.y, headPos.z,
+                                Math.max(32.0f, visualR * 2.6f),
+                                Math.max(1.2f, visualR * 0.14f),
                                 SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
-                                pillarEnv * 1.35f * glowMult * pPeak,
+                                Math.min(28.0f, pillarEnv * 2.10f * glowMult * pPeak),
                                 false, true, 0.92f * pillarEnv * distFactor,
-                                340.0 * Mth.clamp(pillarEnv, 0.5f, 1.3f)
+                                360.0 * Mth.clamp(pillarEnv, 0.5f, 1.3f)
                         );
                     }
                 }
 
-                // Stage 4 Sunburst Fireball Detonation
-                if (exp.normTime() >= 17.5f && exp.blastProgress() < 0.96f) {
+                // Stage 4 Pre-Detonation Compression Core & Sunburst Fireball Detonation
+                if (t >= 18.8f && exp.blastProgress() < 0.96f) {
                     float bp = exp.blastProgress();
-                    float liftFrac = bp >= 0.0f ? (0.36f + 0.28f * bp) : 0.14f;
-                    Vec3 firePos = exp.blastWorld().add(0.0, visualR * liftFrac, 0.0);
+                    float liftFrac = bp >= 0.0f ? (0.36f + 0.28f * bp) : 0.06f;
+                    Vec3 firePos = exp.blastWorld().add(0.0, Math.max(1.4, visualR * liftFrac), 0.0);
                     float fireEnv = bp >= 0.0f
-                            ? (1.0f - smooth01((bp - 0.12f) / 0.84f)) * (1.0f + 0.85f * (float) Math.exp(-bp * 6.5))
-                            : smooth01((exp.normTime() - 17.5f) / 10.5f) * 0.75f;
+                            ? (1.0f - smooth01((bp - 0.12f) / 0.84f)) * (1.0f + 0.95f * (float) Math.exp(-bp * 5.5))
+                            : smooth01((t - 18.8f) / 9.2f) * 0.95f;
                     if (fireEnv > 0.01f) {
-                        float hotMix = bp >= 0.0f ? (float) Math.exp(-bp * 7.0) : 0.35f;
+                        float hotMix = bp >= 0.0f ? (float) Math.exp(-bp * 6.5) : 0.45f;
                         float fPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
                                 Mth.lerp(hotMix, 1.38f, 1.65f),
                                 Mth.lerp(hotMix, 0.46f, 1.18f),
                                 Mth.lerp(hotMix, 0.10f, 0.62f),
                                 SCRATCH_LIN_RGB
                         );
+                        float fireInten = computeExplosionFireballIntensity(fireEnv, visualR, glowMult, fPeak);
                         emitter.emitPoint(
                                 firePos.x, firePos.y, firePos.z,
-                                Math.max(96.0f, visualR * 5.0f),
+                                Math.min(512.0f, Math.max(110.0f, visualR * 5.8f)),
                                 SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
-                                fireEnv * 1.55f * glowMult * fPeak,
-                                Math.max(2.2f, visualR * 0.42f), true,
-                                1.0f * fireEnv * distFactor,
+                                fireInten,
+                                Math.min(18.0f, Math.max(2.2f, visualR * 0.42f)), true,
+                                Math.min(1.5f, fireEnv) * distFactor,
                                 420.0 * Mth.clamp(fireEnv, 0.5f, 1.5f)
                         );
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Compensates Gargantua's large softRadius (rg * 1.8 = 7.2m) so terrain under the 54-block
+     * accretion disk and within the 32-block supernova blast radius clears ALB_LUM_CUTOFF (0.0015)
+     * while staying strictly below ALB's 32.0 intensity cap.
+     */
+    public static float computeGargantuaCoreIntensity(
+            float effInt, float effectiveRg, boolean splitWithRing, float colorPeak
+    ) {
+        if (effInt <= 0.0f || colorPeak <= 0.0f) return 0.0f;
+        float scaleComp = Mth.clamp((effectiveRg * effectiveRg) / 2.2f, 1.4f, 9.5f);
+        float splitScale = splitWithRing ? 0.72f : 1.0f;
+        return Mth.clamp(effInt * scaleComp * splitScale * colorPeak, 0.0f, 31.0f);
+    }
+
+    /**
+     * Computes scaled radiance for Gargantua's tilted relativistic Accretion RING so water reflections
+     * and terrain illumination beneath the 54-block disk remain vivid across all hold/criticality phases.
+     */
+    public static float computeGargantuaRingIntensity(
+            float effInt, float effectiveRg, float colorPeak
+    ) {
+        if (effInt <= 0.0f || colorPeak <= 0.0f) return 0.0f;
+        float scaleComp = Mth.clamp((effectiveRg * effectiveRg) / 2.6f, 1.2f, 8.0f);
+        return Mth.clamp(effInt * scaleComp * 0.55f * colorPeak, 0.0f, 24.0f);
+    }
+
+    /**
+     * Compensates Great Zoltraak's wide coreRadius (6.525m -> coreR^2 = 42.58) so the 22.5-block
+     * mega-beam illuminates terrain stronger than normal Single Zoltraak and reaches 50m+.
+     */
+    public static float computeGreatZoltraakBeamIntensity(
+            float beamPower, float coreRadius, float mult, float colorPeak
+    ) {
+        if (beamPower <= 0.0f || mult <= 0.0f || colorPeak <= 0.0f) return 0.0f;
+        float coreComp = Mth.clamp(1.0f + (coreRadius * coreRadius) / 10.0f, 1.0f, 6.2f);
+        return Mth.clamp(beamPower * 1.35f * coreComp * mult * colorPeak, 0.0f, 30.0f);
+    }
+
+    /**
+     * Scales Great Zoltraak's Impact Detonation Burst so its 4m softRadius stays clearly lit
+     * across its blast crater throughout the shockwave decay window.
+     */
+    public static float computeGreatZoltraakImpactIntensity(
+            float impactPower, float mult, float colorPeak
+    ) {
+        if (impactPower <= 0.0f || mult <= 0.0f || colorPeak <= 0.0f) return 0.0f;
+        return Mth.clamp(impactPower * 4.80f * mult * colorPeak, 0.0f, 31.0f);
+    }
+
+    /**
+     * Computes height-compensated radiance for Explosion Magic's overhead Sky Vortex RING so ground
+     * terrain beneath the 26..69m sky column consistently clears ALB_LUM_CUTOFF (0.0015) across all
+     * configured radii and sky-height multipliers while staying strictly below ALB's 32.0 intensity cap.
+     */
+    public static float computeExplosionSkyRingIntensity(
+            float skyActivity, double ringHeight, float glowMult, float colorPeak
+    ) {
+        if (skyActivity <= 0.0f || glowMult <= 0.0f || colorPeak <= 0.0f) return 0.0f;
+        float h = (float) Math.max(8.0, ringHeight);
+        float heightComp = Mth.clamp((h * h) / 110.0f, 1.5f, 20.0f);
+        return Mth.clamp(skyActivity * 1.15f * heightComp * glowMult * colorPeak, 0.0f, 30.0f);
+    }
+
+    /**
+     * Computes height-compensated radiance for Explosion Magic's downward Sky Beacon SPOT illuminating
+     * the target blast zone with 3D voxel shadows from the mid-column sky vortex funnel.
+     */
+    public static float computeExplosionSkySpotIntensity(
+            float skyActivity, double spotHeight, float glowMult, float colorPeak
+    ) {
+        if (skyActivity <= 0.0f || glowMult <= 0.0f || colorPeak <= 0.0f) return 0.0f;
+        float h = (float) Math.max(10.0, spotHeight);
+        float heightComp = Mth.clamp((h * h) / 72.0f, 1.5f, 24.0f);
+        return Mth.clamp(skyActivity * 1.30f * heightComp * glowMult * colorPeak, 0.0f, 31.0f);
+    }
+
+    /**
+     * Computes radius-scaled radiance for Explosion Magic's Stage 4 Sunburst Fireball so large
+     * 22+ block detonation domes stay vividly lit across their full crater perimeter without clipping.
+     */
+    public static float computeExplosionFireballIntensity(
+            float fireEnv, float visualRadius, float glowMult, float colorPeak
+    ) {
+        if (fireEnv <= 0.0f || glowMult <= 0.0f || colorPeak <= 0.0f) return 0.0f;
+        float radiusScale = Mth.clamp(visualRadius / 10.0f, 1.0f, 3.6f);
+        return Mth.clamp(fireEnv * 2.40f * radiusScale * glowMult * colorPeak, 0.0f, 31.0f);
+    }
+
+    private static void emitExplosionSkyVortexLights(
+            LightEmitter emitter,
+            boolean abiV20,
+            Vec3 blastWorld,
+            double baseRadius,
+            float visualR,
+            float skyActivity,
+            float distFactor,
+            float glowMult,
+            float hotMix
+    ) {
+        if (skyActivity <= 0.01f || glowMult <= 0.001f) return;
+        double ringY = ExplosionMagicRenderer.getSkyRingY(baseRadius, 1);
+        double spotY = ExplosionMagicRenderer.getSkyRingY(baseRadius, 2);
+        Vec3 ringPos = blastWorld.add(0.0, ringY, 0.0);
+        Vec3 spotPos = blastWorld.add(0.0, spotY, 0.0);
+
+        float sPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
+                Mth.lerp(hotMix, 1.28f, 1.52f),
+                Mth.lerp(hotMix, 0.44f, 0.96f),
+                Mth.lerp(hotMix, 0.08f, 0.34f),
+                SCRATCH_LIN_RGB
+        );
+        float ringInten = computeExplosionSkyRingIntensity(skyActivity, ringY, glowMult, sPeak);
+        float ringOuterR = (float) Mth.clamp(baseRadius * 0.65, 5.0, 20.0);
+        float ringMaxR = (float) Math.min(512.0, Math.max(120.0, ringY * 3.4 + ringOuterR * 1.6));
+        double ringPriority = 240.0 * Mth.clamp(skyActivity, 0.4f, 1.35f);
+
+        if (abiV20) {
+            emitter.emitRing(
+                    ringPos.x, ringPos.y, ringPos.z,
+                    0.0f, -1.0f, 0.0f,
+                    ringOuterR, ringOuterR * 0.48f, true, ringMaxR,
+                    SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], ringInten,
+                    false, 0.65f * Math.min(1.2f, skyActivity) * distFactor, ringPriority
+            );
+            if (skyActivity > 0.04f) {
+                float spotInten = computeExplosionSkySpotIntensity(skyActivity, spotY, glowMult, sPeak);
+                float spotMaxR = (float) Math.min(512.0, spotY * 3.2 + Math.max(48.0, baseRadius * 2.2));
+                float spotSoftR = Mth.clamp(visualR * 0.20f, 1.8f, 8.0f);
+                emitter.emitSpot(
+                        spotPos.x, spotPos.y, spotPos.z,
+                        0.0f, -1.0f, 0.0f,
+                        spotMaxR, 22.0f, 46.0f,
+                        SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], spotInten,
+                        spotSoftR, 1.15f, true,
+                        0.72f * Math.min(1.2f, skyActivity) * distFactor,
+                        270.0 * Mth.clamp(skyActivity, 0.4f, 1.35f)
+                );
+            }
+        } else {
+            float fallbackInten = Math.min(31.0f, ringInten * 1.25f);
+            emitter.emitPoint(
+                    ringPos.x, ringPos.y, ringPos.z,
+                    ringMaxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
+                    fallbackInten, Mth.clamp(visualR * 0.25f, 2.0f, 8.0f), false,
+                    0.70f * Math.min(1.2f, skyActivity) * distFactor, ringPriority
+            );
         }
     }
 
@@ -979,7 +1388,7 @@ public final class ZoltraakClientLightCollector {
             float tremor = SpellMath.animeAnticipationTremor(rawAge, chargeTicks);
             float circleAlpha = SpellMath.animeResidualCircleAlpha(rawAge, shot);
             circlePow = circleAlpha * (0.45f + 0.45f * chargeProg + 0.35f * tremor);
-            circleOuterR = 1.65f * beam.scale() * SpellMath.animeCircleSnapScale(rawAge, chargeTicks);
+            circleOuterR = (black ? 1.85f : 1.65f) * beam.scale() * SpellMath.animeCircleSnapScale(rawAge, chargeTicks);
 
             float widthScale = (beam.fired() && shot >= 0.0f) ? SpellMath.animeBeamWidthScale(shot) : 0.0f;
             float energy = (beam.fired() && shot >= 0.0f) ? SpellMath.animeBeamEnergy(shot) : 0.0f;
@@ -1209,8 +1618,8 @@ public final class ZoltraakClientLightCollector {
             QualSealingStoneRenderer.ActiveSealLight seal, Vec3 camPos, float qualGlow, boolean worldSpace
     ) {
         float progress = Mth.clamp(seal.progress(), 0.0f, 1.0f);
-        if (progress < 0.58f) return null;
-        float beamProg = Mth.clamp((progress - 0.58f) / 0.37f, 0.0f, 1.0f);
+        if (progress <= 0.60f) return null;
+        float beamProg = Mth.clamp((progress - 0.60f) / 0.35f, 0.0f, 1.0f);
         if (beamProg <= 0.02f) return null;
         Vec3 baseWorld = new Vec3(seal.pos().getX() + 0.5, seal.pos().getY() + 0.65, seal.pos().getZ() + 0.5);
         Vec3 segEnd = baseWorld.add(0.0, Math.max(1.0, 28.0 * beamProg), 0.0);
@@ -1235,7 +1644,7 @@ public final class ZoltraakClientLightCollector {
     private static AuxPointLight evalGargantuaPreviewLight(
             GargantuaPreviewRenderer.ActiveCastingLight gargCast, Vec3 camPos, float gargGlow, boolean worldSpace
     ) {
-        if (gargCast == null) return null;
+        if (gargCast == null || !gargCast.casting()) return null;
         double dist = camPos.distanceTo(gargCast.targetWorld());
         if (dist >= 165.0) return null;
         float distFactor = distanceFade(dist, 165.0, 0.74, worldSpace);

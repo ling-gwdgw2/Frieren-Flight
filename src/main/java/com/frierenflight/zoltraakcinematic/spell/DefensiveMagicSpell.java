@@ -29,14 +29,14 @@ public class DefensiveMagicSpell extends AbstractSpell {
             .setMinRarity(SpellRarity.UNCOMMON)
             .setSchoolResource(ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(10)
-            .setCooldownSeconds(12.0)
+            .setCooldownSeconds(10.0)
             .build();
 
     public DefensiveMagicSpell() {
-        this.baseManaCost = 200;
-        this.manaCostPerLevel = 10;
-        this.baseSpellPower = 150;
-        this.spellPowerPerLevel = 23; // Level 1 = 150, Level 10 = 357+ (scales with Spell Power)
+        this.baseManaCost = 60;
+        this.manaCostPerLevel = 6;
+        this.baseSpellPower = 40;
+        this.spellPowerPerLevel = 8; // Level 1 = 40 (Dome 30), Level 10 = 112 (Dome 84), scales with Spell Power
         this.castTime = 0; // Instant deployment!
     }
 

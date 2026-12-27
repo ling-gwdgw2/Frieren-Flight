@@ -83,7 +83,9 @@ public class QualAntiBarrierGoal extends Goal {
      */
     private void handleDirectionalShieldTactics(LivingEntity target, DefenseBarrierEntity barrier) {
         if (blinkCooldown > 0) {
-            blinkCooldown--;
+            if (!qual.shouldSkipActionTick()) {
+                blinkCooldown--;
+            }
             return;
         }
 
@@ -95,7 +97,7 @@ public class QualAntiBarrierGoal extends Goal {
 
         if (facingShieldFront && !qual.isCasting()) {
             executeShadowBlink(target);
-            blinkCooldown = 75 + qual.getRandom().nextInt(35); // 3.75s - 5.5s cooldown
+            blinkCooldown = 90 + qual.getRandom().nextInt(40); // 4.5s - 6.5s cooldown
         }
     }
 
@@ -147,12 +149,22 @@ public class QualAntiBarrierGoal extends Goal {
         // Immediately face player's exposed back
         qual.getLookControl().setLookAt(target, 180.0f, 180.0f);
 
-        // Immediate punitive ambush cast
+        // Immediate punitive ambush cast scaled to current phase (with shared combat recovery to avoid double-casts)
+        int beamLevel = phaseBeamLevel();
         if (qual.getRandom().nextFloat() < 0.7f) {
-            qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 8);
+            qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), beamLevel);
+            qual.setCombatRecovery(50);
         } else {
             qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1);
+            qual.setCombatRecovery(120);
         }
+    }
+
+    private int phaseBeamLevel() {
+        int phase = qual.getPhase();
+        if (phase >= 4) return 10;
+        if (phase == 3) return 8;
+        return 6;
     }
 
     /** Verifies 3 full blocks of vertical clearance for Qual's 2.8-block tall bounding box. */
@@ -190,30 +202,36 @@ public class QualAntiBarrierGoal extends Goal {
                     qual.faceTargetDirectly(ally);
                     if (!qual.isCasting()) {
                         if (qual.getRandom().nextFloat() < 0.6f) {
-                            qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 8);
+                            qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), phaseBeamLevel());
+                            qual.setCombatRecovery(50);
                         } else {
                             qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1);
+                            qual.setCombatRecovery(120);
                         }
                     }
-                    pressureTimer = 50 + qual.getRandom().nextInt(20);
+                    pressureTimer = 65 + qual.getRandom().nextInt(25);
                     return;
                 }
             }
         }
 
         if (pressureTimer > 0) {
-            pressureTimer--;
+            if (!qual.shouldSkipActionTick()) {
+                pressureTimer--;
+            }
             return;
         }
 
         if (!qual.isCasting()) {
-            // Sustained barrage or heavy beam to overwhelm capacity
-            if (qual.getRandom().nextFloat() < 0.65f) {
+            // Sustained barrage or phase-scaled beam to pressure dome capacity
+            if (qual.getRandom().nextFloat() < 0.60f) {
                 qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1);
-                pressureTimer = 80 + qual.getRandom().nextInt(20);
+                qual.setCombatRecovery(120);
+                pressureTimer = 95 + qual.getRandom().nextInt(25);
             } else {
-                qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 9);
-                pressureTimer = 45 + qual.getRandom().nextInt(15);
+                qual.initiateCastSpell(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), phaseBeamLevel());
+                qual.setCombatRecovery(55);
+                pressureTimer = 65 + qual.getRandom().nextInt(20);
             }
         }
     }

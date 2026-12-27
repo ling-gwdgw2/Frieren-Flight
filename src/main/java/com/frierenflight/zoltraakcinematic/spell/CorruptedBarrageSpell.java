@@ -26,17 +26,18 @@ public class CorruptedBarrageSpell extends FernBarrageSpell {
             .setMinRarity(SpellRarity.EPIC)
             .setSchoolResource(com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(1)
-            .setCooldownSeconds(9.0)
+            .setCooldownSeconds(16.0)
             .build();
 
     public CorruptedBarrageSpell() {
         super();
-        // 28 mana per 10-tick ISS deduct interval (~196 mana over 3.5s burst); 56 mana needed on Tick 0.
-        this.baseManaCost = 28;
-        this.manaCostPerLevel = 3;
-        this.baseSpellPower = 5;
-        this.spellPowerPerLevel = 5;
-        this.castTime = 70; // Continuous channel capped at 3.5 seconds (70 ticks -> 5 volleys)
+        // 18 mana per 10-tick ISS deduct interval (~126 mana over 3.5s burst); 36 mana needed on Tick 0.
+        // baseSpellPower is scaled by 0.01f per bolt (45 -> 0.45 dmg/bolt, ~50 dmg over 111 bolts + Wither + 1.5x barrier shred).
+        this.baseManaCost = 18;
+        this.manaCostPerLevel = 0;
+        this.baseSpellPower = 45;
+        this.spellPowerPerLevel = 0;
+        this.castTime = 70; // Continuous channel capped at 3.5 seconds (70 ticks -> ~111 bolts)
     }
 
     @Override
@@ -58,8 +59,11 @@ public class CorruptedBarrageSpell extends FernBarrageSpell {
     public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
         float bulletDmg = getBulletDamage(spellLevel, caster);
         float salvoDmg = bulletDmg * 24.0f;
+        int estBolts = getEstimatedChannelBolts(spellLevel);
+        float totalDmg = bulletDmg * estBolts;
         return List.of(
-                Component.translatable("ui.irons_spellbooks.damage", Utils.stringTruncation(salvoDmg, 1) + " (" + Utils.stringTruncation(bulletDmg, 1) + "x24)"),
+                Component.translatable("ui.irons_spellbooks.damage", Utils.stringTruncation(salvoDmg, 1) + " (" + Utils.stringTruncation(bulletDmg, 2) + "x24)"),
+                Component.translatable("ui.zoltraak_cinematic.barrage_total", Utils.stringTruncation(totalDmg, 1), estBolts),
                 Component.translatable("spell.zoltraak_cinematic.barrage_rate", "24x Sequential Dark Thorns"),
                 Component.translatable("spell.zoltraak_cinematic.corrupted_barrage.perk")
         );

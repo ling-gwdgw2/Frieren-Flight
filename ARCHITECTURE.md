@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Architecture & Technical Documentation
 
-**Version:** 2.0.3 | **Minecraft:** 1.21.1 & 1.20.1 | **Mod Loaders:** NeoForge 21.1.248+ / Forge 47.3.0+ | **Target API:** Iron's Spells 'n Spellbooks
+**Version:** 3.0.0 | **Minecraft:** 1.21.1 & 1.20.1 | **Mod Loaders:** NeoForge 21.1.248+ / Forge 47.3.0+ | **Target API:** Iron's Spells 'n Spellbooks
 
 This document provides a comprehensive technical reference for **Zoltraak: Cinematic Edition** (`zoltraak_cinematic`), detailing the dual-loader build pipeline, domain registry, combat & singularity mechanics, Core GLSL 150 shader pipeline, Iris/Oculus Dual-Pass Emissive Bridge, cinematic camera choreography, real-time configuration UI, and official Sodium 0.8+ / Embeddium 0.3.x integration.
 
@@ -13,10 +13,10 @@ This document provides a comprehensive technical reference for **Zoltraak: Cinem
 
 **Zoltraak: Cinematic Edition** is a magic, combat, and visual effects mod inspired by *Sousou no Frieren* and *KonoSuba: God's Blessing on This Wonderful World!*, built upon **Iron's Spells 'n Spellbooks**, **GeckoLib**, and **Curios**. Its architecture emphasizes zero external particle-library lock-in, full cross-loader portability, and shader-pack compatibility:
 
-- **Dual-Loader Trunk & Sparse Override Pipeline**: A single Python build orchestrator ([`build_multiloader.py`](build_multiloader.py)) compiles **100** NeoForge 1.21.1 Java classes with JDK 21 (`-source 21 -target 21`), then stages and adapts **86** shared trunk files alongside **16** Forge 1.20.1 adapter files (**102** staged Java files total, `84.3%` shared trunk reuse, targeting Java 17 bytecode via `-source 17 -target 17`) and remaps them to SRG via `tiny-remapper`.
-- **Pure Domain Logic & Zero-Gradle Multi-Layer Verification**: Core spell math, boss progression, config layout, and 3D barrier intersection geometry are decoupled into loader-neutral [`logic/SpellMath.java`](src/main/java/com/frierenflight/zoltraakcinematic/logic/SpellMath.java) and [`logic/BarrierGeometry.java`](src/main/java/com/frierenflight/zoltraakcinematic/logic/BarrierGeometry.java), backed by an offline **ASM 9.7.1 Bytecode, Mixin, `BufferSource` Lifecycle & Dedicated-Server Dist-Leak Verifier** ([`tools/verify/BytecodeLinkVerifier.java`](tools/verify/BytecodeLinkVerifier.java)), semantic data/shader/config parity checks, **21** Python unit tests ([`tests/python/test_build_adapter.py`](tests/python/test_build_adapter.py)), and **33** Pure-Java unit tests under `src/test/java/`.
-- **28 Procedural Core GLSL 150 Shaders (84 files)**: Dedicated fragment/vertex pipelines (Veil GLSL AST-recompiler safe) including a 4-pass `GL_RGBA16F` volumetric black hole & multi-octave HDR bloom chain (`gargantua`, `gargantua_bloom_down`, `gargantua_bloom_up`, `gargantua_composite`), pre-cast spatial horizon previews (`gargantua_disk_preview`, `gargantua_sphere_preview`), Frequency-7 geodesic shields (`defense_barrier`), Qual's accretion corona (`cinematic_singularity_corona`), 24-circle barrage shockwaves (`barrage_fx`, `rapid_zoltraak_bullet`), pyroclastic blast shells (`zoltraak_blast_dome`, `zoltraak_pyroclast`), stylized Explosion Magic pipelines (`explosion_vortex_ring`, `explosion_dome`, `explosion_dust_wave`, `explosion_pyroclast`, `explosion_post`), optical flares, plumes, and unsealing rituals.
-- **Iris/Oculus Dual-Pass Emissive Bridge & Deferred Sorting**: Zero-overhead vanilla rendering paired with automatic Iris/Oculus detection via [`ShaderCompatibility`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ShaderCompatibility.java) (with log-once depth-reflection diagnostics), routing emissive spell geometry through `RENDERTYPE_EYES_SHADER` (`AFTER_WEATHER`) before fullscreen lensing/post-process capture (`AFTER_ENTITIES`) and `HIGHEST`-priority `AFTER_LEVEL` replay for [`GargantuaPostProcessor`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/GargantuaPostProcessor.java) and [`ExplosionPostProcessor`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ExplosionPostProcessor.java).
+- **Dual-Loader Trunk & Sparse Override Pipeline**: A single Python build orchestrator ([`build_multiloader.py`](build_multiloader.py)) compiles **111** NeoForge 1.21.1 Java classes with JDK 21 (`-source 21 -target 21`), then stages and adapts **97** shared trunk files alongside **16** Forge 1.20.1 adapter files (**113** staged Java files total, `85.8%` shared trunk reuse, targeting Java 17 bytecode via `-source 17 -target 17`) and remaps them to SRG via `tiny-remapper`.
+- **Pure Domain Logic & Zero-Gradle Multi-Layer Verification**: Core spell math, boss progression, config layout, Light Bridge ABI packing, and 3D barrier intersection geometry are decoupled into loader-neutral [`logic/SpellMath.java`](src/main/java/com/frierenflight/zoltraakcinematic/logic/SpellMath.java), [`logic/BarrierGeometry.java`](src/main/java/com/frierenflight/zoltraakcinematic/logic/BarrierGeometry.java), and [`api/light/`](src/main/java/com/frierenflight/zoltraakcinematic/api/light/), backed by an offline **ASM 9.7.1 Bytecode, Mixin, `BufferSource` Lifecycle & Dedicated-Server Dist-Leak Verifier** ([`tools/verify/BytecodeLinkVerifier.java`](tools/verify/BytecodeLinkVerifier.java)), semantic data/shader/config parity checks, **24** Python unit tests ([`tests/python/test_build_adapter.py`](tests/python/test_build_adapter.py)), and **55** Pure-Java unit tests across 7 suites under `src/test/java/`.
+- **29 Procedural Core GLSL 150 Shaders (87 files)**: Dedicated fragment/vertex pipelines (Veil GLSL AST-recompiler safe, Forge 1.20.1 `BlendMode` parity) including a 4-pass `GL_RGBA16F` volumetric black hole & multi-octave HDR bloom chain (`gargantua`, `gargantua_bloom_down`, `gargantua_bloom_up`, `gargantua_composite`), pre-cast spatial horizon previews (`gargantua_disk_preview`, `gargantua_sphere_preview`), Sakuga Impact Frame & screen-space dynamic terrain lighting post-processor (`zoltraak_impact_frame`), Frequency-7 geodesic shields (`defense_barrier`), Qual's accretion corona (`cinematic_singularity_corona`), 24-circle barrage shockwaves (`barrage_fx`, `rapid_zoltraak_bullet`), pyroclastic blast shells (`zoltraak_blast_dome`, `zoltraak_pyroclast`), stylized Explosion Magic pipelines (`explosion_vortex_ring`, `explosion_dome`, `explosion_dust_wave`, `explosion_pyroclast`, `explosion_post`), optical flares, plumes, and unsealing rituals.
+- **Universal `AFTER_LEVEL` Deferred Pipeline, Iris/Oculus Bridge & Arcane Light Bridge ABI v2.0**: All 8 world effect renderers and fullscreen post-processors route through `ZoltraakRenderPass.shouldDefer()` -> `AFTER_LEVEL` in both Vanilla and Iris/Oculus (preventing water/cloud/Fabulous! occlusion while keeping GUI previews immediate), paired with Iris `RENDERTYPE_EYES_SHADER` Phase 1 (`AFTER_WEATHER`), Single-Source-of-Truth [`ZoltraakClientLightCollector`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakClientLightCollector.java), and optional Zero-GC soft-depend [`ZoltraakArcaneLightCompat`](src/main/java/com/frierenflight/zoltraakcinematic/client/compat/ZoltraakArcaneLightCompat.java) streaming physically calibrated `POINT`/`CAPSULE`/`SPOT`/`RING`/`DISC` PBR lights directly to **Arcane Light Bridge `1.1.0+`**.
 - **Event-Driven Camera Rig & Minimal Non-Fatal Mixins**: Priority-based multi-phase cutscene playback ([`CinematicRigController`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/CinematicRigController.java)) driven by official loader client events ([`NeoForgeClientRenderHooks`](src/main/java/com/frierenflight/zoltraakcinematic/client/NeoForgeClientRenderHooks.java) / [`ForgeClientRenderHooks`](forge/src/main/java/com/frierenflight/zoltraakcinematic/forge/client/ForgeClientRenderHooks.java)) with zero game-renderer mixins, log-once reflection diagnostics, and non-fatal (`require = 0`) Mixins ([`PlayerModelPoseMixin`](src/main/java/com/frierenflight/zoltraakcinematic/mixin/PlayerModelPoseMixin.java) + zero-`@Shadow` [`CameraMixin`](src/main/java/com/frierenflight/zoltraakcinematic/mixin/CameraMixin.java) on NeoForge; Forge `PlayerModelPoseMixin` only on Forge).
 - **Real-Time Studio UI & Sodium / Embeddium Integration**: Instant live-preview client tuning via the 6-tab [`ZoltraakConfigScreen`](src/main/java/com/frierenflight/zoltraakcinematic/client/gui/ZoltraakConfigScreen.java) (`\` key / Mod screen / Video Settings shortcut), native Sodium 0.8+ pages on NeoForge 1.21.1 ([`ZoltraakSodiumConfig`](src/main/java/com/frierenflight/zoltraakcinematic/compat/sodium/ZoltraakSodiumConfig.java)), and native Embeddium 0.3.x pages on Forge 1.20.1 ([`ZoltraakEmbeddiumConfig`](forge/src/main/java/com/frierenflight/zoltraakcinematic/forge/compat/ZoltraakEmbeddiumConfig.java)).
 
@@ -42,14 +42,14 @@ flowchart TB
         Spells["ModCinematicSpells (8 Registered Spells)"]
         Items["ModCinematicItems (11 Items, Staves, Curios, Scrolls)"]
         Entities["ModCinematicEntities (6 Entities)"]
-        BlocksFx["ModCinematicBlocks & ModCinematicMobEffects & Sounds (18: 5 .ogg + 13 fallback)"]
+        BlocksFx["ModCinematicBlocks & ModCinematicMobEffects & Sounds (17: 11 .ogg + 7 Qual vanilla)"]
     end
 
     subgraph Combat_And_Entities ["Entities, Boss AI & Event Interception"]
         BeamEnt["ZoltraakCinematicBeamEntity"]
         BarrageEnt["ZoltraakBarrageProjectileEntity"]
         BarrierEnt["DefenseBarrierEntity & GeodesicDomeData (Freq-7)"]
-        GargantuaEnt["GargantuaEntity (Kerr Singularity & Debris)"]
+        GargantuaEnt["GargantuaEntity (Kerr Singularity & Gravity Pull)"]
         ExplosionEnt["ExplosionMagicEntity & ExplosionDamage"]
         QualBoss["QualBossEntity (4-Goal AI + QualSealingStone)"]
         CombatEvents["FlightController, DefenseBarrierInterceptor, FlightEvents, DefenseEvents, ZoltraakDamage"]
@@ -65,22 +65,27 @@ flowchart TB
         Mixins --> Director
     end
 
-    subgraph Rendering_Pipeline ["Client Rendering & Shader Pipeline"]
-        RenderPass["ZoltraakRenderPass (Deferred Queue + AFTER_WEATHER)"]
+    subgraph Rendering_Pipeline ["Client Rendering, Shaders & Light Bridge Pipeline"]
+        RenderPass["ZoltraakRenderPass (Universal AFTER_LEVEL + Iris AFTER_WEATHER)"]
         ShaderComp["ShaderCompatibility (Iris / Oculus Hook)"]
+        LightColl["ZoltraakClientLightCollector + api/light/ + ZoltraakArcaneLightCompat (ABI v2.0)"]
         GargPost["GargantuaPostProcessor (FBO Ping-Pong & Raymarch)"]
         ExpPost["ExplosionPostProcessor (Firelight, Shockwave, God Rays)"]
-        PreviewRend["GargantuaPreviewRenderer"]
+        ImpactPost["ZoltraakImpactPostProcessor (Sakuga Impact & Screen-Space Light Fallback)"]
+        PreviewRend["GargantuaPreviewRenderer (Ground Disk + Laser + Epicenter)"]
         EntityRend["Beam, Array (24-Circle), Barrier, Explosion, Qual & Ritual Renderers"]
-        Shaders["28 Core GLSL 150 Shaders (84 files: .json / .vsh / .fsh)"]
+        Shaders["29 Core GLSL 150 Shaders (87 files: .json / .vsh / .fsh)"]
         RenderPass --> ShaderComp
+        LightColl --> ImpactPost
         GargPost --> ShaderComp
         ExpPost --> ShaderComp
+        ImpactPost --> ShaderComp
         GargPost --> PreviewRend
         RenderPass --> EntityRend
         EntityRend --> Shaders
         GargPost --> Shaders
         ExpPost --> Shaders
+        ImpactPost --> Shaders
     end
 
     subgraph UI_And_Compat ["Config UI, Sodium & Embeddium Integration"]
@@ -117,8 +122,8 @@ flowchart TB
 ```mermaid
 flowchart LR
     subgraph Trunk ["Primary Source Trunk (NeoForge 1.21.1)"]
-        NF_Src["src/main/java (100 Java files)"]
-        NF_Res["src/main/resources (Assets, 28 Shaders, Data)"]
+        NF_Src["src/main/java (111 Java files)"]
+        NF_Res["src/main/resources (Assets, 29 Shaders, Data)"]
     end
 
     subgraph Forge_Overlay ["Sparse Forge Adapter Layer (1.20.1)"]
@@ -133,8 +138,8 @@ flowchart LR
     end
 
     subgraph Targets ["Production Artifacts"]
-        NF_Jar["zoltraak_cinematic-neoforge-1.21.1-2.0.3.jar"]
-        Forge_Jar["zoltraak_cinematic-forge-1.20.1-2.0.3.jar"]
+        NF_Jar["zoltraak_cinematic-neoforge-1.21.1-3.0.0.jar"]
+        Forge_Jar["zoltraak_cinematic-forge-1.20.1-3.0.0.jar"]
     end
 
     NF_Src --> JDK21
@@ -150,11 +155,11 @@ flowchart LR
 
 ### 3.1 Code Sharing & Staging Mechanics
 
-- **Primary Trunk (`src/main/java`)**: Contains **100** Java source files written against Mojang mappings for NeoForge 1.21.1 (including shared `logic/SpellMath.java`, `logic/BarrierGeometry.java`, `event/FlightController.java`, `event/DefenseBarrierInterceptor.java`, and `entity/` types `ZoltraakMode.java` and `IZoltraakVisualEntity.java`).
+- **Primary Trunk (`src/main/java`)**: Contains **111** Java source files written against Mojang mappings for NeoForge 1.21.1 (including pure-Java `api/light/` Light Bridge descriptors, `client/compat/ZoltraakArcaneLightCompat.java`, `logic/SpellMath.java`, `logic/BarrierGeometry.java`, `event/FlightController.java`, `event/DefenseBarrierInterceptor.java`, and `entity/` types `ZoltraakMode.java` and `IZoltraakVisualEntity.java`).
 - **Exclusion Filter on Forge Staging**: When staging Forge 1.20.1, `build_multiloader.py` skips **14** trunk files total: **4** NeoForge-only files (`NeoForgePlatformHelper.java`, `ModCinematicNetworking.java`, `ZoltraakSodiumConfig.java`, and `NeoForgeClientRenderHooks.java`), **2** NeoForge `mixin/` files (`CameraMixin.java`, `PlayerModelPoseMixin.java`), and **8** Forge override paths substituted from `forge/src/main/java`.
 - **Sparse Adapter Layer (`forge/src/main/java` & `forge/src/main/resources`)**: Contains **16** Forge 1.20.1 Java files covering `ZoltraakCinematicForgeMod`, `ForgePlatformHelper`, `ForgeClientRenderHooks`, `ZoltraakEmbeddiumConfig`, `ForgeNetworkHandler` (`SimpleChannel` packets), `forge/mixin/PlayerModelPoseMixin`, and **8** identical-path override adapters (`ZoltraakCinematicMod`, `QualSealingStoneBlock`, `QualSealingStoneBlockEntity`, thin `DefenseEvents`, thin `FlightEvents`, `FrierenStaffItem`, `DefenseCastPayload`, `FlightTogglePayload`), alongside Forge resources (`META-INF/mods.toml`, `pack.mcmeta`, `zoltraak_cinematic.forge.mixins.json`, `zoltraak_cinematic.forge.refmap.json`, and 1.20.1 tags).
 - **Verified Reuse Breakdown**:
-  - **86** files from `src/main/java` are adapted cleanly (`adapt_common_source_for_forge`) and compiled into the Forge build alongside the **16** Forge-specific/overridden files (**102** staged Java source files total in Forge staging), representing **84.3%** shared trunk file reuse in the Forge compilation unit (`86 / 102`).
+  - **97** files from `src/main/java` are adapted cleanly (`adapt_common_source_for_forge`) and compiled into the Forge build alongside the **16** Forge-specific/overridden files (**113** staged Java source files total in Forge staging), representing **85.8%** shared trunk file reuse in the Forge compilation unit (`97 / 113`).
 - **Resource & Packaging Adaptation**: During Forge staging, `build_multiloader.py` adapts 1.21+ resource structures into MC 1.20.1 (`pack_format: 15`) layout (`data/zoltraak_cinematic/recipe/*.json` with `result.id` -> `data/zoltraak_cinematic/recipes/*.json` with `result.item`, and `tags/item/` -> `tags/items/`), and passes `MixinConfigs: zoltraak_cinematic.forge.mixins.json` via `--manifest` into `jar --create` prior to SRG remapping.
 - **Platform SPI Decoupling (`platform/`)**: Shared gameplay code calls [`Services.PLATFORM`](src/main/java/com/frierenflight/zoltraakcinematic/platform/Services.java) (`IPlatformHelper`), abstracting `getPlatformName`, `isClient`, `isModLoaded`, `getPartParent`, `sendDefenseCastToServer`, `sendFlightToggleToServer`, `syncPlayerMana`, and `applyStaffAttributes` across NeoForge 1.21.1 DataComponents vs Forge 1.20.1 attribute modifiers.
 
@@ -165,14 +170,14 @@ flowchart LR
 ```text
 Zoltraak Cinematic - NeoForge 1.21.1/
 ├── build_multiloader.py                        # Dual-loader compiler, recipe/tag/SRG adapter, --clean, --deploy, --unit-test & --test/--verify suite
-├── ARCHITECTURE.md                             # System architecture & technical specification (v2.0.3)
-├── CONFIG_GUIDE.md                             # Player & server-admin config handbook (96 options + presets + FAQ)
+├── ARCHITECTURE.md                             # System architecture & technical specification (v3.0.0)
+├── CONFIG_GUIDE.md                             # Player & server-admin config handbook (93 options + presets + FAQ)
 ├── CHANGELOG.md                                # Version history & patch update notes
 ├── LICENSE                                     # Proprietary All Rights Reserved license with modpack & audio/image grants
 ├── NOTICE.txt                                  # Clean-room statement, asset inventory, third-party notices & disclaimers
 ├── README.md                                   # Project overview, feature list, installation, build & usage rights
 ├── tests/python/
-│   └── test_build_adapter.py                   # 21 Python unit tests (Forge adapters, GLSL/lang guards, ASM BufferSource & dist-leak mutation tests)
+│   └── test_build_adapter.py                   # 24 Python unit tests (Forge adapters, BlendMode/GLSL/lang guards, ASM BufferSource & dist-leak mutation tests)
 ├── tools/
 │   ├── generate_noise_tile.py                  # Procedural 512x512 seamless FBM/Worley/Blue-Noise generator
 │   ├── generate_qual_assets.py                 # Procedural Qual boss GeckoLib geometry, texture & animation generator
@@ -191,34 +196,37 @@ Zoltraak Cinematic - NeoForge 1.21.1/
 │       │       └── platform/ForgePlatformHelper.java
 │       └── resources/                          # mods.toml (${mod_version}), pack.mcmeta, forge mixins/refmap, 1.20.1 tags & SPI
 └── src/
-    ├── test/java/                              # Zero-dependency Pure-Java Unit Tests (33 tests across 6 suites; never bundled in JARs)
-    │   └── com/frierenflight/zoltraakcinematic/test/ # ZoltraakUnitTestRunner, UnitTest, Assertions + 6 *Test.java suites (+ test-only shims)
+    ├── test/java/                              # Zero-dependency Pure-Java Unit Tests (55 tests across 7 suites; never bundled in JARs)
+    │   └── com/frierenflight/zoltraakcinematic/test/ # ZoltraakUnitTestRunner, UnitTest, Assertions + 7 *Test.java suites (+ test-only shims)
     └── main/
-        ├── java/com/frierenflight/zoltraakcinematic/ (100 Java files)
+        ├── java/com/frierenflight/zoltraakcinematic/ (111 Java files)
         │   ├── ZoltraakCinematicMod.java       # NeoForge @Mod entrypoint, IConfigScreenFactory & Gargantua lifecycle hooks
         │   ├── ZoltraakDamage.java             # Multipart EnderDragonPart headshot, i-frame bypass & magic resistance utility
+        │   ├── api/light/ (7 classes)          # Dist-safe GPU ABI v1/v2 Light Bridge descriptors, packer & bridge registry
         │   ├── block/                          # QualSealingStoneBlock & block/entity/QualSealingStoneBlockEntity (2 files)
         │   ├── client/ (3 files)
         │   │   ├── NeoForgeClientRenderHooks.java  # Event-driven render/camera hooks + log-once reflection diagnostics
         │   │   ├── QualClientHelper.java
-        │   │   ├── ZoltraakCinematicClientEvents.java # Keybindings (X, V, \), audio volume scaling, HUD, full unload cleanup
+        │   │   ├── ZoltraakCinematicClientEvents.java # Keybindings (X, V, \), audio volume scaling, HUD, ALB init & full unload cleanup
         │   │   ├── cinematic/                  # 9-class keyframe timeline rig & spell cutscenes
         │   │   │   ├── CinematicRigController.java / CameraTrack.java
         │   │   │   ├── CameraTransform.java / CameraRigFrame.java / CameraObstacleSolver.java
         │   │   │   ├── ZoltraakCutscenes.java / GargantuaCutscenes.java
         │   │   │   └── GargantuaCasterPose.java / GargantuaScreenFx.java
+        │   │   ├── compat/ZoltraakArcaneLightCompat.java # Isolated Zero-GC optional soft-depend into Arcane Light Bridge 1.1.0+
         │   │   ├── gui/ZoltraakConfigScreen.java   # Real-time 6-tab Studio Config UI (compact viewport responsive)
         │   │   ├── model/QualBossModel.java
-        │   │   └── renderer/ (24 classes)      # 28-shader registries, Iris bridge, raymarch, post-process & entity renderers
+        │   │   └── renderer/ (27 classes)      # 29-shader registries, Iris bridge, light collector, raymarch, post-process & entity renderers
         │   │       ├── ZoltraakCinematicShaders.java / ZoltraakRenderTypes.java / ZoltraakRenderPass.java
+        │   │       ├── ZoltraakClientLightCollector.java / ZoltraakImpactPostProcessor.java / ProceduralMagicCircleEmitter.java
         │   │       ├── GargantuaPostProcessor.java / GargantuaPreviewRenderer.java / ExplosionPostProcessor.java
         │   │       ├── ExplosionChargeRenderer.java / ExplosionMagicRenderer.java / ZoltraakImpactFx.java
         │   │       ├── DefenseBarrierRenderer.java / GeodesicDomeData.java / ShaderCompatibility.java
         │   │       └── Beam, Barrage, Boss, Stone, Shake & ColorTheme helpers
-        │   ├── command/GargantuaCommands.java  # /singularity, /gargantua, /zoltraak gargantua night
+        │   ├── command/GargantuaCommands.java  # /singularity, /gargantua, /zoltraak gargantua
         │   ├── compat/sodium/ZoltraakSodiumConfig.java # Official Sodium 0.6+/0.8+ ConfigEntryPoint
         │   ├── config/
-        │   │   ├── ZoltraakCinematicConfig.java    # COMMON config (8 sections, 62 keys)
+        │   │   ├── ZoltraakCinematicConfig.java    # COMMON config (8 sections, 59 keys)
         │   │   └── ZoltraakCinematicClientConfig.java # CLIENT config (5 sections, 34 keys + pure normalizers)
         │   ├── effect/FlightMobEffect.java
         │   ├── entity/ (14 classes)
@@ -237,10 +245,10 @@ Zoltraak Cinematic - NeoForge 1.21.1/
         │   ├── registry/ (8 DeferredRegister classes)
         │   └── spell/ (8 AbstractSpell implementations)
         └── resources/
-            ├── META-INF/neoforge.mods.toml     # Mod manifest (${mod_version}) + sodium:config_api_user declaration
+            ├── META-INF/neoforge.mods.toml     # Mod manifest (${mod_version}), acyclic ALB soft-depend (ordering=NONE) & sodium:config_api_user
             └── assets/zoltraak_cinematic/
-                ├── shaders/core/               # 84 files (28 GLSL 150 programs: .json, .vsh, .fsh)
-                ├── textures/, models/, sounds/ (5 custom .ogg + 13 vanilla fallbacks = 18 events), lang/ (en_us.json, th_th.json — 245 keys each)
+                ├── shaders/core/               # 87 files (29 GLSL 150 programs: .json, .vsh, .fsh)
+                ├── textures/, models/, sounds/ (11 custom .ogg + 7 Qual vanilla fallbacks = 17 events), lang/ (en_us.json, th_th.json — 245 keys each)
                 └── geo/, animations/           # GeckoLib boss geometry & animations
 ```
 
@@ -313,7 +321,7 @@ All **11** registered items are fire-resistant (`fireResistant()`):
 ### 6.2 `ZoltraakCinematicBeamEntity`
 
 - Synchronized entity with `LIFETIME = 46` ticks (`2.3s`, `SINGLE`/`RAPID`) or `126` ticks (`6.3s`, `LARGE` via `SpellMath.beamMaxLifetimeForMode` to complete its `100..126` fade-out curve) and `FIRE_TICK = 14` ticks (`0.70s` charge phase).
-- Replicates origin vectors (`DATA_ORIGIN_X/Y/Z`), aim vectors (`DATA_DIR_X/Y/Z`), authoritative lock latch (`DATA_TRANSFORM_LOCKED`), beam length, impact distance/normal, color theme (`0` = Ordinary Cyan, `1` = Corrupted Purple), and `ZoltraakMode`, with `isLoaded(bp)` guards preventing synchronous distant chunk loads during tunnel carving.
+- Replicates origin vectors (`DATA_ORIGIN_X/Y/Z`), aim vectors (`DATA_DIR_X/Y/Z`), authoritative lock latch (`DATA_TRANSFORM_LOCKED`), beam length, impact distance/normal, color theme (`0` = Ordinary Cyan, `1` = Corrupted Purple), and `ZoltraakMode`. Block breaking (`beams.beamBreakBlocks`) defaults to `false`; when enabled with `mobGriefing = true`, solid penetration depth is capped via `SpellMath.computeBeamMaxPenetrationBlocks` (`beams.beamBreakDepth`, default `2` blocks for Standard/Corrupted and `4` blocks for Great Zoltraak) with read-only centerline solid sampling and `isLoaded(bp)` guards so open-air shots never carve floor trenches.
 
 ### 6.3 `ZoltraakBarrageProjectileEntity`
 
@@ -355,15 +363,15 @@ All **11** registered items are fire-resistant (`fireResistant()`):
 `GargantuaEntity` models a rotating Kerr black hole parameterized with astrophysical ratios (`GRAVITATIONAL_RADIUS = 4.0f` blocks / `r_g`, `HORIZON_RADIUS = 1.8f` `r_g`, photon shadow `SHADOW_RADIUS = 5.196f` `r_g`, ISCO `DISK_INNER_RADIUS = 3.83f` `r_g`, `DISK_OUTER_RADIUS = 13.5f` `r_g`, `SPIN = 0.6f`):
 
 - **Shared Crosshair Target, Math & Cave Protection**: `GargantuaSpell.computeTargetPosition(...)`, `SpellMath.computeGargantuaSpinAxis(...)` (shared by both `GargantuaSpell` and `GargantuaCommands`), `SpellMath.computeGargantuaPullProximity(...)`, `SpellMath.computeGargantuaBlastFalloff(...)` (strict spherical cutoff), `SpellMath.resolveGargantuaVisualAge(...)` (late-tracker sync), and `GargantuaEntity.applyGroundClearance(...)` align server spawning and client preview 1:1 while clamping spawn height safely beneath cave or indoor ceilings.
-- **Torn Surface Debris & Reliable Reconstruction**: Lifts terrain blocks into orbiting accretion debris capped by `gargantua.maxDebrisBlocks` (default `180`). Removed blocks are recorded in `tornBlocksHistory` (`Map<BlockPos, BlockState>`) and restored via `reconstructSurfaceBlocks(ServerLevel)` on collapse, chunk unload (`EntityLeaveLevelEvent`), and pre-save server shutdown (`ServerStoppingEvent` -> `reconstructAllServerInstances()`) when `gargantua.reconstructBlocks` is enabled (default `false`).
-- **Commands ([`GargantuaCommands`](src/main/java/com/frierenflight/zoltraakcinematic/command/GargantuaCommands.java))**: Permission-2 commands `/singularity`, `/gargantua`, `/gargantua night`, `/zoltraak singularity`, `/zoltraak gargantua`, and `/zoltraak gargantua night`.
+- **Zero Terrain Destruction & Server-Time Safety**: Pulls mobs, players, projectiles, and dropped items (explicitly skipping `FallingBlockEntity` in `isEntityImmuneToVortex`) with periodic tidal damage and final Supernova entity detonation, without tearing/modifying world blocks or mutating server world time (`setDayTime`) — guaranteeing zero chunk-rebuild lag and safe SMP operation.
+- **Commands ([`GargantuaCommands`](src/main/java/com/frierenflight/zoltraakcinematic/command/GargantuaCommands.java))**: Permission-2 commands `/singularity`, `/gargantua`, `/zoltraak singularity`, and `/zoltraak gargantua`.
 - **160m Blast Flash Attenuation**: Supernova flash & camera trauma attenuate smoothly out to `160`–`240` blocks (`GargantuaScreenFx` & `GargantuaShake`).
 
 ### 6.7 `ExplosionMagicEntity` Stylized Detonation & Crater System
 
 [`ExplosionSpell`](src/main/java/com/frierenflight/zoltraakcinematic/spell/ExplosionSpell.java) (`CAST_RANGE = 72.0`, default `castTime = 110` ticks / `5.5s`) spawns [`ExplosionMagicEntity`](src/main/java/com/frierenflight/zoltraakcinematic/entity/ExplosionMagicEntity.java) at the targeted point upon completion:
 - **Multi-Stage Incantation & Detonation Visuals**: During casting, [`ExplosionChargeRenderer`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ExplosionChargeRenderer.java) layers swirling ground vortices, cyan fountain ribbons, staff orb bloom, converging suction rays, and an 8-tier sky funnel (`skyRingHeight`, `skyRingScale`); upon release, [`ExplosionMagicRenderer`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ExplosionMagicRenderer.java) renders the diagonal trigger beam, apex flare, vertical laser strike, multi-layered fiery/soot detonation dome (`explosion_dome`, `blastDomeScale`), rolling dust wave collars (`explosion_dust_wave`), and aftermath embers using `glow.explosion`.
-- **Crater Carving & Resource Trade-Offs**: Carves a shallow parabolic bowl crater up to `explosion_magic.explosionRadius` (default `22.0`) and `explosion_magic.explosionCraterDepth` (default `6.0`) with optional volcanic scorch/fire and flung `FallingBlockEntity` rock debris when `explosionBreakBlocks` & `mobGriefing` allow, deals radial damage via `SpellMath.computeExplosionBlastDamage` / `computeExplosionRadialDamage` and `ExplosionDamage`, drains remaining non-Creative player mana to `0` (`explosionDrainMana`), and applies brief post-cast exhaustion debuffs (`explosionExhaustionEnabled`).
+- **Progressive Crater Carving & Resource Trade-Offs**: Block breaking (`explosion_magic.explosionBreakBlocks`) defaults to `false` to protect builds. When enabled alongside `mobGriefing`, executes a custom 2-pass parabolic volcanic crater sculptor (`CraterJob`, sliced across **4 ticks** via `SpellMath.computeCraterSliceBounds` + tick `+4` volcanic scorch with auto-flush on `remove(...)`, zero `FallingBlockEntity` debris) up to `explosionRadius` (default `22.0`) and `explosionCraterDepth` (default `6.0`), deals radial damage via `SpellMath.computeExplosionBlastDamage` / `computeExplosionRadialDamage` and `ExplosionDamage`, drains remaining non-Creative player mana to `0` (`explosionDrainMana`), and applies brief post-cast exhaustion debuffs (`explosionExhaustionEnabled`).
 
 ---
 
@@ -392,7 +400,7 @@ flowchart TD
   - **Iris / Oculus Phase 1**: `ZoltraakRenderPass.renderIrisScaled(...)` multiplies vertex alpha inside `addColorVertex` / `addProxyVertex` across `0%–100%` without modifying packed `Color.rgb` metadata, and executes a second additive emissive pass scaled to `scale - 1.0F` when configured above `100%`.
 - **Texture Unit Hygiene**: `GargantuaPostProcessor` saves and restores `GL_TEXTURE0` (`RenderSystem.activeTexture`) across passes so fullscreen post-processing never corrupts subsequent GUI or hand rendering.
 
-### 7.2 Core GLSL 150 Shader Inventory (**28 Programs / 84 Files**)
+### 7.2 Core GLSL 150 Shader Inventory (**29 Programs / 87 Files**)
 
 Registered in [`ZoltraakCinematicShaders`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakCinematicShaders.java) (`assets/zoltraak_cinematic/shaders/core/`):
 
@@ -417,7 +425,7 @@ Registered in [`ZoltraakCinematicShaders`](src/main/java/com/frierenflight/zoltr
 | 17 | `rapid_zoltraak_bullet` | `rapidBullet` | `POSITION_TEX_COLOR` | Additive / Translucent | Tapered high-velocity barrage light lances & dark thorns |
 | 18 | `gargantua` | `gargantua` | `POSITION_TEX` (Screen Quad) | `GL_RGBA16F` HDR Pass 1 | Local-frame volumetric black hole raymarching, curved space lensing & `GasDisc` / `Haze` emission |
 | 19 | `gargantua_bloom_down` | `gargantuaBloomDown` | `POSITION_TEX` (Screen Quad) | `GL_RGBA16F` Pass 2 (Mip `0..5`) | 13-tap energy-preserving Karis downsample + Gaussian cross-filter bloom pyramid |
-| 20 | `gargantua_bloom_up` | `gargantuaBloomUp` | `POSITION_TEX` (Screen Quad) | `GL_RGBA16F` Pass 3 (Mip `4..0`) | B-spline bicubic + 9-tap tent upsample bloom reconstruction |
+| 20 | `gargantua_bloom_up` | `gargantuaBloomUp` | `POSITION_TEX` (Screen Quad) | `GL_RGBA16F` Pass 3 (Mip `4..0`) | Fast 9-tap hardware-bilinear tent upsample bloom reconstruction (4× lower bandwidth than 9× bicubic) |
 | 21 | `gargantua_composite` | `gargantuaComposite` | `POSITION_TEX` (Screen Quad) | Fullscreen Composite Pass 4 | Analytic background lensing, starfield reveal, anamorphic flare & filmic Power-Reinhard tonemapping |
 | 22 | `gargantua_disk_preview` | `gargantuaDiskPreview` | `POSITION_TEX_COLOR` | Additive (`ADD`) | Crosshair equatorial disk & ISCO/blast-radius boundary preview (`GargantuaPreviewRenderer`) |
 | 23 | `gargantua_sphere_preview` | `gargantuaSpherePreview` | `POSITION_TEX_COLOR_NORMAL` | Additive (`ADD`) | Kerr frame-dragging latitude/longitude silhouette sphere preview (`GargantuaPreviewRenderer`) |
@@ -425,13 +433,22 @@ Registered in [`ZoltraakCinematicShaders`](src/main/java/com/frierenflight/zoltr
 | 25 | `explosion_dome` | `explosionDome` | `POSITION_TEX_COLOR_NORMAL` | Translucent / Additive | Crimson-gold detonation dome, glowing fissures, outer soot shell & pressure halo |
 | 26 | `explosion_dust_wave` | `explosionDustWave` | `POSITION_TEX_COLOR` | Translucent | Rolling ground dust collars, waist cloud torus rings & erupting soot chunks |
 | 27 | `explosion_pyroclast` | `explosionPyroclast` | `POSITION_TEX_COLOR_NORMAL` | Translucent | Layered pyroclastic detonation clouds & shock shells (`ExplosionMagicRenderer`) |
-| 28 | `explosion_post` | `explosionPost` | `POSITION_TEX` | Fullscreen Post-Process | Dynamic terrain firelight, shockwave refraction, CA, god rays & impact frames (`ExplosionPostProcessor`) |
+| 28 | `explosion_post` | `explosionPost` | `POSITION_TEX` | Fullscreen Post-Process (Opaque) | Dynamic terrain firelight, shockwave refraction, CA, god rays & impact frames (`ExplosionPostProcessor`) |
+| 29 | `zoltraak_impact_frame` | `zoltraakImpactFrame` | `POSITION_TEX` | Fullscreen Post-Process (Opaque) | Full-screen B&W Sakuga impact frames & screen-space dynamic spell terrain/volumetric lighting fallback (`ZoltraakImpactPostProcessor`) |
 
-All core spell, circle, barrier, impact, and preview shaders support `ColorModulator` uniform scaling for per-spell bloom control, while the Gargantua 4-pass pipeline reads scaled `DiskShape.w` (`clamp(DiskShape.w, 0.0, 2.0)`).
+All core spell, circle, barrier, impact, and preview shaders support `ColorModulator` uniform scaling for per-spell bloom control and share uniform `"blend": { "dstrgb": "1-srcalpha" }` (while all 6 fullscreen post-process shaders stay opaque) to guarantee MC 1.20.1 Forge `BlendMode` parity; the Gargantua 4-pass pipeline reads scaled `DiskShape.w` (`clamp(DiskShape.w, 0.0, 2.0)`).
 
-### 7.3 Gargantua & Explosion Fullscreen Post-Processors ([`GargantuaPostProcessor`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/GargantuaPostProcessor.java), [`ExplosionPostProcessor`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ExplosionPostProcessor.java))
+### 7.3 Light Bridge API (GPU ABI v2.0), Arcane Light Bridge Soft-Depend & Physical Calibration
 
-- **4-Pass `GL_RGBA16F` Pipeline & Ping-Pong Targets**: Renders volumetric black hole HDR radiance into `hdrFbo`, executes a 6-level downsample pyramid (`downFbos[0..5]`) + 5-level bicubic tent upsample pyramid (`upFbos[0..4]`), and composites onto `postTarget` alongside `sceneCopy`, `DepthSampler`, and `NoiseSampler` (3D white noise & organic streak channels). Runs seamlessly in both Vanilla (`AFTER_LEVEL`) and Iris/Oculus (`renderDeferredIrisPass()`).
+- **Pure-Java Dist-Safe API (`api/light/`)**: Defines `ZoltraakLightBridge`, `ZoltraakLightSnapshot`, `ZoltraakPointLight`, `ZoltraakCapsuleLight`, `ZoltraakSpotLight`, `ZoltraakAreaLight` (`DISC`/`RING`/`RECT`), and `ZoltraakLightBufferPacker` (hue-preserving gamma 2.2 linearization, constant-energy world distance fade, and double-precision camera-relative subtraction).
+- **Single-Source-of-Truth Collector ([`ZoltraakClientLightCollector`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakClientLightCollector.java))**:
+  - `collectWorldLights(..., abiV20, emitter)` streams all active spells with **0 bytes/frame allocation when idle** into a Zero-GC `LightEmitter` callback (automatically downgrading `RING`/`DISC` shapes to `POINT` lights on ABI v1.x shaderpacks) while `collectForImpactPost(...)` drives the built-in Vanilla screen-space fallback without cross-contaminating HDR intensity scales.
+  - **Physical `ALB_LUM_CUTOFF = 0.0015` Calibration**: Pure-Java static calibration helpers (`computeExplosionSkyRingIntensity`, `computeExplosionSkySpotIntensity`, `computeExplosionFireballIntensity`, `computeGargantuaCoreIntensity`, `computeGargantuaRingIntensity`, `computeGreatZoltraakBeamIntensity`, `computeGreatZoltraakImpactIntensity`) compensate large `softRadius` / `coreRadius` denominators and sky elevation while clamping strictly inside ALB's `[0..32]` intensity ceiling.
+- **Optional Zero-GC Soft-Depend ([`ZoltraakArcaneLightCompat`](src/main/java/com/frierenflight/zoltraakcinematic/client/compat/ZoltraakArcaneLightCompat.java))**: Two-layer isolated `BridgeImpl` hooks `ArcaneLightApi.registerCollector(...)` when `arcanelight_bridge` (`>= 1.1.0`) is loaded (declared `ordering="NONE"` to prevent NeoForge `ModSorter` cycles), providing independent `isNativeTerrainLightingActive()` and `isNativeVolumetricBloomActive()` handoffs so `ZoltraakImpactPostProcessor`, `GargantuaPostProcessor`, and `ExplosionPostProcessor` never double-light terrain when ALB is active.
+
+### 7.4 Gargantua, Explosion & Impact Fullscreen Post-Processors ([`GargantuaPostProcessor`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/GargantuaPostProcessor.java), [`ExplosionPostProcessor`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ExplosionPostProcessor.java), [`ZoltraakImpactPostProcessor`](src/main/java/com/frierenflight/zoltraakcinematic/client/renderer/ZoltraakImpactPostProcessor.java))
+
+- **4-Pass Full-Res `GL_RGBA16F` Pipeline & Ping-Pong Targets**: Renders volumetric black hole HDR radiance into `hdrFbo` at **100% Native Full-Res** across all quality tiers (`LOW / MEDIUM / HIGH / ULTRA`, zero fractional-upscale Moiré), executes the 6-level downsample pyramid (`downFbos[0..5]`) + 5-level 9-tap hardware-bilinear tent upsample pyramid (`upFbos[0..4]`) from `hdrWidth × hdrHeight`, and composites onto **100% Native Full-Res** `postTarget` alongside `sceneCopy`, `DepthSampler`, and `NoiseSampler` (3D white noise & organic streak channels). Runs seamlessly in both Vanilla (`AFTER_LEVEL`) and Iris/Oculus (`renderDeferredIrisPass()`).
 - **Packed Vector Uniform Contract (`gargantua` & `gargantua_composite`)**:
   - `HoleCentre`: `vec4(eyePos.xyz, r_g)`
   - `SpinAxis`: `vec4(spinAxis.xyz, lensingMode)` (`0.0` off, `1.0` lensing, `2.0` lensing + chromatic aberration)
@@ -439,15 +456,15 @@ All core spell, circle, barrier, impact, and preview shaders support `ColorModul
   - `DiskShape`: `vec4(worldIlluminationFlag, outerRadiusRg [8..40, default 22.0], raymarchSteps [32|72|96|128] / lensFlares, brightness)`
   - `DiskU`: `vec4(tangentU.xyz, cutsceneWeight)`
   - `InverseProjectionMat`: Reconstructs eye-space rays and world-depth per pixel.
-- **Anti-Banding & Radiance Fidelity**: Uses R2 spatial dithering (`r2Dither`) without temporal ghosting, `pcurve` radial density + 3D noise octaves on `NoiseSampler.b`, seamless 360-degree azimuth blending, localized photon-sphere `Haze`, emission-coupled sky transmittance, B-spline bicubic bloom, Power-Reinhard (`p = 1.5`) + Hermite S-curve + warm channel grading, and supernova shockwave/ray flares.
-- **Sibling Explosion Fullscreen Post-Pass (`ExplosionPostProcessor`)**: Shares the same `AFTER_ENTITIES` / `AFTER_LEVEL` Iris/Oculus bridge (`sceneCopy` + `postTarget` + `DepthSampler`) to render dynamic terrain firelight, sweeping ground shockwave illumination, sky eclipse, horizon Mie glow, radial shockwave refraction, chromatic aberration, god rays, and impact frames via `explosion_post`.
+- **Adaptive Schwarzschild Geodesic, Analytic Disk Crossing, Analytic Hypernova & Radiance Fidelity**: Pass 1 (`gargantua.fsh`) integrates exact General-Relativistic null geodesics ($\mathbf{a} = -\frac{3}{2} r_s h^2 \mathbf{x} / r^5$, $r_s = 0.42 \cdot \text{baseScale}$, apparent shadow $b_{\text{crit}} = 1.091 \cdot \text{baseScale}$) via symplectic Velocity Verlet with adaptive step sizes (`56–116` zero-texture steps across `LOW`–`ULTRA`), continuous segment horizon checks (`rSegMin < rHorizon`), and exact analytic `y = 0` plane crossings (`1–2` hits/pixel × `6` `textureLod` = **10×–20× fewer texture reads** than fixed-step volumetric marching with **zero CRT grain, zero banding, and zero top-down cutouts**). Accretion plasma uses seamless 360° **2-Phase Time-Invariant Differential Keplerian Flow** (`~5×` inner/outer speed ratio, bounded phase offsets that never wind at any `gameTime`), warm golden-amber outer wings + detail-preserving inner Doppler ceiling, curved-ray Relativistic Doppler Beaming, a zero-texture edge-on volumetric cushion, hairline GR Photon Ring + airy corona, highlight-preserving Power-Reinhard + Hermite S-curve grading, Act 3 5-tick Vacuum Freeze, and an **Analytic Act 4 Relativistic Hypernova** (feathered dual-hemisphere Rayleigh-Taylor nebula + warped Cherenkov shock arcs, shredded spiral + radial-streamer accretion tsunami, Magnetar remnant core + diffraction spikes, Sakuga Blue-White Impact Snap, and depth-occluded **Helical GRB Polar Jets (`±SpinAxis`)** with Polar Breakout Flares).
+- **Sibling Explosion Fullscreen Post-Pass (`ExplosionPostProcessor`)**: Shares the same `AFTER_ENTITIES` / `AFTER_LEVEL` Iris/Oculus bridge (`sceneCopy` + `postTarget` + `DepthSampler`) with a fast no-op early-out when all sub-effects are inactive, rendering dynamic terrain firelight, sweeping ground shockwave illumination, sky eclipse, horizon Mie glow, radial shockwave refraction, chromatic aberration, god rays, and impact frames via `explosion_post`.
 
-### 7.4 Cinematic Camera Choreography, Event Hooks & Client Mixins (`client/cinematic/*` & `mixin/*`)
+### 7.5 Cinematic Camera Choreography, Event Hooks & Client Mixins (`client/cinematic/*` & `mixin/*`)
 
 - **Keyframe Timeline & Camera Rig (`client/cinematic/*`)**: [`CinematicRigController`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/CinematicRigController.java) orchestrates priority-ordered [`CameraTrack`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/CameraTrack.java) phase timelines, [`CameraTransform`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/CameraTransform.java) shortest-arc Euler interpolation, [`CameraRigFrame`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/CameraRigFrame.java) local basis transforms, and [`CameraObstacleSolver`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/CameraObstacleSolver.java) outdoor/cave collision clearance.
 - **Prebuilt Choreography**:
   - [`ZoltraakCutscenes`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/ZoltraakCutscenes.java): 4-phase Great Zoltraak track (`105` ticks, priority `15`).
-  - [`GargantuaCutscenes`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/GargantuaCutscenes.java): 5-act journey — `playIncantation` Act 0 dolly pullback (`priority 10`), followed by `playSingularity` Acts 1–4 spanning `280` ticks (`14.0s`: Rupture `0..60t`, 288° Accretion Orbit `60..180t`, High-Altitude Vortex `180..240t`, Handoff `240..280t`, `priority 20`).
+  - [`GargantuaCutscenes`](src/main/java/com/frierenflight/zoltraakcinematic/client/cinematic/GargantuaCutscenes.java): 5-act journey — `playIncantation` Act 0 eased dolly pullback (`priority 10`), followed by `playSingularity` Acts 1–4 spanning `280` ticks (`14.0s`: Caster-Relative Rupture + Dolly-Zoom `0..60t`, 288° Eased Accretion Orbit `60..180t`, High-Altitude Vortex Ascent `180..240t`, Smooth Handoff `240..280t`, `priority 20`).
 - **Event-Driven Render & Camera Hooks (Replacing Game-Renderer Mixins)**:
   - [`NeoForgeClientRenderHooks`](src/main/java/com/frierenflight/zoltraakcinematic/client/NeoForgeClientRenderHooks.java) (NeoForge 1.21.1) and [`ForgeClientRenderHooks`](forge/src/main/java/com/frierenflight/zoltraakcinematic/forge/client/ForgeClientRenderHooks.java) (Forge 1.20.1) hook `RenderFrameEvent.Pre` / `TickEvent.RenderTickEvent(START)` (`ZoltraakRenderPass.begin()`), `HIGHEST`-priority `RenderLevelStageEvent(AFTER_LEVEL)` (`ZoltraakRenderPass.finish()` before post-processors), `ViewportEvent.ComputeCameraAngles` (cutscene roll & `GargantuaShake` harmonic trauma; plus Forge cutscene camera takeover), `ViewportEvent.ComputeFov` (`CinematicRigController.blendFov`), and `RenderHandEvent` (viewmodel hand suppression during cutscenes).
 - **Minimal Non-Fatal Client Mixins (`defaultRequire = 0`, `require = 0`)**:
@@ -479,9 +496,9 @@ All core spell, circle, barrier, impact, and preview shaders support `ColorModul
 
 ## 9. Configuration Architecture, Real-Time UI & Sodium / Embeddium Integration
 
-### 9.1 Dual-Tier TOML Model (`96` Total Options — Full Reference in [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md))
+### 9.1 Dual-Tier TOML Model (`93` Total Options — Full Reference in [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md))
 
-- **Server / Common (`zoltraak_cinematic-common.toml` — `ZoltraakCinematicConfig`)**: 8 sections, **62 keys** (`gargantua` 11, `flight` 10, `beams` 8, `barrage` 6, `barrier` 4, `qual_boss` 7, `items` 5, `explosion_magic` 11). See [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) and [`ZoltraakCinematicConfig.java`](src/main/java/com/frierenflight/zoltraakcinematic/config/ZoltraakCinematicConfig.java) for player-facing descriptions, presets, ranges, and defaults.
+- **Server / Common (`zoltraak_cinematic-common.toml` — `ZoltraakCinematicConfig`)**: 8 sections, **59 keys** (`gargantua` 5, `flight` 10, `beams` 10, `barrage` 6, `barrier` 4, `qual_boss` 8, `items` 5, `explosion_magic` 11). See [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) and [`ZoltraakCinematicConfig.java`](src/main/java/com/frierenflight/zoltraakcinematic/config/ZoltraakCinematicConfig.java) for player-facing descriptions, presets, ranges, and defaults.
 - **Client (`zoltraak_cinematic-client.toml` — `ZoltraakCinematicClientConfig`)**: 5 sections, **34 keys** cleanly separated for per-user visual comfort, shader performance, audio, spell glow, and Explosion charging/visual tuning (with pure static normalizers `normalizeViewMode`, `normalizeHoleQuality`, `holeStepsForQuality`, `normalizeWorldGlow`, and `isWorldGlowActive` covered by unit tests):
   - **`visuals`**: `screenFlash`, `flashStrength` (`0.0`–`1.0`), `cameraShake`, `shakeStrength` (`0.0`–`3.0`), `flightTilt`, `cutsceneCamera`, `barrierView` (`CENTER_FADE`, `MINIMAL`, `EDGE_ONLY`, `FULL`), `barrierOpacity` (`0.0`–`1.0`, default `0.35`), `circleView` (`CENTER_FADE`, `MINIMAL`, `EDGE_ONLY`, `FULL`), `circleOpacity` (`0.0`–`1.0`, default `0.45`).
   - **`shaders`**: `blackHoleQuality` (`LOW`=32, `MEDIUM`=72, `HIGH`=96, `ULTRA`=128 steps), `diskSize` (`8.0`–`40.0`, default `22.0`), `lensFlares`, `lightBending`, `colorFringe`, `worldGlow` (`SHADERS_ONLY`, `ALWAYS`, `OFF`).
@@ -511,15 +528,15 @@ All core spell, circle, barrier, impact, and preview shaders support `ColorModul
 
 [`build_multiloader.py`](build_multiloader.py) automates full cross-loader compilation, bytecode verification, and unit testing without a Gradle daemon:
 
-1. **NeoForge 1.21.1 Build (`--target neoforge`)**: Compiles `src/main/java` (**101** files) against `libs/` using `-source 21 -target 21`, stamps single-source-of-truth `MOD_VERSION` into `${mod_version}` inside `META-INF/neoforge.mods.toml`, merges resources/mixins, bundles root `LICENSE` and `NOTICE.txt` into both root and `META-INF/`, packages `zoltraak_cinematic-neoforge-1.21.1-2.0.3.jar`, and optionally deploys via `--deploy` (`--deploy-dir` or `ZOLTRAAK_NEOFORGE_DEPLOY_DIRS`).
-2. **Forge 1.20.1 Build (`--target forge`)**: Skips **14** trunk paths (**4** NeoForge-only files + **2** NeoForge `mixin/` files + **8** Forge override paths), adapts **87** shared trunk files (`adapt_common_source_for_forge`, including section `19b` camera billboard X-flip) alongside **16** Forge files (`forge/src/main/java`, **103** staged Java files total), compiles with `-source 17 -target 17` against `libs_forge/`, stamps `MOD_VERSION` into `${mod_version}` inside `META-INF/mods.toml`, converts MC 1.21+ data layouts (`data/zoltraak_cinematic/recipe/*.json` `result.id` -> `recipes/*.json` `result.item` and `tags/item` -> `tags/items`) plus MC 1.20.1 `IViewRotMat` core shaders, injects `MixinConfigs: zoltraak_cinematic.forge.mixins.json` into `META-INF/MANIFEST.MF` via `--manifest`, bundles `LICENSE` and `NOTICE.txt`, remaps bytecode to SRG using `tools/remapper/` (`tiny-remapper`, excluded via `.gitignore`), packages `zoltraak_cinematic-forge-1.20.1-2.0.3.jar`, and optionally deploys via `--deploy`.
+1. **NeoForge 1.21.1 Build (`--target neoforge`)**: Compiles `src/main/java` (**111** files) against `libs/` (auto-detecting `arcanelight_bridge-api-*.jar` as compile-only) using `-source 21 -target 21`, stamps single-source-of-truth `MOD_VERSION` into `${mod_version}` inside `META-INF/neoforge.mods.toml`, merges resources/mixins, bundles root `LICENSE` and `NOTICE.txt` into both root and `META-INF/`, packages `zoltraak_cinematic-neoforge-1.21.1-3.0.0.jar`, and optionally deploys via `--deploy` (`--deploy-dir` or `ZOLTRAAK_NEOFORGE_DEPLOY_DIRS`).
+2. **Forge 1.20.1 Build (`--target forge`)**: Skips **14** trunk paths (**4** NeoForge-only files + **2** NeoForge `mixin/` files + **8** Forge override paths), adapts **97** shared trunk files (`adapt_common_source_for_forge`, including section `19b` camera billboard X-flip and MC 1.20.1 `BlendMode` cache resets) alongside **16** Forge files (`forge/src/main/java`, **113** staged Java files total), compiles with `-source 17 -target 17` against `libs_forge/`, stamps `MOD_VERSION` into `${mod_version}` inside `META-INF/mods.toml`, converts MC 1.21+ data layouts (`data/zoltraak_cinematic/recipe/*.json` `result.id` -> `recipes/*.json` `result.item` and `tags/item` -> `tags/items`) plus MC 1.20.1 `IViewRotMat` core shaders, injects `MixinConfigs: zoltraak_cinematic.forge.mixins.json` into `META-INF/MANIFEST.MF` via `--manifest`, bundles `LICENSE` and `NOTICE.txt`, remaps bytecode to SRG using `tools/remapper/` (`tiny-remapper`, excluded via `.gitignore`), packages `zoltraak_cinematic-forge-1.20.1-3.0.0.jar`, and optionally deploys via `--deploy`.
 3. **Multi-Layer Automated Verification & Unit Testing (`--clean`, `--verify`, `--test`, `--unit-test`, `--python-tests`)**:
    - **Layer 1 — JAR, Semantic & ASM Bytecode Link Verification (`--verify` / `--test`)**:
-     - **Offline ASM 9.7.1 Bytecode, Mixin, `BufferSource` & Dist-Safety Checker ([`tools/verify/BytecodeLinkVerifier.java`](tools/verify/BytecodeLinkVerifier.java))**: Indexes the mod JAR, JDK runtime, and loader dependency JARs (`libs/` or `libs_forge/`, translating `forge-1.20.1-minecraft-merged.jar` from Mojmap to SRG via `mappings-srg.tiny`), verifying every class, superclass/interface, `MethodInsnNode`, `FieldInsnNode`, `TypeInsnNode`, `LdcInsnNode`, `InvokeDynamicInsnNode` handle, `@Mixin`/`@Inject`/`@Shadow`/refmap target, CFG `MultiBufferSource.getBuffer`/`endBatch` stale-`VertexConsumer` lifecycle across all 24 multi-buffer methods, and dedicated-server dist-leak boundaries across all common classes (`136` classes / `61` server-safe / `15,210` method refs on NeoForge; `139` classes / `64` server-safe / `15,207` method refs on Forge; `0` errors).
-     - **Packaging, Legal & Loader Isolation**: Bytecode major versions (`<= 65` Java 21 / `<= 61` Java 17) with zero test/shim class leaks, stamped manifests (`modId`, `MOD_VERSION`, `All Rights Reserved`, zero `${mod_version}`), `LICENSE`/`NOTICE.txt` in root + `META-INF/`, Forge `MANIFEST.MF` MixinConfigs, ServiceLoader SPI, Mixin configs & Forge refmap Searge entries, zero leaked NeoForge classes/mixins in Forge, Forge `m_` SRG checks, `IViewRotMat` / `getInverseViewRotationMatrix()`, Sodium/Embeddium APIs, and `libs/` hygiene.
-     - **Semantic Data, Shader & Config Invariants**: Valid JSON/MCMETA across all entries; `en_us.json`/`th_th.json` key parity, zero blanks, and format-specifier parity (**244** keys); custom `damage_type/*.json` collision guard against Vanilla `message_id`s + localized `death.attack.*` checks; `ModCinematicSounds.java` ↔ `sounds.json` ↔ `.ogg` 1:1 parity (**17** events / **11** custom `.ogg` assets); all **28** GLSL 150 shaders (**84** files: `#version 150`, comment-stripped uniform/sampler declarations, attribute/varying parity, Veil AST ternary guard, 2-arg `atan(y, x)` zero-guard check, `smoothstep` bounds check, optional `glslangValidator` compilation, and sync with `ZoltraakCinematicShaders.java`); 3-way client config UI parity (**34** keys across Vanilla, Sodium, Embeddium); and cross-loader billboard chirality guard (zero raw `poseStack.mulPose(camera.rotation/cameraOrientation)` in shared client trunk).
-   - **Layer 2 — Python Build-Adapter & Verifier Mutation Tests (`--python-tests` / `tests/python/test_build_adapter.py`)**: **23** `unittest` cases validating `fix_holder`, `transform_vertex`, `adapt_common_source_for_forge`, `adapt_core_shader_for_forge`, `adapt_recipe_for_forge`, `stamp_manifest_version`, GLSL/lang static validators, plus synthetic positive/negative bytecode mutation tests for both `BufferSource` stale-`VertexConsumer` detection and Dedicated-Server dist-leak detection.
-   - **Layer 3 — Zero-Dependency Pure-Java Unit Tests (`--unit-test` / `src/test/java/`)**: **35** tests across 6 suites (`FlightMechanicsTest`, `SpellMathAndDamageTest`, `DefenseBarrierGeometryTest`, `CinematicCameraTest`, `BossAndConfigUiTest`, `ExplosionChargeBufferContractTest`) executed by [`ZoltraakUnitTestRunner`](src/test/java/com/frierenflight/zoltraakcinematic/test/ZoltraakUnitTestRunner.java) against `logic/SpellMath`, `logic/BarrierGeometry`, `FlightController`, `ZoltraakDamage`, `ZoltraakMode`, `CinematicRigController`, `CameraTrack`/`CameraTransform`/`CameraRigFrame`, `ExplosionChargeRenderer` (under a strict MC 1.21.1 single-`sharedBuffer` contract), and `ZoltraakCinematicClientConfig`/`ZoltraakCinematicConfig` in ~`255 ms` without booting Minecraft.
+     - **Offline ASM 9.7.1 Bytecode, Mixin, `BufferSource` & Dist-Safety Checker ([`tools/verify/BytecodeLinkVerifier.java`](tools/verify/BytecodeLinkVerifier.java))**: Indexes the mod JAR, JDK runtime, and loader dependency JARs (`libs/` or `libs_forge/`, translating `forge-1.20.1-minecraft-merged.jar` from Mojmap to SRG via `mappings-srg.tiny`), verifying every class, superclass/interface, `MethodInsnNode`, `FieldInsnNode`, `TypeInsnNode`, `LdcInsnNode`, `InvokeDynamicInsnNode` handle, `@Mixin`/`@Inject`/`@Shadow`/refmap target, CFG `MultiBufferSource.getBuffer`/`endBatch` stale-`VertexConsumer` lifecycle across all 25 multi-buffer methods, and dedicated-server dist-leak boundaries across all common classes (`166` classes / `74` server-safe / `17,446` method refs on NeoForge; `169` classes / `77` server-safe / `17,477` method refs on Forge; `0` errors).
+     - **Packaging, Legal & Loader Isolation**: Bytecode major versions (`<= 65` Java 21 / `<= 61` Java 17) with zero test/shim class leaks, stamped manifests (`modId`, `MOD_VERSION`, `All Rights Reserved`, zero `${mod_version}`, acyclic `arcanelight_bridge` `ordering="NONE"`), isolated `ZoltraakArcaneLightCompat$BridgeImpl` with `0` bundled API classes and `0` outer/server leaks, `LICENSE`/`NOTICE.txt` in root + `META-INF/`, Forge `MANIFEST.MF` MixinConfigs, ServiceLoader SPI, Mixin configs & Forge refmap Searge entries, zero leaked NeoForge classes/mixins in Forge, Forge `m_` SRG checks, `IViewRotMat` / `getInverseViewRotationMatrix()`, Forge `BlendMode` shader parity & cache resets, Sodium/Embeddium APIs, and `libs/` hygiene.
+     - **Semantic Data, Shader & Config Invariants**: Valid JSON/MCMETA across all entries; `en_us.json`/`th_th.json` key parity, zero blanks, and format-specifier parity (**245** keys); custom `damage_type/*.json` collision guard against Vanilla `message_id`s + localized `death.attack.*` checks; `ModCinematicSounds.java` ↔ `sounds.json` ↔ `.ogg` 1:1 parity (**17** events / **11** custom `.ogg` assets); all **29** GLSL 150 shaders (**87** files: `#version 150`, comment-stripped uniform/sampler declarations, attribute/varying parity, Veil AST ternary guard, 2-arg `atan(y, x)` zero-guard check, `smoothstep` bounds check, optional `glslangValidator` compilation, and sync with `ZoltraakCinematicShaders.java`); 3-way client config UI parity (**34** keys across Vanilla, Sodium, Embeddium); and cross-loader billboard chirality guard (zero raw `poseStack.mulPose(camera.rotation/cameraOrientation)` in shared client trunk).
+   - **Layer 2 — Python Build-Adapter & Verifier Mutation Tests (`--python-tests` / `tests/python/test_build_adapter.py`)**: **24** `unittest` cases validating `fix_holder`, `transform_vertex`, `adapt_common_source_for_forge`, `adapt_core_shader_for_forge`, `adapt_recipe_for_forge`, `stamp_manifest_version`, Forge `BlendMode` cache reset injection, GLSL/lang static validators, plus synthetic positive/negative bytecode mutation tests for both `BufferSource` stale-`VertexConsumer` detection and Dedicated-Server dist-leak detection.
+   - **Layer 3 — Zero-Dependency Pure-Java Unit Tests (`--unit-test` / `src/test/java/`)**: **55** tests across 7 suites (`FlightMechanicsTest`, `SpellMathAndDamageTest`, `DefenseBarrierGeometryTest`, `CinematicCameraTest`, `BossAndConfigUiTest`, `ExplosionChargeBufferContractTest`, `LightBridgeApiTest`) executed by [`ZoltraakUnitTestRunner`](src/test/java/com/frierenflight/zoltraakcinematic/test/ZoltraakUnitTestRunner.java) in ~`290 ms` without booting Minecraft.
 
 ---
 
@@ -529,10 +546,10 @@ All core spell, circle, barrier, impact, and preview shaders support `ColorModul
 | :--- | :--- | :--- |
 | **Bootstrap & Platform SPI** | `ZoltraakCinematicMod`, `ZoltraakCinematicForgeMod`, `Services`, `IPlatformHelper` | Cross-loader initialization, registries, UI factory registration, and packet/entity abstractions |
 | **Schools, Spells & Relics** | `ModCinematicSchools`, `ModCinematicSpells` (8), `ModCinematicItems` (11), `ModCinematicAttributes` (4) | Ordinary, Black Hole & Fire spell progression, staves, grimoires, Curios, `ChronosDilatationWatchItem` |
-| **Combat, Barriers & Boss** | `ZoltraakCinematicBeamEntity`, `ZoltraakBarrageProjectileEntity`, `DefenseBarrierEntity`, `GeodesicDomeData`, `ZoltraakMode`, `IZoltraakVisualEntity`, `FlightController`, `DefenseBarrierInterceptor`, `FlightEvents`, `DefenseEvents`, `ExplosionMagicEntity`, `ExplosionDamage`, `QualBossEntity` + 4 AI goals, `QualSealingStoneBlock` | Beam piercing, 24-circle homing barrages, shared flight/barrier event logic, Frequency-7 dome (`492` cells / `1,470` edges), Explosion crater detonation, 4-phase Qual boss & unsealing ritual |
-| **Kerr Singularity Engine** | `GargantuaEntity`, `GargantuaDamage`, `GargantuaCommands` | Relativistic pull, tidal shear, debris lifting (`maxDebrisBlocks`), optional `reconstructBlocks`, `applyGroundClearance`, supernova blast |
-| **Core GLSL 150 & Iris Bridge** | `ZoltraakCinematicShaders` (**28** shaders / **84** files), `ProceduralMagicCircleEmitter`, `ZoltraakRenderPass`, `ZoltraakRenderTypes`, `ZoltraakImpactFx`, `ExplosionChargeRenderer`, `ExplosionMagicRenderer`, `ExplosionPostProcessor`, `ShaderCompatibility`, `GargantuaPostProcessor`, `GargantuaPreviewRenderer` | Vanilla zero-overhead rendering, 6-layer Z-parallax procedural SDF magic circles, Iris Dual-Pass Emissive Bridge (`AFTER_WEATHER` + `AFTER_ENTITIES`), 4-pass `GL_RGBA16F` Gargantua pipeline, Explosion post-process & pyroclastic domes, crosshair preview, log-once depth diagnostics |
-| **Cinematic Camera, Hooks & Mixins** | `CinematicRigController`, `CameraTrack`, `CameraTransform`, `CameraRigFrame`, `CameraObstacleSolver`, `ZoltraakCutscenes`, `GargantuaCutscenes`, `GargantuaScreenFx`, `GargantuaShake`, `NeoForgeClientRenderHooks`, `ForgeClientRenderHooks`, `CameraMixin` (NF, zero `@Shadow`), `PlayerModelPoseMixin` (NF/FG) | Multi-phase keyframe camera choreography, event-driven render/camera/FOV/hand hooks with log-once reflection diagnostics, harmonic trauma shake, blinding blast flashes & levitation poses |
-| **Pure Domain Logic** | `logic/SpellMath`, `logic/BarrierGeometry` | Loader-neutral spell/boss/config math and 61-cell hex / 360° dome ray-intersection geometry decoupled from Entity/Screen `<clinit>` |
-| **Config, Studio UI & Sodium / Embeddium** | `ZoltraakCinematicConfig` (`62` keys), `ZoltraakCinematicClientConfig` (`34` keys), `ZoltraakConfigScreen` (6 tabs), `ZoltraakSodiumConfig`, `ZoltraakEmbeddiumConfig`, [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) | Dual-tier TOML configuration (`96` total options), live 6-tab Studio UI (`\` key), official Sodium 0.8+ (NeoForge) and Embeddium 0.3.x (Forge) Video Options integration, and player/admin config guide |
-| **Multi-Loader Build & Test Suite** | `build_multiloader.py`, `tools/verify/BytecodeLinkVerifier.java`, `tests/python/test_build_adapter.py`, `src/test/java/` (`ZoltraakUnitTestRunner` + 6 suites) | Standalone NeoForge/Forge compilation, `${mod_version}` manifest stamping, SRG/recipe/tag/shader adaptation, ASM 9.7.1 bytecode/Mixin/BufferSource/dist-safety checking, semantic data/config/shader verification, and 58 automated unit tests (`23` Python + `35` Pure-Java) |
+| **Combat, Barriers & Boss** | `ZoltraakCinematicBeamEntity`, `ZoltraakBarrageProjectileEntity`, `DefenseBarrierEntity`, `GeodesicDomeData`, `ZoltraakMode`, `IZoltraakVisualEntity`, `FlightController`, `DefenseBarrierInterceptor`, `FlightEvents`, `DefenseEvents`, `ExplosionMagicEntity`, `ExplosionDamage`, `QualBossEntity` + 4 AI goals, `QualSealingStoneBlock` | Beam piercing (`2–4` block opt-in penetration), 24-circle homing barrages, shared flight/barrier event logic, Frequency-7 dome (`492` cells / `1,470` edges), 4-tick opt-in Explosion volcanic crater detonation, 4-phase Qual boss & unsealing ritual |
+| **Kerr Singularity Engine** | `GargantuaEntity`, `GargantuaDamage`, `GargantuaCommands` | Relativistic entity/projectile/item pull (zero block destruction, zero world-time mutation), Act 1 overshoot opening, tidal shear, `applyGroundClearance`, supernova blast |
+| **Core GLSL 150, Deferred Pass & Light Bridge** | `ZoltraakCinematicShaders` (**29** shaders / **87** files), `ProceduralMagicCircleEmitter`, `ZoltraakRenderPass`, `ZoltraakRenderTypes`, `ZoltraakImpactFx`, `ZoltraakImpactPostProcessor`, `ZoltraakClientLightCollector`, `api/light/*`, `ZoltraakArcaneLightCompat`, `ExplosionChargeRenderer`, `ExplosionMagicRenderer`, `ExplosionPostProcessor`, `ShaderCompatibility`, `GargantuaPostProcessor`, `GargantuaPreviewRenderer` | Universal `AFTER_LEVEL` deferred rendering, 6-layer Z-parallax SDF magic circles, Iris Dual-Pass Emissive Bridge, 4-pass full-res `GL_RGBA16F` Gargantua pipeline (Adaptive Schwarzschild Geodesic, 2-phase Keplerian flow, seamless edge-on cushion, Analytic Relativistic Hypernova + Helical GRB jets, 9-tap bloom), Sakuga impact frames, optional Zero-GC Arcane Light Bridge ABI v2.0 PBR lighting & physical radiance calibration |
+| **Cinematic Camera, Hooks & Mixins** | `CinematicRigController`, `CameraTrack`, `CameraTransform`, `CameraRigFrame`, `CameraObstacleSolver`, `ZoltraakCutscenes`, `GargantuaCutscenes`, `GargantuaScreenFx`, `GargantuaShake`, `NeoForgeClientRenderHooks`, `ForgeClientRenderHooks`, `CameraMixin` (NF, zero `@Shadow`), `PlayerModelPoseMixin` (NF/FG) | Multi-phase caster-relative eased camera choreography, event-driven render/camera/FOV/hand hooks with log-once reflection diagnostics, harmonic trauma shake, blinding blast flashes & levitation poses |
+| **Pure Domain Logic** | `logic/SpellMath`, `logic/BarrierGeometry` | Loader-neutral spell/boss/config/cutscene/crater/penetration math and 61-cell hex / 360° dome ray-intersection geometry decoupled from Entity/Screen `<clinit>` |
+| **Config, Studio UI & Sodium / Embeddium** | `ZoltraakCinematicConfig` (`59` keys), `ZoltraakCinematicClientConfig` (`34` keys), `ZoltraakConfigScreen` (6 tabs), `ZoltraakSodiumConfig`, `ZoltraakEmbeddiumConfig`, [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) | Dual-tier TOML configuration (`93` total options), live 6-tab Studio UI (`\` key), official Sodium 0.8+ (NeoForge) and Embeddium 0.3.x (Forge) Video Options integration, and player/admin config guide |
+| **Multi-Loader Build & Test Suite** | `build_multiloader.py`, `tools/verify/BytecodeLinkVerifier.java`, `tests/python/test_build_adapter.py`, `src/test/java/` (`ZoltraakUnitTestRunner` + 7 suites) | Standalone NeoForge/Forge compilation, `${mod_version}` manifest stamping, SRG/recipe/tag/shader adaptation, ASM 9.7.1 bytecode/Mixin/BufferSource/dist-safety/soft-depend checking, semantic data/config/shader verification, and 79 automated unit tests (`24` Python + `55` Pure-Java) |

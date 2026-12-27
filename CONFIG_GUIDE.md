@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Configuration Guide
 
-> **Version:** `2.0.3` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `96` (`34` Client + `62` Common/Server)
+> **Version:** `3.0.0` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `93` (`34` Client + `59` Common/Server)
 >
 > A complete, player-friendly guide to every configuration option in **Zoltraak: Cinematic Edition**, including ready-to-use presets for low-end PCs, Iris/Oculus shaderpacks, anti-griefing SMP servers, and eye comfort.
 
@@ -13,7 +13,7 @@ This mod splits its settings into **two separate TOML files** inside `.minecraft
 | Config File | What It Controls | How to Edit | Takes Effect |
 | :--- | :--- | :--- | :--- |
 | **`zoltraak_cinematic-client.toml`**<br>*(34 options — Per-Player Visuals & Audio)* | Spell glow, black hole shader quality, first-person barrier/circle views, cutscenes, camera shake, flashes, Explosion particles, mod volume | Press **`\` (Backslash)** in-game, open **Mods → Zoltraak → Config**, or open **Video Settings → Zoltraak** (**Sodium** / **Embeddium**) | **Instantly in real time** (no restart required; affects only your screen) |
-| **`zoltraak_cinematic-common.toml`**<br>*(62 options — Gameplay & Server Balance)* | Spell damage, blast radii, block breaking / reconstruction, Flight mana scaling, Barrier HP, Qual boss stats, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | After **restarting the server/world** (on multiplayer, the server's file controls everyone) |
+| **`zoltraak_cinematic-common.toml`**<br>*(59 options — Gameplay & Server Balance)* | Spell damage, charge timing, blast radii, optional block breaking & penetration depth, Flight mana scaling, Barrier HP, Qual boss stats, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | After **restarting the server/world** (on multiplayer, the server's file controls everyone) |
 
 > **Tip:** If the default `\` key does not work on your keyboard layout, rebind **Open Zoltraak Settings** under **Options → Controls → Key Binds** (*Zoltraak: Cinematic Edition* category), or adjust all 34 client options directly inside **Options → Video Settings** when using **Sodium** (NeoForge) or **Embeddium** (Forge).
 
@@ -25,13 +25,11 @@ Not sure where to start? Pick the preset that matches your setup:
 
 ### Preset A — Maximum FPS / Low-End GPU (Performance)
 - **In-Game (`\` → Shaders & Explosion tabs):**
-  - `blackHoleQuality` = `"LOW"` *(reduces Gargantua raymarching from 72 to 32 steps — biggest FPS gain)*
+  - `blackHoleQuality` = `"LOW"` *(reduces Gargantua Pass 1 raymarching to `72` exact-chord steps at full native resolution — biggest FPS gain with zero pixelation)*
   - `diskSize` = `14.0` *(smaller accretion disk footprint)*
   - `lightBending` = `false` *(disables fullscreen gravitational lensing distortion)*
   - `worldGlow` = `"OFF"` *(disables terrain & water spell lighting)*
   - Lower Explosion charge particles: `goldSparkCount = 40`, `fourPointStarCount = 16`, `parabolaStreamCount = 16`, `crossRayCount = 2`, `suctionLineCount = 8`
-- **In `zoltraak_cinematic-common.toml`:**
-  - Under `[gargantua]`, lower `maxDebrisBlocks = 40` (or set `tearBlocks = false` to stop spawning falling debris entities).
 
 ### Preset B — Eye Comfort / Anti-Motion Sickness / Clear Crosshair
 - **In-Game (`\` → Barrier, Camera & Shaders tabs):**
@@ -43,24 +41,20 @@ Not sure where to start? Pick the preset that matches your setup:
   - `flightTilt` = `false` *(disables banking camera roll when turning in flight)*
   - `colorFringe` = `false` *(disables RGB chromatic aberration at screen edges)*
 
-### Preset C — Shaderpack Users (Iris / Oculus + Complementary / BSL / Solas)
+### Preset C — Shaderpack Users (Iris / Oculus + Photon / Bliss / Complementary / BSL / Solas)
 - **In-Game (`\` → Shaders & Glow tabs):**
-  - Keep `worldGlow` = `"SHADERS_ONLY"` *(default — automatically enables spell terrain/water lighting when a shaderpack is active)*
+  - Keep `worldGlow` = `"SHADERS_ONLY"` *(default — automatically enables spell terrain/water lighting when a shaderpack is active; if **Arcane Light Bridge `1.1.0+`** is installed, Zoltraak automatically hands off terrain/PBR lighting, 3D voxel shadows, and water/glass reflections to ALB's native GPU ABI v2.0 pipeline with zero double-brightening)*
   - If spells look overly bright under your shaderpack's bloom, open the **Glow** tab and lower individual spell sliders to `50%–75%` (`0.50`–`0.75`).
   - Set `blackHoleQuality` = `"MEDIUM"` (`72`) or `"LOW"` (`32`) if running heavy shader profiles.
 
 ### Preset D — Safe SMP / Anti-Griefing Server
-- **In `zoltraak_cinematic-common.toml`:**
+- **Built-in Safe Defaults:** Out of the box, **Gargantua never pulls/breaks blocks and never alters server world time**, and both `beamBreakBlocks` and `explosionBreakBlocks` default to **`false`**. Recommended SMP verification settings:
   ```toml
-  [gargantua]
-    tearBlocks = false            # Prevents lifting terrain blocks into orbiting debris
-    reconstructBlocks = true      # (Optional) If tearBlocks = true, restores torn blocks when Gargantua ends
-    setNightTime = false          # Prevents forcing the world clock to night
   [beams]
-    beamBreakBlocks = false       # Prevents Zoltraak beams from carving tunnels
+    beamBreakBlocks = false       # Already false by default (set true for 2-4 block penetration)
     protectAllies = true          # Protects teammates and tamed pets from friendly fire
   [explosion_magic]
-    explosionBreakBlocks = false  # Prevents Explosion Magic from carving craters
+    explosionBreakBlocks = false  # Already false by default (set true for 4-tick volcanic craters)
   ```
 
 ### Preset E — Relaxed / Casual Flight
@@ -111,12 +105,12 @@ All options below can be edited live in-game via **`\`**, **Mods → Zoltraak �
 
 | TOML Key | Default | Range / Values | FPS Impact | Description |
 | :--- | :---: | :---: | :---: | :--- |
-| `blackHoleQuality` | `"MEDIUM"` | `LOW`, `MEDIUM`, `HIGH`, `ULTRA` | **Very High** | Gargantua raymarching step count: `LOW` (`32`), `MEDIUM` (`72`), `HIGH` (`96`), `ULTRA` (`128`). Higher values sharpen the accretion disk at higher GPU cost. |
+| `blackHoleQuality` | `"MEDIUM"` | `LOW`, `MEDIUM`, `HIGH`, `ULTRA` | **Very High** | Gargantua exact-chord raymarching quality (all tiers render at 100% native resolution for zero pixelation/Moire): `LOW` (`72` steps), `MEDIUM` (`112` steps), `HIGH` (`136` steps), `ULTRA` (`168` steps). |
 | `diskSize` | `22.0` | `8.0` – `40.0` | **High** | Outer radius of Gargantua's glowing accretion ring (in gravitational radii $r_g$). Larger rings cover more screen pixels and cost more GPU. |
 | `lensFlares` | `true` | `true` / `false` | Low | Adds horizontal anamorphic lens flare streaks across bright beam cores and black hole highlights. |
 | `lightBending` | `true` | `true` / `false` | Medium | Enables gravitational lensing that warps background scenery and sky behind Gargantua. |
 | `colorFringe` | `true` | `true` / `false` | Very Low | Adds subtle RGB chromatic aberration around screen edges during major blasts. |
-| `worldGlow` | `"SHADERS_ONLY"` | `SHADERS_ONLY`, `ALWAYS`, `OFF` | Medium | Controls spell glow lighting on nearby terrain and water:<br>• `SHADERS_ONLY`: Active only when Iris/Oculus shaders are enabled<br>• `ALWAYS`: Always active, even in vanilla rendering<br>• `OFF`: Disabled for maximum FPS |
+| `worldGlow` | `"SHADERS_ONLY"` | `SHADERS_ONLY`, `ALWAYS`, `OFF` | Medium | Controls spell glow lighting on nearby terrain and water (automatically routes to native PBR/voxel-shadow lighting when **Arcane Light Bridge** is installed, or built-in screen-space lighting otherwise):<br>• `SHADERS_ONLY`: Active only when Iris/Oculus shaders are enabled<br>• `ALWAYS`: Always active, even in vanilla rendering<br>• `OFF`: Disabled for maximum FPS |
 
 ---
 
@@ -162,13 +156,15 @@ All options below can be edited live in-game via **`\`**, **Mods → Zoltraak �
 
 ---
 
-## 4. Gameplay / Server Config Reference (`zoltraak_cinematic-common.toml` — 62 Options)
+## 4. Gameplay / Server Config Reference (`zoltraak_cinematic-common.toml` — 59 Options)
 
 Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world after editing.
 
 > **Time Units:** `20 ticks = 1 second` (e.g., `120 ticks = 6s`, `240 ticks = 12s`).
 
-### 4.1 `[gargantua]` — Gargantua Black Hole (11 Options)
+### 4.1 `[gargantua]` — Gargantua Black Hole (5 Options)
+
+*(Gargantua pulls mobs, players, projectiles, and dropped items only — it never pulls/destroys terrain blocks and never mutates server world time.)*
 
 | TOML Key | Default | Range | Description |
 | :--- | :---: | :---: | :--- |
@@ -177,12 +173,6 @@ Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world aft
 | `tidalDamage` | `0.08` | `0.01` – `1.0` | Periodic tidal damage every 0.4s near the event horizon (as a fraction of target Max HP; `0.08` = 8%). |
 | `blastDamage` | `800.0` | `10.0` – `10000.0` | Base damage of the final Supernova collapse detonation (scales up to +100% with swallowed mass). |
 | `blastRadius` | `32.0` | `5.0` – `200.0` | Spherical radius (in blocks) of the final Supernova detonation. |
-| `tearBlocks` | `true` | `true` / `false` | Allows Gargantua to lift nearby exposed surface blocks into orbiting debris. |
-| `maxDebrisBlocks` | `180` | `0` – `1000` | Maximum blocks torn per cast to protect server TPS. |
-| `reconstructBlocks` | `false` | `true` / `false` | Automatically restores torn surface blocks when Gargantua collapses, unloads, or on server shutdown. |
-| `respectMobGriefing` | `true` | `true` / `false` | Respects vanilla `/gamerule mobGriefing` (disables block tearing when `mobGriefing` is `false`). |
-| `setNightTime` | `true` | `true` / `false` | Automatically transitions daytime worlds to night on activation (without skipping a day if already deep night). |
-| `nightTimeTicks` | `18000` | `13000` – `23000` | Target world time of day in ticks when `setNightTime` triggers (`13000` = dusk, `18000` = midnight). |
 
 ---
 
@@ -208,18 +198,20 @@ Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world aft
 
 ---
 
-### 4.3 `[beams]` — Zoltraak & Great Zoltraak Beams (8 Options)
+### 4.3 `[beams]` — Zoltraak & Great Zoltraak Beams (10 Options)
 
 | TOML Key | Default | Range | Description |
 | :--- | :---: | :---: | :--- |
 | `beamRange` | `128.0` | `16.0` – `256.0` | Maximum beam range (in blocks) for standard and Corrupted Zoltraak. |
 | `greatBeamRange` | `192.0` | `32.0` – `512.0` | Maximum beam range (in blocks) for crouch-charged Great Zoltraak. |
+| `beamChargeTicks` | `18` | `8` – `30` | Pre-fire charge telegraph duration in ticks before single Zoltraak / Corrupted Zoltraak discharges (`18` ticks = 0.90s), giving defenders a fair reaction window to deploy Defensive Magic. |
 | `beamDamageScale` | `1.0` | `0.1` – `10.0` | Global damage multiplier for all Zoltraak beams. |
 | `breakShieldOnHit` | `true` | `true` / `false` | Allows Zoltraak beams to disable blocking players' vanilla Shields on hit. |
 | `blackWitherTicks` | `120` | `0` – `600` | Wither duration in ticks inflicted by Corrupted Zoltraak (`120` ticks = 6.0s). |
 | `protectAllies` | `true` | `true` / `false` | Prevents beams, barrages, Gargantua, and Explosion from damaging teammates, allies, or tamed pets. |
-| `beamBreakBlocks` | `true` | `true` / `false` | Allows beams to carve tunnels through blocks when `mobGriefing` is enabled *(never breaks Bedrock, Obsidian, or containers/BlockEntities)*. |
-| `beamBreakRadius` | `1.25` | `0.5` – `4.0` | Tunnel carving radius (in blocks) for standard beams (Great Zoltraak multiplies this by `1.85×`). |
+| `beamBreakBlocks` | `false` | `true` / `false` | Allows beams to penetrate and carve blocks when `mobGriefing` is enabled *(disabled by default to protect builds; never breaks Bedrock, Obsidian, or containers/BlockEntities)*. |
+| `beamBreakRadius` | `1.25` | `0.5` – `4.0` | Carving cross-section radius (in blocks) for standard beams (Great Zoltraak multiplies this by `1.85×`). |
+| `beamBreakDepth` | `2` | `1` – `8` | Max solid blocks a standard/Corrupted Zoltraak beam can penetrate when `beamBreakBlocks = true` (Great Zoltraak multiplies this by `2×`, i.e., `2`–`4` blocks by default; never carves grass trenches when firing through open air). |
 
 ---
 
@@ -247,14 +239,15 @@ Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world aft
 
 ---
 
-### 4.6 `[qual_boss]` — Qual, Elder Sage of Corruption (7 Options)
+### 4.6 `[qual_boss]` — Qual, Elder Sage of Corruption (8 Options)
 
 | TOML Key | Default | Range | Description |
 | :--- | :---: | :---: | :--- |
-| `baseHealth` | `2000.0` | `200.0` – `10000.0` | Qual's base maximum health for a solo fight. |
-| `healthPerPlayer` | `200.0` | `0.0` – `2000.0` | Bonus maximum health added for each additional nearby player (within 48 blocks). |
-| `armor` | `30.0` | `0.0` – `100.0` | Qual's base Armor value. |
-| `armorToughness` | `10.0` | `0.0` – `50.0` | Qual's base Armor Toughness value. |
+| `baseHealth` | `750.0` | `200.0` – `10000.0` | Qual's base maximum health for a solo fight (Iron's Spells / Vanilla balanced). |
+| `healthPerPlayer` | `350.0` | `0.0` – `2000.0` | Bonus maximum health added for each additional nearby player (within 48 blocks). |
+| `armor` | `18.0` | `0.0` – `100.0` | Qual's base Armor value. |
+| `armorToughness` | `6.0` | `0.0` – `50.0` | Qual's base Armor Toughness value. |
+| `damageScale` | `1.0` | `0.1` – `5.0` | Global damage multiplier for Qual's beams, barrage bolts, and Phase 4 Cataclysmic Barrage. |
 | `restMinTicks` | `200` | `60` – `400` | Minimum rest pause (in ticks) after Qual completes a barrage volley (`200` ticks = 10s). |
 | `restMaxTicks` | `240` | `80` – `600` | Maximum rest pause (in ticks) after Qual completes a barrage volley (`240` ticks = 12s). |
 | `resetDistance` | `96.0` | `32.0` – `256.0` | Distance (in blocks) beyond which Qual drops aggro if all players leave range. |
@@ -279,7 +272,7 @@ Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world aft
 | :--- | :---: | :---: | :--- |
 | `explosionDamageScale` | `1.0` | `0.1` – `5.0` | Damage multiplier for Explosion Magic detonation (~`1200` center damage at `1.0` and base spell power `600`). |
 | `explosionRadius` | `22.0` | `8.0` – `48.0` | Maximum blast damage and crater radius (in blocks). |
-| `explosionBreakBlocks` | `true` | `true` / `false` | Carves a parabolic crater and flings real rock debris when `mobGriefing` allows. |
+| `explosionBreakBlocks` | `false` | `true` / `false` | Carves a custom 2-pass parabolic volcanic crater sliced smoothly across 4 ticks when `mobGriefing` allows *(disabled by default to protect builds; flying dark boulders are purely shader VFX)*. |
 | `explosionCraterDepth` | `6.0` | `1.0` – `16.0` | Maximum crater depth (in blocks) at the detonation epicenter. |
 | `explosionVolcanicCrater` | `true` | `true` / `false` | Scorches the carved crater with a molten magma core, branching magma fissures, and blackstone/basalt/deepslate. |
 | `explosionCraterFire` | `true` | `true` / `false` | Ignites scattered surface flames across the volcanic crater *(requires `explosionVolcanicCrater = true`)*. |
@@ -296,18 +289,17 @@ Located at `config/zoltraak_cinematic-common.toml`. Restart the server/world aft
 1. **Q: Why don't I see damage, block-breaking, or boss HP options when pressing `\` in-game?**
    - **A:** The in-game `\` screen edits **`zoltraak_cinematic-client.toml`** (per-player visuals, shaders, camera, and audio) so players can tune graphics live without overriding server rules. All gameplay balance options live in **`config/zoltraak_cinematic-common.toml`**.
 
-2. **Q: I enabled `beamBreakBlocks` / `explosionBreakBlocks`, so why aren't blocks breaking?**
-   - **A:** Check `/gamerule mobGriefing` in your world. Block carving respects `mobGriefing = false` (and Gargantua respects it while `respectMobGriefing = true`). Beams also intentionally skip containers/BlockEntities, Bedrock, and Obsidian-tier blocks.
+2. **Q: Why don't Zoltraak, Explosion, or Gargantua break blocks out of the box?**
+   - **A:** To protect player builds and server TPS, **Gargantua never pulls or breaks blocks**, and both `beamBreakBlocks` and `explosionBreakBlocks` default to **`false`**. To opt in to block carving for Zoltraak (2–4 blocks penetration) or Explosion (custom volcanic crater), set `beamBreakBlocks = true` or `explosionBreakBlocks = true` in `config/zoltraak_cinematic-common.toml` and ensure `/gamerule mobGriefing` is `true`. Beams and craters also intentionally skip containers/BlockEntities, Bedrock, and Obsidian-tier blocks.
 
 3. **Q: I edited `zoltraak_cinematic-common.toml` on my PC, but nothing changed on my friend's server.**
    - **A:** On multiplayer servers, the **server's** `config/zoltraak_cinematic-common.toml` governs gameplay for all players. Ask the server admin to apply the change on the server and restart it.
 
 4. **Q: Gargantua or Explosion causes heavy FPS drops on my PC. What should I lower first?**
    - **A:** Lower settings in this order for the largest gains:
-     1. Set `blackHoleQuality = "LOW"` (`32` steps) and `diskSize = 14.0`
+     1. Set `blackHoleQuality = "LOW"` (`72` exact-chord steps) and `diskSize = 14.0`
      2. Set `worldGlow = "OFF"` and `lightBending = false`
      3. Reduce `goldSparkCount`, `fourPointStarCount`, and `parabolaStreamCount` in the **Explosion** tab
-     4. *(Server/Singleplayer)* Reduce `maxDebrisBlocks` to `40` or set `tearBlocks = false`
 
 5. **Q: Why does Flight Magic automatically keep me hovering when I jump, and how do I turn that off?**
    - **A:** That is `autoFlyInAir = true` under `[flight]` (designed for seamless mid-air takeoff while staying out of the way of mounts, Elytra, water, and ladders). Set `autoFlyInAir = false` in `zoltraak_cinematic-common.toml` if you prefer standard double-tap Space flight control.

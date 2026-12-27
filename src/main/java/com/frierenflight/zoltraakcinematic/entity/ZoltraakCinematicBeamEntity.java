@@ -32,6 +32,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakDamage;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -84,7 +85,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     private LivingEntity owner;
     private UUID ownerUUID;
-    private float damage = 35.0f;
+    private float damage = 14.0f;
     private float maxRange = 128.0f;
     private boolean soundPlayed = false;
     private boolean barrierAbsorbed = false;
@@ -710,8 +711,10 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                             if (effectiveBaseDamage <= 0.001f) {
                                 continue;
                             }
-                            float minFloor = (barrierAbsorbedAmount > 0.0f) ? 0.0f : 12.0f * factor;
-                            float blastDmg = Math.max(minFloor, effectiveBaseDamage * factor);
+                            float blastDmg = effectiveBaseDamage * factor;
+                            if (blastDmg <= 0.01f) {
+                                continue;
+                            }
 
                             applyBeamDamage(rawEntity, target, blastDmg, spellSource);
                         }
@@ -737,17 +740,34 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                         }
                     }
 
-                    // Carve tunnel through blocks along beam path
+                    // Carve limited penetration pocket (2-4 solid blocks by default) strictly where beam struck solid blocks
                     boolean canGrief = serverLevel.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
-                    if (!barrierAbsorbed && canGrief && com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isBeamBreakBlocks()) {
+                    boolean hitBlockSurface = this.entityData.get(DATA_DID_IMPACT);
+                    if (!barrierAbsorbed && hitBlockSurface && canGrief && com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isBeamBreakBlocks()) {
+                        float firstImpact = this.entityData.get(DATA_IMPACT_DIST);
                         double drillR = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamBreakRadius()
                                 * (mode() == ZoltraakMode.LARGE ? 1.85 : 1.0);
                         int rInt = (int) Math.ceil(drillR);
-                        float stepD = 0.85f;
-                        Set<BlockPos> drilledPositions = new HashSet<>();
 
-                        for (float d = 0.5f; d < currentLength; d += stepD) {
+                        // Read-only pass: collect centerline sample distances inside solid breakable blocks so flying over open plains never carves floor trenches
+                        List<Float> solidSamples = new ArrayList<>();
+                        float scanStart = Math.max(0.5f, firstImpact);
+                        for (float d = scanStart; d <= currentLength; d += 0.5f) {
                             Vec3 rayPoint = start.add(look.scale(d));
+                            BlockPos centerBp = BlockPos.containing(rayPoint);
+                            if (!serverLevel.isLoaded(centerBp)) break;
+                            BlockState centerState = serverLevel.getBlockState(centerBp);
+                            if (!centerState.isAir() && centerState.blocksMotion() && !isBeamUnbreakable(serverLevel, centerBp, centerState)) {
+                                solidSamples.add(d);
+                            }
+                        }
+                        if (solidSamples.isEmpty() && firstImpact >= 0.5f && firstImpact <= currentLength) {
+                            solidSamples.add(firstImpact);
+                        }
+
+                        Set<BlockPos> drilledPositions = new HashSet<>();
+                        for (float solidD : solidSamples) {
+                            Vec3 rayPoint = start.add(look.scale(solidD));
                             BlockPos centerBp = BlockPos.containing(rayPoint);
 
                             for (int dx = -rInt; dx <= rInt; dx++) {
@@ -756,7 +776,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                                         Vec3 checkV = new Vec3(centerBp.getX() + dx + 0.5, centerBp.getY() + dy + 0.5, centerBp.getZ() + dz + 0.5);
                                         Vec3 diff = checkV.subtract(start);
                                         double proj = diff.dot(look);
-                                        if (proj >= 0.0 && proj <= currentLength) {
+                                        if (proj >= firstImpact - 0.25 && proj <= currentLength && Math.abs(proj - solidD) <= 0.55) {
                                             Vec3 closestOnRay = start.add(look.scale(proj));
                                             if (checkV.distanceToSqr(closestOnRay) <= drillR * drillR) {
                                                 BlockPos bp = centerBp.offset(dx, dy, dz);
@@ -840,10 +860,12 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     }
 
     private float effectiveBeamDamage() {
-        float largeMult = (mode() == ZoltraakMode.LARGE)
-                ? ((owner instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity) ? 1.35f : 2.0f)
+        boolean isQualBoss = owner instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
+        float largeMult = (mode() == ZoltraakMode.LARGE) ? (isQualBoss ? 1.35f : 2.0f) : 1.0f;
+        float bossMult = isQualBoss
+                ? (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getQualDamageScale()
                 : 1.0f;
-        return this.damage * largeMult * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamDamageScale();
+        return this.damage * largeMult * bossMult * (float) com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamDamageScale();
     }
 
     private boolean isValidTarget(LivingEntity target) {
@@ -940,12 +962,12 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
         if (hitBarrier != null && barrierHitDist <= blockHitDist) {
             float beamDamage = effectiveBeamDamage();
-            float barrierMult = black() ? 1.75f : 1.0f;
+            float barrierMult = black() ? 1.50f : 1.0f;
             float absorbed = hitBarrier.absorb(beamDamage * barrierMult, barrierContact);
             this.barrierHitDistance = barrierHitDist;
             this.barrierAbsorbedAmount = absorbed / barrierMult;
 
-            // Corrupted Zoltraak breaks barriers 1.75x faster and pierces through if shattered.
+            // Corrupted Zoltraak breaks barriers 1.50x faster and pierces through if shattered.
             if (!black() || hitBarrier.active() || this.barrierAbsorbedAmount >= beamDamage) {
                 hitAnyObstacle = true;
                 firstHitDist = barrierHitDist;
@@ -994,8 +1016,12 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             return firstHitDist;
         }
 
-        // In drilling mode, find how far the beam penetrates through destructible blocks
-        float step = 0.5f;
+        // In drilling mode, penetrate up to maxPenetration blocks of solid destructible terrain
+        // (default: 2 blocks for Standard/Corrupted Zoltraak, 4 blocks for Great Zoltraak)
+        float maxPenetration = (float) com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamMaxPenetrationBlocks(
+                mode(), com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamBreakDepth());
+        float step = 0.25f;
+        float solidTraversed = 0.0f;
         for (float d = firstHitDist; d < maxDist; d += step) {
             Vec3 checkPos = start.add(look.scale(d));
             BlockPos bp = BlockPos.containing(checkPos);
@@ -1006,6 +1032,10 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             if (!bs.isAir() && bs.blocksMotion()) {
                 if (isBeamUnbreakable(level(), bp, bs)) {
                     return d;
+                }
+                solidTraversed += step;
+                if (solidTraversed >= maxPenetration) {
+                    return Math.min(maxDist, d + step);
                 }
             }
         }

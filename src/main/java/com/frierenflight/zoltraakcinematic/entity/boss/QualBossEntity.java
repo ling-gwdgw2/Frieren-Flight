@@ -65,9 +65,9 @@ import java.util.List;
  * Originator of Zoltraak (Killing Magic).
  *
  * Core Specifications:
- * - Base HP: 2000 (Scales +200 HP per nearby player within 48 blocks)
- * - Armor: 30, Armor Toughness: 10, Knockback Resistance: 0.8
- * - Magic Resistance: +35%, Spell Power: +20% (Zoltraak +20%)
+ * - Base HP: 750 (Scales +350 HP per nearby player within 48 blocks)
+ * - Armor: 18, Armor Toughness: 6, Knockback Resistance: 1.0
+ * - Magic Resistance: +15%, Spell Power: 1.00 (scaled by qual_boss.damageScale)
  * - Movement: 3D Demonic Aerial Flight (Hovering 4–15 blocks above terrain)
  * - Boss Bar: PURPLE, PROGRESS, World Fog & Darken Screen enabled
  * - 4-Phase Combat Progression State Machine (100% -> 75% -> 40% -> 20% -> 0%)
@@ -90,8 +90,8 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
     public static final int CAST_STATE_BARRAGE = 2;
     public static final int CAST_STATE_CATACLYSMIC = 3;
 
-    public static final double BASE_MAX_HEALTH = 2000.0;
-    public static final double HEALTH_PER_PLAYER = 200.0;
+    public static final double BASE_MAX_HEALTH = 750.0;
+    public static final double HEALTH_PER_PLAYER = 350.0;
 
     private final ServerBossEvent bossEvent = (ServerBossEvent) new ServerBossEvent(
             Component.translatable("entity.zoltraak_cinematic.qual_boss"),
@@ -114,6 +114,9 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
     private int healthScalingCheckTimer = 0;
     private int spellCastCooldown = 40;
     private int phaseTransitionTimer = 0;
+    private boolean cataclysmicBarrageEmpowered = false;
+    private int cataclysmicBarrageGraceTicks = 0;
+    private int combatDelayOverride = 0;
 
     public QualBossEntity(EntityType<? extends AbstractSpellCastingMob> entityType, Level level) {
         super(entityType, level);
@@ -139,21 +142,21 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
     public static AttributeSupplier.Builder prepareAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, BASE_MAX_HEALTH)
-                .add(Attributes.ARMOR, 30.0)
-                .add(Attributes.ARMOR_TOUGHNESS, 10.0)
+                .add(Attributes.ARMOR, 18.0)
+                .add(Attributes.ARMOR_TOUGHNESS, 6.0)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0)
                 .add(Attributes.FOLLOW_RANGE, 96.0)
                 .add(Attributes.FLYING_SPEED, 0.45)
                 .add(Attributes.MOVEMENT_SPEED, 0.30)
-                .add(Attributes.ATTACK_DAMAGE, 12.0)
+                .add(Attributes.ATTACK_DAMAGE, 8.0)
                 .add(AttributeRegistry.MAX_MANA, 6000.0)
                 .add(AttributeRegistry.MANA_REGEN, 20.0)
-                .add(AttributeRegistry.SPELL_POWER, 1.20)
-                .add(AttributeRegistry.SPELL_RESIST, 1.35)
+                .add(AttributeRegistry.SPELL_POWER, 1.00)
+                .add(AttributeRegistry.SPELL_RESIST, 1.15)
                 .add(AttributeRegistry.CAST_TIME_REDUCTION, 0.35)
                 .add(AttributeRegistry.COOLDOWN_REDUCTION, 0.30)
-                .add(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 1.20)
-                .add(ModCinematicAttributes.ZOLTRAAK_MAGIC_RESIST, 1.35);
+                .add(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 1.00)
+                .add(ModCinematicAttributes.ZOLTRAAK_MAGIC_RESIST, 1.15);
     }
 
     @Override
@@ -196,6 +199,40 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
 
     public void setCataclysmicCharging(boolean charging) {
         this.entityData.set(DATA_CHARGING_CATACLYSMIC, charging);
+    }
+
+    public boolean isCataclysmicBarrageEmpowered() {
+        return this.cataclysmicBarrageEmpowered;
+    }
+
+    public void setCataclysmicBarrageEmpowered(boolean empowered) {
+        this.cataclysmicBarrageEmpowered = empowered;
+        this.cataclysmicBarrageGraceTicks = empowered ? 8 : 0;
+    }
+
+    public void setCombatRecovery(int ticks) {
+        this.combatDelayOverride = Math.max(this.combatDelayOverride, ticks);
+    }
+
+    public int consumeCombatRecovery() {
+        int val = this.combatDelayOverride;
+        this.combatDelayOverride = 0;
+        return val;
+    }
+
+    /**
+     * Applies Chronos Watch time dilation (DIG_SLOWDOWN / Mining Fatigue) to Qual's casting & charge timers.
+     */
+    public boolean shouldSkipActionTick() {
+        net.minecraft.world.effect.MobEffectInstance fatigue = this.getEffect(net.minecraft.world.effect.MobEffects.DIG_SLOWDOWN);
+        if (fatigue == null) {
+            return false;
+        }
+        int amp = fatigue.getAmplifier();
+        if (amp >= 2) {
+            return (this.tickCount % 2) == 0; // 50% slower cadence at Fatigue III+
+        }
+        return (this.tickCount % 3) == 0; // ~33% slower cadence at Fatigue I-II
     }
 
     public int getCastingState() {
@@ -387,6 +424,13 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
         // Handle Phase Transition Effects & Timers
         if (phaseTransitionTimer > 0) {
             phaseTransitionTimer--;
+        }
+
+        // Clear Phase 4 empowered barrage state once its cast concludes
+        if (this.cataclysmicBarrageGraceTicks > 0) {
+            this.cataclysmicBarrageGraceTicks--;
+        } else if (this.cataclysmicBarrageEmpowered && !this.isCasting()) {
+            this.cataclysmicBarrageEmpowered = false;
         }
 
         // Tick down client-synced teleport flash shockwave timer
@@ -616,15 +660,15 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
             return false;
         }
 
-        // Phase 3 & 4: Qual's Demonic Barrier Reactive Dispersion (35% chance against magic/ranged projectiles)
+        // Phase 3 & 4: Qual's Demonic Barrier Reactive Dispersion (25% chance against magic/ranged projectiles)
         if (getPhase() >= 3 && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-            if ((source.is(net.minecraft.tags.DamageTypeTags.IS_PROJECTILE) || source.is(net.minecraft.tags.DamageTypeTags.WITCH_RESISTANT_TO)) && this.getRandom().nextFloat() < 0.35f) {
+            if ((source.is(net.minecraft.tags.DamageTypeTags.IS_PROJECTILE) || source.is(net.minecraft.tags.DamageTypeTags.WITCH_RESISTANT_TO)) && this.getRandom().nextFloat() < 0.25f) {
                 if (this.level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
                     // Use crisp warp/barrier deflection cue instead of sped-up ZOLTRAAK_IMPACT explosion
                     serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.QUAL_TELEPORT.get(), SoundSource.HOSTILE, 1.3f, 1.45f);
                 }
                 triggerTeleportFlash();
-                amount *= 0.5f; // Absorb 50% of the damage
+                amount *= 0.65f; // Absorb 35% of the damage
             }
         }
 
@@ -787,6 +831,13 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
 
                 double baseSpeed = this.qual.getAttributeValue(Attributes.FLYING_SPEED);
                 double targetSpeed = baseSpeed * this.speedModifier;
+                float slowMult = 1.0f;
+                net.minecraft.world.effect.MobEffectInstance slowness = this.qual.getEffect(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN);
+                if (slowness != null) {
+                    // Honor Slowness (including Chronos Time Watch dilation) during aerial flight
+                    slowMult = Mth.clamp(1.0f - 0.15f * (slowness.getAmplifier() + 1), 0.25f, 1.0f);
+                    targetSpeed *= slowMult;
+                }
 
                 if (dist > 18.0) {
                     targetSpeed *= 1.35;
@@ -794,7 +845,7 @@ public class QualBossEntity extends AbstractSpellCastingMob implements Enemy, Ge
 
                 Vec3 targetVelocity = dir.scale(targetSpeed);
                 Vec3 currentVelocity = this.qual.getDeltaMovement();
-                this.qual.setDeltaMovement(currentVelocity.lerp(targetVelocity, 0.22));
+                this.qual.setDeltaMovement(currentVelocity.lerp(targetVelocity, 0.22 * slowMult));
             } else {
                 Vec3 dm = this.qual.getDeltaMovement();
                 this.qual.setDeltaMovement(dm.x * 0.88, dm.y * 0.88, dm.z * 0.88);
