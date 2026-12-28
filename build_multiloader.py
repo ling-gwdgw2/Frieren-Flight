@@ -86,6 +86,32 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/textures/entity/qual_boss.png',
     'assets/zoltraak_cinematic/textures/entity/qual_boss_glowmask.png',
     'assets/zoltraak_cinematic/textures/effect/noise_tile.png',
+    'assets/zoltraak_cinematic/models/item/scroll_zoltraak.json',
+    'assets/zoltraak_cinematic/models/item/scroll_zoltraak_barrage.json',
+    'assets/zoltraak_cinematic/models/item/scroll_corrupted_zoltraak.json',
+    'assets/zoltraak_cinematic/models/item/scroll_corrupted_barrage.json',
+    'assets/zoltraak_cinematic/models/item/scroll_defense.json',
+    'assets/zoltraak_cinematic/models/item/scroll_flight.json',
+    'assets/zoltraak_cinematic/models/item/scroll_gargantua.json',
+    'assets/zoltraak_cinematic/models/item/scroll_explosion.json',
+    'assets/zoltraak_cinematic/textures/item/scroll_zoltraak.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_zoltraak.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_zoltraak_barrage.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_zoltraak_barrage.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_corrupted_zoltraak.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_corrupted_zoltraak.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_corrupted_barrage.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_corrupted_barrage.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_defense.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_defense.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_flight.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_flight.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_gargantua.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_gargantua.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_explosion.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_explosion.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_ordinary_magic.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_ordinary_magic.png.mcmeta',
 ]
 
 NEOFORGE_ONLY_FILES = {
@@ -326,6 +352,9 @@ def adapt_common_source_for_forge(filename, code):
         'import net.minecraftforge.event.TickEvent;\nimport net.minecraftforge.event.TickEvent.ClientTickEvent;\n',
     )
     code = code.replace('net.neoforged.neoforge.client.event.', 'net.minecraftforge.client.event.')
+    code = code.replace('net.neoforged.neoforge.client.model.', 'net.minecraftforge.client.model.')
+    code = code.replace('private static ModelResourceLocation standaloneModelLocation(', 'private static ResourceLocation standaloneModelLocation(')
+    code = code.replace('ModelResourceLocation.standalone(', '(')
     code = code.replace('net.neoforged.bus.api.', 'net.minecraftforge.eventbus.api.')
     code = code.replace('net.neoforged.neoforge.common.NeoForge', 'net.minecraftforge.common.MinecraftForge')
     code = code.replace('NeoForge.EVENT_BUS', 'MinecraftForge.EVENT_BUS')

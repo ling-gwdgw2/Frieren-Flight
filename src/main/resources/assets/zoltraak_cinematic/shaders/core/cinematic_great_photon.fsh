@@ -1,9 +1,9 @@
 #version 150
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
-// Studio MADHOUSE Anime-Accurate Great Human Zoltraak Beam (Normal Blend, matches Frieren Ep. 3):
-//   Monumental straight Pure White Core (#FFFFFF)
-//   Periwinkle-Cobalt Shoulder (#ACC8E6 -> #6376C5) with fine stippled airbrush grain
-//   Deep Royal Ultramarine-Indigo Outer Aura (#414CA5 -> #313984 -> #1E2D66)
+// Unified Studio MADHOUSE Frieren Ep. 3 Monumental Great Human Zoltraak Pillar (Normal Blend):
+//   Ruler-Straight Blinding Pure White Core (#FFFFFF)
+//   Luminous Ice-Cyan Shoulder (#B7EBF9 -> #75A8F1) + Crystalline Crackling Rim Grain
+//   Clean Royal Periwinkle-Cobalt & Deep Cobalt-Navy Halo (#4762C9 -> #26368B -> #1B3468)
 
 uniform vec4 ColorModulator;
 
@@ -34,26 +34,26 @@ float noise2D(vec2 p) {
 }
 
 float fbm2(vec2 p) {
-    float v = 0.55 * noise2D(p);
+    float v = 0.56 * noise2D(p);
     p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.03;
-    v += 0.30 * noise2D(p);
+    v += 0.29 * noise2D(p);
     p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.07;
     v += 0.15 * noise2D(p);
     return v;
 }
 
-vec3 madhouseBeamRamp(float lum) {
-    vec3 outerIndigo     = vec3(0.094, 0.141, 0.345); // #182458
-    vec3 royalIndigo     = vec3(0.169, 0.204, 0.486); // #2B347C
-    vec3 ultramarine     = vec3(0.255, 0.298, 0.647); // #414CA5
-    vec3 royalPeriwinkle = vec3(0.369, 0.471, 0.816); // #5E78D0
-    vec3 icePeriwinkle   = vec3(0.698, 0.831, 0.957); // #B2D4F4
-    vec3 pureWhite       = vec3(1.000, 1.000, 1.000); // #FFFFFF
+vec3 frierenGreatRamp(float lum) {
+    vec3 deepCobaltNavy  = vec3(0.106, 0.204, 0.408); // #1B3468 clean anime outer cobalt-navy
+    vec3 deepUltramarine = vec3(0.149, 0.212, 0.545); // #26368B deep royal ultramarine
+    vec3 royalCobalt     = vec3(0.278, 0.384, 0.788); // #4762C9 royal periwinkle-cobalt
+    vec3 skyPeriwinkle   = vec3(0.459, 0.659, 0.945); // #75A8F1 glacial sky-periwinkle
+    vec3 iceCyan         = vec3(0.718, 0.922, 0.976); // #B7EBF9 luminous anime ice-cyan shoulder
+    vec3 pureWhite       = vec3(1.000, 1.000, 1.000); // #FFFFFF pure white core
 
-    vec3 col = mix(outerIndigo, royalIndigo, smoothstep(0.08, 0.28, lum));
-    col = mix(col, ultramarine, smoothstep(0.26, 0.48, lum));
-    col = mix(col, royalPeriwinkle, smoothstep(0.46, 0.68, lum));
-    col = mix(col, icePeriwinkle, smoothstep(0.66, 0.82, lum));
+    vec3 col = mix(deepCobaltNavy, deepUltramarine, smoothstep(0.06, 0.24, lum));
+    col = mix(col, royalCobalt, smoothstep(0.22, 0.44, lum));
+    col = mix(col, skyPeriwinkle, smoothstep(0.42, 0.60, lum));
+    col = mix(col, iceCyan, smoothstep(0.58, 0.78, lum));
     col = mix(col, pureWhite, smoothstep(0.80, 0.92, lum));
     return col;
 }
@@ -62,105 +62,151 @@ void main() {
     // Unconditional screen-space derivatives BEFORE discard and non-uniform branching (GLSL 1.50 §8.8)
     vec3 crossP = cross(dFdx(viewPosition), dFdy(viewPosition));
     float yAA = clamp(fwidth(uv.y), 0.002, 0.045);
+    float beamSpan = max(span, 1.0);
+    float distBase = max(uv.x, 0.0) * beamSpan;
+    float metersPerPx = max(fwidth(distBase), 0.001);
 
     bool isVolume = uv.y >= 2.0;
     float x = uv.x;
     if (x < 0.0) discard;
 
-    float beamSpan = max(span, 1.0);
-    float distBase = x * beamSpan;
+    float circleClearance = smoothstep(0.25, 3.20, distBase);
+    vec3 circleTint = vec3(0.718, 0.922, 0.976); // #B7EBF9 flush ice-cyan mouth fusion
 
-    // Ignition shockwave pulse racing down the beam immediately upon firing
+    // Crisp supersonic ignition wave sweeping down the monumental pillar upon release (age = 20)
     float isPostRelease = step(20.0, age);
     float postFireAge = mix(age, age - 20.0, isPostRelease);
     float fireActive = mix(smoothstep(1.5, 4.0, beamSpan), 1.0, isPostRelease);
-    float shockHead = postFireAge * 0.085;
+    float shockHead = postFireAge * 0.092;
     float shockDist = x - shockHead;
-    float shockScaled = shockDist / 0.085;
+    float shockScaled = shockDist / 0.072;
     float shockWave = exp(-shockScaled * shockScaled)
-                    * exp(-postFireAge * 0.11)
+                    * exp(-postFireAge * 0.12)
                     * smoothstep(0.0, 0.08, postFireAge)
                     * fireActive;
-    float trailScaled = (shockDist + 0.11) / 0.055;
+    float trailScaled = (shockDist + 0.10) / 0.048;
     float shockTrail = exp(-trailScaled * trailScaled)
-                     * exp(-postFireAge * 0.14)
+                     * exp(-postFireAge * 0.15)
                      * smoothstep(1.2, 3.0, postFireAge)
-                     * fireActive * 0.55;
-    float ignitionPulse = clamp(shockWave + shockTrail, 0.0, 1.35);
+                     * fireActive * 0.45;
+    float ignitionPulse = clamp(shockWave + shockTrail, 0.0, 1.30);
 
     float decayPinch = 1.0 - smoothstep(0.0, 0.55, energy);
 
     if (isVolume) {
-        // 1. 3D Cylindrical White Pillar with subtle periwinkle-indigo silhouette limb
+        // 1. Monumental 3D Architectural White Pillar with razor-clean periwinkle-indigo Fresnel limb
         float crossLen = length(crossP);
-        vec3 normal = crossLen > 0.0001 ? crossP / crossLen : vec3(0.0, 0.0, 1.0);
+        vec3 normal = vec3(0.0, 0.0, 1.0);
+        if (crossLen > 0.0001) {
+            normal = crossP / crossLen;
+        }
         float viewLen = length(viewPosition);
-        vec3 viewDir = viewLen > 0.0001 ? -viewPosition / viewLen : vec3(0.0, 0.0, 1.0);
+        vec3 viewDir = vec3(0.0, 0.0, 1.0);
+        if (viewLen > 0.0001) {
+            viewDir = -viewPosition / viewLen;
+        }
         float facing = clamp(abs(dot(normal, viewDir)), 0.0, 1.0);
 
         float theta = (uv.y - 2.0) * 6.2831853;
         vec2 cylRing = vec2(cos(theta), sin(theta));
-        float scrollFast = distBase * 0.48 - age * 0.88;
-        float fbmFlow = fbm2(vec2(scrollFast, cylRing.x * 2.2 + cylRing.y * 1.7 + 4.1));
+        float scrollFast = distBase * 0.40 - age * 0.95;
+        float fbmFlow = fbm2(vec2(scrollFast, cylRing.x * 2.0 + cylRing.y * 1.6 + 4.1));
 
-        float helixPhaseA = theta * 3.0 - distBase * 0.24 + age * 0.62;
-        float hA = max(0.0, 0.5 + 0.5 * sin(helixPhaseA));
-        float striations = (hA * hA * hA) * (0.45 + 0.55 * fbmFlow);
+        // Restrained laminar vertical energy filaments hugging the grazing silhouette (never wavy stripes)
+        float streakPhase = theta * 6.0 + fbmFlow * 0.45;
+        float st = max(0.0, 0.5 + 0.5 * sin(streakPhase));
+        float st2 = st * st;
+        float striations = (st2 * st2) * (0.40 + 0.60 * fbmFlow) * (1.0 - facing);
 
-        float pinchedFacing = smoothstep(decayPinch * 0.42, 1.0, facing);
-        float corePow = step(1.0e-5, pinchedFacing) * pow(max(pinchedFacing, 1.0e-5), 0.36);
-        float lumVol = clamp(0.46 + corePow * 0.54 + (fbmFlow - 0.5) * 0.08 + striations * 0.12 + ignitionPulse * 0.38, 0.0, 1.0);
-        vec3 volColor = madhouseBeamRamp(lumVol);
+        float pinchedFacing = smoothstep(decayPinch * 0.40, 1.0, facing);
+        // Stay seamlessly pure blinding white (#FFFFFF -> #EFF7FF) across the 3D pillar so grazing edge never draws a blue seam inside rimBeam's white core
+        float limbFade = smoothstep(0.16, 0.52, pinchedFacing);
+        vec3 volColor = mix(vec3(0.90, 0.95, 1.00), vec3(1.00, 1.00, 1.00), smoothstep(0.24, 0.68, pinchedFacing + striations * 0.20 + ignitionPulse * 0.25));
 
-        float decayFilamentMask = mix(1.0, clamp(pinchedFacing * 1.15 + striations * 0.78 + fbmFlow * 0.25, 0.0, 1.0), decayPinch);
-        float volAlpha = clamp(energy * decayFilamentMask * ColorModulator.a, 0.0, 0.995);
+        float decayFilamentMask = mix(1.0, clamp(pinchedFacing * 1.15 + striations * 0.72 + fbmFlow * 0.22, 0.0, 1.0), decayPinch);
+        float volAlpha = clamp(limbFade * energy * decayFilamentMask * ColorModulator.a, 0.0, 0.995);
         if (volAlpha < 0.003) discard;
 
         fragColor = vec4(volColor * ColorModulator.rgb, volAlpha);
         return;
     }
 
-    // 2. Camera-facing Outer Deep Ultramarine-Indigo Halo with Fine Stippled Airbrush Grain
-    float y = abs(uv.y * 2.0 - 1.0);
+    // 2. Camera-Facing Organic Surging Deep Royal Ultramarine-Violet Halo (Exact Frieren Ep. 3 Pillar Silhouette)
+    float ySigned = uv.y * 2.0 - 1.0;
+    float y = abs(ySigned);
+    float sideSeed = -2.35;
+    if (ySigned >= 0.0) {
+        sideSeed = 2.35;
+    }
     float dxCap = max(0.0, (x - 1.0) * span / max(halfWidth, 0.01));
     float r = clamp(sqrt(dxCap * dxCap + y * y), 0.0, 1.0);
     float rPinched = r * mix(1.0, 1.50, decayPinch);
-    float rAuraBase = mix(r, rPinched, 0.45);
+    float rAuraBase = mix(r, rPinched, 0.44);
+    float mouthBloom = smoothstep(0.0, 6.5, distBase);
 
-    float grainScale = 1.0 / (1.0 + yAA * 14.0);
-    float flowSoft = fbm2(vec2(distBase * 0.55 - age * 1.5, y * 5.2));
-    float sprayMed = noise2D(vec2(distBase * 3.8 - age * 3.2, y * 44.0 + flowSoft * 1.3));
-    float sprayFine = noise2D(vec2(distBase * 9.5 - age * 5.4 + 7.3, y * 104.0));
-    float stipple = mix(0.50, sprayMed * 0.52 + sprayFine * 0.48, grainScale);
+    // Independent asymmetric billowing surges with screen-space Nyquist low-pass filter (zero far-range bristles!)
+    float macroKeep = 1.0 - smoothstep(0.45, 1.40, metersPerPx);
+    float midKeep   = 1.0 - smoothstep(0.14, 0.42, metersPerPx);
+    float fineKeep  = 1.0 - smoothstep(0.05, 0.18, metersPerPx);
+
+    float macroOct1 = noise2D(vec2(distBase * 0.075 - age * 0.45, sideSeed + 1.3));
+    float macroOct2 = noise2D(vec2(distBase * 0.135 - age * 0.72 + 4.8, -sideSeed * 1.15 + 2.4));
+    float billowMacro = mix(0.50, macroOct1 * 0.68 + macroOct2 * 0.32, macroKeep);
+    float billowMid   = mix(0.50, noise2D(vec2(distBase * 0.17 - age * 0.88 + 7.1, -sideSeed * 1.45 + 3.7)), midKeep);
+    float billowFine  = mix(0.50, noise2D(vec2(distBase * 0.40 - age * 1.50 + 2.9, ySigned * 2.6)), fineKeep);
+    float billowWave  = billowMacro * 0.64 + billowMid * 0.26 + billowFine * 0.10;
+    float surge       = smoothstep(0.18, 0.84, billowWave);
+
+    float grainScale = 1.0 / (1.0 + yAA * 18.0);
+    float flowSoft = fbm2(vec2(distBase * 0.42 - age * 1.55, ySigned * 4.4));
+    float sprayMed = noise2D(vec2(distBase * 6.5 - age * 3.6, ySigned * 68.0 + flowSoft * 0.8));
+    float sprayFine = noise2D(vec2(distBase * 16.0 - age * 6.2 + 7.3, ySigned * 156.0));
+    float stipple = mix(0.50, sprayMed * 0.46 + sprayFine * 0.54, grainScale);
     float stippleCentered = stipple - 0.50;
 
-    float rCore = max(0.0, rPinched - (flowSoft - 0.50) * (0.010 + 0.012 * decayPinch));
-    float rHalo = max(0.0, rAuraBase - (flowSoft - 0.50) * 0.055 - stippleCentered * 0.072 * smoothstep(0.30, 0.65, rAuraBase));
+    // Ruler-straight architectural white core (micro wobble <= 0.0025), organically surging outer indigo-violet aura
+    float outerRegion = smoothstep(0.37, 0.52, rAuraBase);
+    float rCore = max(0.0, rPinched - (flowSoft - 0.50) * (0.0025 + 0.008 * decayPinch));
+    float rHalo = max(0.0, rAuraBase - (billowFine - 0.50) * 0.042 * outerRegion - stippleCentered * 0.036 * outerRegion);
 
-    float coreEdge = clamp(yAA * 1.35 + 0.020, 0.022, 0.050);
-    float core = 1.0 - smoothstep(0.355 - coreEdge * 0.5, 0.355 + coreEdge, rCore);
-    float dShoulder = max(rHalo - 0.33, 0.0) / 0.165;
+    float coreEdge = clamp(yAA * 1.25 + 0.014, 0.016, 0.040);
+    float core = 1.0 - smoothstep(0.405 - coreEdge * 0.45, 0.405 + coreEdge, rCore);
+
+    float shoulderSpan = mix(0.110, 0.176, surge) * mix(0.76, 1.0, mouthBloom);
+    float ultraSpan    = mix(0.190, 0.365, surge) * mix(0.56, 1.0, mouthBloom);
+    float inkSpan      = mix(0.200, 0.420, surge) * mix(0.45, 1.0, mouthBloom);
+
+    float dShoulder = max(rHalo - 0.392, 0.0) / shoulderSpan;
     float shoulder = exp(-(dShoulder * dShoulder));
-    float dIndigo = max(rHalo - 0.31, 0.0) / 0.345;
-    float indigoHalo = exp(-pow(max(dIndigo, 1.0e-5), 1.65));
+    float dUltra = max(rHalo - 0.380, 0.0) / ultraSpan;
+    float ultraHalo = exp(-pow(max(dUltra, 1.0e-5), 1.72));
+    float dInkHalo = max(rHalo - 0.425, 0.0) / inkSpan;
+    float inkContrastHalo = exp(-pow(max(dInkHalo, 1.0e-5), 1.85)) * mix(0.42, 0.88, surge);
 
-    float shockR = (r - 0.42) / 0.19;
+    float shockR = (r - 0.44) / 0.16;
     float shockAura = ignitionPulse * exp(-(shockR * shockR));
 
-    float grainBand = smoothstep(0.33, 0.42, rPinched) * (1.0 - smoothstep(0.58, 0.82, rAuraBase));
+    float crackKeep = grainScale * (1.0 - smoothstep(0.10, 0.36, metersPerPx));
+    float grainBand = smoothstep(0.39, 0.49, rPinched) * (1.0 - smoothstep(0.66, 0.94, rAuraBase));
+    float crackBand = smoothstep(0.39, 0.44, rPinched) * (1.0 - smoothstep(0.55, 0.74, rAuraBase));
     float lum = clamp(
-        max(core * 0.99, max(shoulder * 0.78, indigoHalo * 0.52)) + stippleCentered * 0.28 * grainBand + shockAura * 0.35,
+        max(core * 0.995, max(shoulder * (0.83 + 0.12 * ignitionPulse), ultraHalo * (0.46 + 0.10 * (1.0 - surge)))) + stippleCentered * 0.16 * grainBand * (0.45 + 0.55 * crackKeep) + shockAura * 0.30,
         0.0, 1.0
     );
-    vec3 color = madhouseBeamRamp(lum);
+    vec3 beamColor = frierenGreatRamp(lum);
+    vec3 color = mix(mix(circleTint, beamColor, circleClearance), beamColor, smoothstep(0.68, 0.88, lum));
 
-    float fineDot = pow(clamp(sprayFine, 1.0e-5, 1.0), 4.6) * grainBand * grainScale;
-    color = mix(color, vec3(0.86, 0.92, 1.00), clamp(fineDot * 0.65 + shockAura * 0.35, 0.0, 0.65));
+    float crackNoise = clamp(sprayFine * 0.58 + sprayMed * 0.42, 0.0, 1.0);
+    float crackSpark = pow(max(crackNoise, 1.0e-5), 3.4) * crackBand * crackKeep;
+    float fineDot = pow(clamp(sprayFine, 1.0e-5, 1.0), 4.8) * grainBand * grainScale;
+    vec3 sparkTint = mix(vec3(0.502, 0.447, 0.820), vec3(0.867, 0.957, 1.000), smoothstep(0.36, 0.78, sprayFine));
+    color = mix(color, sparkTint, clamp(crackSpark * 0.62 + fineDot * 0.30 + shockAura * 0.28, 0.0, 0.68));
 
-    float edgeCut = 1.0 - smoothstep(0.76, 0.96, r);
-    float grainErode = clamp(1.0 + stippleCentered * 0.42 * smoothstep(0.45, 0.84, rAuraBase), 0.45, 1.25);
-    float decayBreakup = mix(1.0, clamp(core * 1.15 + shoulder * 0.95 + flowSoft * 0.40, 0.0, 1.0), decayPinch * 0.65);
-    float rawAlpha = max(core * 0.995, max(shoulder * 0.92, indigoHalo * 0.84 * grainErode + shockAura * 0.50)) * decayBreakup;
+    float edgeCut = 1.0 - smoothstep(0.84, 0.99, r);
+    float grainErode = clamp(1.0 + stippleCentered * 0.24 * smoothstep(0.50, 0.92, rAuraBase) * (0.40 + 0.60 * crackKeep), 0.68, 1.18);
+    float outerAlpha = max(ultraHalo * 0.84, inkContrastHalo * 0.52) * grainErode + crackSpark * 0.22 + shockAura * 0.42;
+    float decayBreakup = mix(1.0, clamp(core * 1.15 + shoulder * 0.95 + flowSoft * 0.35, 0.0, 1.0), decayPinch * 0.62);
+    float rawAlpha = max(core * 0.995, max(shoulder * 0.94, outerAlpha)) * decayBreakup;
     float alpha = clamp(rawAlpha * energy * edgeCut * ColorModulator.a, 0.0, 1.0);
     if (alpha < 0.003) discard;
 

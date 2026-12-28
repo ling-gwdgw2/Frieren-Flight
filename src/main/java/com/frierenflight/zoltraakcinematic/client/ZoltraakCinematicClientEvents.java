@@ -69,6 +69,11 @@ public class ZoltraakCinematicClientEvents {
         modEventBus.addListener(ZoltraakCinematicClientEvents::onRegisterEntityRenderers);
         modEventBus.addListener(com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakCinematicShaders::onRegisterShaders);
         modEventBus.addListener(ZoltraakCinematicClientEvents::onRegisterKeyMappings);
+        modEventBus.addListener(com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakScrollModelHandler::onRegisterAdditionalModels);
+        modEventBus.addListener(
+                net.neoforged.bus.api.EventPriority.LOW,
+                com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakScrollModelHandler::onModifyBakingResult
+        );
 
         // Register gameplay client events on the NeoForge Event Bus
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onCameraAngles);
@@ -288,8 +293,11 @@ public class ZoltraakCinematicClientEvents {
 
         if (isCaster) {
             triggerCameraShake(6, 1.0f * shakeMult);
-            if (mc.options.getCameraType().isFirstPerson()) {
-                // Crisp subtle muzzle pulse so the 150% smear frame & B&W Sakuga Impact Frame remain crystal clear
+            boolean firstPersonHud = mc.options.getCameraType().isFirstPerson()
+                    && !com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.isPlaying();
+            boolean didImpact = (beam instanceof ZoltraakCinematicBeamEntity zBeam) && zBeam.impact();
+            if (firstPersonHud && !didImpact) {
+                // Crisp subtle muzzle pulse for mid-air shots; omit on direct hits so the 2-frame B&W Sakuga Impact Frame stays razor-sharp
                 triggerFlash(2, 0.28f);
             }
         } else if (dist < 32.0) {
@@ -312,12 +320,22 @@ public class ZoltraakCinematicClientEvents {
 
         if (!com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isCameraShakeEnabled()) return;
 
-        double dist = mc.player.position().distanceTo(impactPos);
+        boolean isLarge = beam.mode() == com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.LARGE;
+        double playerDist = mc.player.position().distanceTo(impactPos);
+        double camDist = (mc.gameRenderer != null && mc.gameRenderer.getMainCamera() != null)
+                ? mc.gameRenderer.getMainCamera().getPosition().distanceTo(impactPos)
+                : playerDist;
+        double dist = Math.min(playerDist, camDist);
         double maxDist = 48.0 * beam.scale();
-        if (dist < maxDist) {
+        if (dist < maxDist || (isCaster && isLarge)) {
             float shakeMult = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getShakeStrength();
-            float factor = (float) Math.pow(1.0 - dist / maxDist, 1.35);
-            triggerCameraShake(Math.max(3, (int) (7 * factor)), 0.92F * factor * shakeMult);
+            float factor = dist < maxDist ? (float) Math.pow(1.0 - dist / maxDist, 1.35) : 0.0f;
+            if (isCaster && isLarge) {
+                factor = Math.max(0.55F, factor);
+            }
+            int shakeTicks = isLarge ? Math.max(6, (int) (14 * factor)) : Math.max(3, (int) (7 * factor));
+            float shakeAmp = (isLarge ? 1.38F : 0.92F) * factor * shakeMult;
+            triggerCameraShake(shakeTicks, shakeAmp);
         }
     }
 
@@ -593,11 +611,12 @@ public class ZoltraakCinematicClientEvents {
                 }
             }
 
-            boolean isCutsceneActive = com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.isPlaying();
-            if (isBarrageCasting || isCutsceneActive) {
+            boolean isThirdPersonCutscene = com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.requiresThirdPersonCamera();
+            if (isBarrageCasting || isThirdPersonCutscene) {
                 if (!forcedThirdPerson) {
                     originalCameraType = mc.options.getCameraType();
-                    // Force cinematic third-person back view so player is framed by the 24-circle matrix
+                    // Force cinematic third-person back view for Barrage matrix and full-takeover orbit cutscenes
+                    // (OVER_SHOULDER glides directly from 1st-person eye via Camera.detached without a 4m jump)
                     if (originalCameraType.isFirstPerson()) {
                         mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
                     }
@@ -625,7 +644,8 @@ public class ZoltraakCinematicClientEvents {
                     if (!beam.fired()
                             && mc.player != null
                             && beam.casterId() == mc.player.getId()
-                            && beam.mode() == com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.SINGLE
+                            && (beam.mode() == com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.SINGLE
+                                || beam.mode() == com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.LARGE)
                             && com.frierenflight.zoltraakcinematic.logic.SpellMath.animeAnticipationTremor(beam.rawAge(0.0f), (float) fireTick) > 0.05F) {
                         triggerAnticipationMicroShake();
                     }
@@ -635,10 +655,12 @@ public class ZoltraakCinematicClientEvents {
                             && beam.markClientFireShockTriggered()) {
                         triggerFireShock(beam, beam.visualOrigin(1.0f));
                     }
+                    boolean impactReached = beam.mode() == com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.LARGE
+                            ? beam.rawAge(1.0f) >= beam.largeImpactTime()
+                            : beam.age(1.0f) >= beam.impactAge();
                     if (beam.fired()
                             && beam.impact()
-                            && beam.mode() != com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.LARGE
-                            && beam.age(1.0f) >= beam.impactAge()
+                            && impactReached
                             && beam.markClientImpactShockTriggered()) {
                         triggerImpactShock(beam, beam.end());
                     }

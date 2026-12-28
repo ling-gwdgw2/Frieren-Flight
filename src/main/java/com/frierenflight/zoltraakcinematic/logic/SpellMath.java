@@ -767,4 +767,135 @@ public final class SpellMath {
         }
         return Math.min(resolvedRadius, Math.max(1.0d, resolvedRadius * 0.72d));
     }
+
+    /**
+     * Returns the visual impact VFX duration in ticks for Zoltraak impacts:
+     * {@code 96.0f} for Great Zoltraak (matching its sustained beam and Phase 3 Orbital Panorama cutscene)
+     * and {@code 26.0f} for Standard / Corrupted Zoltraak.
+     */
+    public static float computeZoltraakImpactDuration(boolean isLarge) {
+        return isLarge ? 96.0f : 26.0f;
+    }
+
+    /**
+     * Computes Great Zoltraak visual beam-head speed (blocks/tick) scaled so close targets slam in ~4-6 ticks
+     * while 120-256m long-range shots arrive by {@code rawAge = 42t} — 6 ticks BEFORE Great Cutscene Phase 3
+     * (Orbital Impact Panorama) cuts to the impact site at {@code t = 48t} and well before fade-out.
+     */
+    public static double computeGreatZoltraakBeamSpeed(double beamLength) {
+        double safeLen = (Double.isFinite(beamLength) && beamLength > 0.0d) ? beamLength : 0.0d;
+        return Math.max(5.5d, safeLen / 22.0d);
+    }
+
+    /**
+     * Clamps Great Zoltraak visual impact VFX duration to the exact remaining lifetime before entity discard
+     * at {@link #LARGE_BEAM_LIFETIME} ({@code 126t}) so pyroclast, Fresnel domes, and Mach collar always finish
+     * fading cleanly to {@code 0.0} alpha instead of popping out mid-explosion on long-range shots.
+     */
+    public static float computeGreatZoltraakImpactDuration(float impactTimeTicks) {
+        float defaultDur = computeZoltraakImpactDuration(true);
+        if (!Float.isFinite(impactTimeTicks)) {
+            return defaultDur;
+        }
+        float remaining = (float) LARGE_BEAM_LIFETIME - Math.max(20.0f, impactTimeTicks);
+        return Mth.clamp(remaining, 12.0f, defaultDur);
+    }
+
+    /**
+     * Studio MADHOUSE 24fps Great Zoltraak Beam Width Curve ({@code release = rawAge - 20.0}):
+     * - Smear Launch ({@code 0..4t}): erupts at 135% monumental thickness, snapping cleanly to 100%
+     * - Full-Power Sustain ({@code 4..80t}): rock-steady 100% architectural pillar
+     * - Exponential Ease-Out Pinch-Off ({@code 80..94t}): collapses sharply into a razor thread, vanishing
+     *   12 ticks before entity discard ({@code t = 126t}) so the colossal magic circle lingers in Residual Glow
+     */
+    public static float animeGreatBeamWidthScale(float release) {
+        if (!Float.isFinite(release) || release < 0.0F || release >= 94.0F) {
+            return 0.0F;
+        }
+        if (release < 4.0F) {
+            float p = smooth01(release / 4.0F);
+            return Mth.lerp(p, 1.35F, 1.00F);
+        }
+        if (release < 80.0F) {
+            return 1.00F;
+        }
+        float decayT = release - 80.0F;
+        float expPinch = (float) Math.exp(-decayT * 0.24F);
+        float cutoff = 1.0F - smooth01((release - 90.0F) / 4.0F);
+        return expPinch * cutoff;
+    }
+
+    /**
+     * Great Zoltraak Beam Energy / Opacity Curve paired with {@link #animeGreatBeamWidthScale}:
+     * Full brilliance across {@code 0..80t}, then smooth exponential decay vanishing cleanly at {@code release = 94t}.
+     */
+    public static float animeGreatBeamEnergy(float release) {
+        if (!Float.isFinite(release) || release < 0.0F || release >= 94.0F) {
+            return 0.0F;
+        }
+        if (release < 80.0F) {
+            return 1.0F;
+        }
+        float decayT = release - 80.0F;
+        float expCurve = (float) Math.exp(-decayT * 0.18F);
+        float tailCut = 1.0F - smooth01((release - 89.5F) / 4.5F);
+        return Mth.clamp(expCurve * tailCut, 0.0F, 1.0F);
+    }
+
+    /**
+     * Computes the Great Zoltraak pre-release focal mana compression envelope across {@code rawAge in [0, 20]}:
+     * smoothly swells from {@code 0.0 -> 1.0} over {@code 0..13} ticks, then sharply pinches down to
+     * {@code 0.28} over {@code 13..20} ticks right before the monumental pillar discharges.
+     * Returns {@code 0.0f} outside {@code [0, 20]}.
+     */
+    public static float computeGreatZoltraakChargePinch(float rawAge) {
+        if (!Float.isFinite(rawAge) || rawAge <= 0.0f || rawAge >= 20.0f) {
+            return 0.0f;
+        }
+        if (rawAge < 13.0f) {
+            return easeOutCubic(rawAge / 13.0f);
+        }
+        float squeezeP = Mth.clamp((rawAge - 13.0f) / 7.0f, 0.0f, 1.0f);
+        float pinchCurve = squeezeP * squeezeP * (0.40f + 0.60f * squeezeP);
+        return Mth.lerp(pinchCurve, 1.0f, 0.28f);
+    }
+
+    /**
+     * Evaluates the ground-hugging Mach vapor/condensation collar ({@code shellKind = 1.0}) metrics for
+     * {@code ZoltraakImpactFx} without heap allocations. Writes {@code [radius, height, alpha]} into {@code out[0..2]}.
+     */
+    public static void computeZoltraakMachCollar(float progress, double sizeScale, double[] out) {
+        if (out == null || out.length < 3) {
+            return;
+        }
+        if (!Float.isFinite(progress) || !Double.isFinite(sizeScale) || sizeScale <= 0.0d
+                || progress <= 0.0f || progress >= 0.88f) {
+            out[0] = 0.0d;
+            out[1] = 0.0d;
+            out[2] = 0.0d;
+            return;
+        }
+        float p = Mth.clamp(progress / 0.88f, 0.0f, 1.0f);
+        float fadeIn = smooth01(p / 0.09f);
+        float fadeOut = 1.0f - smooth01((p - 0.34f) / 0.66f);
+        double expand = Math.pow(p, 0.50d);
+        double safeScale = Math.max(0.25d, sizeScale);
+
+        out[0] = (2.6d + 9.4d * expand) * safeScale;
+        out[1] = (1.15d + 1.85d * Math.pow(p, 0.42d)) * (1.0d - 0.28d * p) * safeScale;
+        out[2] = fadeIn * fadeOut * 0.88d;
+    }
+
+    /**
+     * Smoothly scales the first-person right-hand Staff-to-Crosshair visual perspective offset
+     * down to {@code 0.0} at point-blank ranges ({@code <= 1.2m}) and up to {@code 1.0} beyond {@code 4.2m}
+     * so close-up wall shots never visually skew off the crosshair.
+     */
+    public static double computeFirstPersonStaffOffsetScale(double beamReach) {
+        if (!Double.isFinite(beamReach) || beamReach <= 1.2d) {
+            return 0.0d;
+        }
+        float t = Mth.clamp((float) ((beamReach - 1.2d) / 3.0d), 0.0f, 1.0f);
+        return (double) smooth01(t);
+    }
 }

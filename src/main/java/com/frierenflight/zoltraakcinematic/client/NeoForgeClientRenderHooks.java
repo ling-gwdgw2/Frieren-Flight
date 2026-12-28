@@ -111,7 +111,8 @@ public final class NeoForgeClientRenderHooks {
     }
 
     private static void onRenderHand(RenderHandEvent event) {
-        if (CinematicRigController.isPlaying()) {
+        if (CinematicRigController.isPlaying()
+                && (CinematicRigController.requiresThirdPersonCamera() || CinematicRigController.isCameraDetached())) {
             event.setCanceled(true);
         }
     }
@@ -141,7 +142,7 @@ public final class NeoForgeClientRenderHooks {
         initCameraReflection();
         try {
             if (pose != null) {
-                if (cameraDetachedField != null) {
+                if (cameraDetachedField != null && CinematicRigController.isCameraDetached()) {
                     cameraDetachedField.setBoolean(camera, true);
                 }
                 // Move camera to cutscene pose BEFORE evaluating GargantuaShake so distance attenuation

@@ -1,6 +1,6 @@
 #version 150
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
-// 100% Procedural Vector SDF Magic Circle (Qual Abyssal Magic — Faithful 6-Fold Geometry in Dark Violet / Void)
+// 100% Procedural Vector SDF Magic Circle (Qual Abyssal Magic — Faithful 6-Fold Geometry in Cold Indigo-Periwinkle & Ice-Cyan)
 // Tuned to Unreal Engine VFX choreography: Core Ignition Flash -> Single Outer Angular Wipe ->
 // Crisp Over-Bright Bloom Settle -> Slow Majestic Spin with high-contrast Negative Space.
 
@@ -263,9 +263,13 @@ void evalLayer0(
                     + strokeHalo(r - 0.834, 0.012) * 0.54 + strokeHalo(r - 0.814, 0.010) * 0.36) * frameMask;
 
     float layerLines = max(max(outerRings, outerRunes), vernier);
+    float fireT = clamp((stageT - 0.75) / 0.11, 0.0, 1.0);
+    float fireEnv = sin(fireT * PI) * step(0.75, stageT) * (1.0 - step(0.865, stageT));
+    float pulseR = mix(0.14, 0.98, fireT);
+    float circuitWave = exp(-sq((r - pulseR) / max(0.055, pxW * 2.4))) * fireEnv;
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
     glowHalo += (ringAura + outerRings * 0.48 + outerRunes * 0.62) * (1.0 - dissolve * 0.5);
-    sparkEnergy += sweepSpark;
+    sparkEnergy += sweepSpark + circuitWave * layerLines * 1.15;
 }
 
 // Layer 1 (Mid Core — Phase-locked 6-fold geometry: hub, spokes, medallions, closed gothic star & inner pocket runes)
@@ -415,8 +419,13 @@ void evalLayer1(
     mistEnergy += 0.0;
 
     float layerLines = max(max(hubLines, spokeLines), max(medLines, max(starFrame, innerPockets)));
+    float fireT = clamp((stageT - 0.75) / 0.11, 0.0, 1.0);
+    float fireEnv = sin(fireT * PI) * step(0.75, stageT) * (1.0 - step(0.865, stageT));
+    float pulseR = mix(0.14, 0.98, fireT);
+    float circuitWave = exp(-sq((r - pulseR) / max(0.055, pxW * 2.4))) * fireEnv;
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
     glowHalo += (hubGlow + medGlow + spokeLines * 0.42 + starHalo + starFrame * 0.44 + innerPockets * 0.58) * (1.0 - dissolve * 0.5);
+    sparkEnergy += circuitWave * layerLines * 1.25;
 }
 
 // Layer 2 (Front Lock)
@@ -533,36 +542,42 @@ void main() {
     float radialCenterFade = mix(centerKeep, 1.0, smoothstep(0.16, 0.74, r));
     float firstPersonMask = radialCenterFade * innerCut;
 
-    // Studio MADHOUSE Demon Magic Circle (Qual):
-    //   Crystal-clear negative space (zero milky saucer!) + Bold glowing Electric Violet/Orchid runes
-    //   Tight Deep Indigo (#2E0854) -> Electric Violet (#8A2BE2) -> Bright Orchid (#C86DD7) -> #E0A3FF stroke halo
-    //   Void Black (#050208) hub core contrast
+    // Unified Studio MADHOUSE Demon Magic Circle (Qual — Cold Indigo-Periwinkle & Ice-Cyan Rim):
+    //   Crystal-clear negative space (zero milky saucer!) + Cold Indigo-Violet / Periwinkle inner runes (#8072D1/#697BC1)
+    //   transitioning smoothly to Luminous Ice-Cyan (#B7EBF9) along the outer rings & hot highlights (zero magenta!)
+    //   Void Black (#05030A) hub core contrast
     float flashNorm = clamp(stageT / 0.24, 0.0, 2.0);
     float overBright = 1.0 + 0.82 * exp(-sq(flashNorm));
     float preFireSurge = 1.0 + 0.22 * exp(-sq((stageT - 0.75) / 0.06));
     float shimmer = 0.96 + 0.04 * sin(sec * (107.0 * OMEGA_240) + r * 5.5);
 
-    vec3 voidBlack    = vec3(0.020, 0.008, 0.031); // #050208
-    vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
-    vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
-    vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
-    vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
-    vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
-    vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
+    vec3 voidBlack     = vec3(0.020, 0.012, 0.039); // #05030A Void Black hub
+    vec3 deepCobalt    = vec3(0.110, 0.192, 0.420); // #1C316B Deep Cobalt-Navy
+    vec3 royalIndigo   = vec3(0.243, 0.275, 0.620); // #3E469E Cold Royal Indigo
+    vec3 periwinkle    = vec3(0.412, 0.482, 0.757); // #697BC1 Periwinkle-Cobalt
+    vec3 indigoViolet  = vec3(0.502, 0.447, 0.820); // #8072D1 Cold Indigo-Violet
+    vec3 iceCyan       = vec3(0.718, 0.922, 0.976); // #B7EBF9 Luminous Ice-Cyan Rim
+    vec3 sparkWhiteIce = vec3(0.867, 0.918, 1.000); // #DDEAFF Crisp Electric White-Lavender
 
     float haloClamped = clamp(glowHalo, 0.0, 1.0);
     float lineCore = clamp(coreLine, 0.0, 1.0);
     float sparkBoost = clamp(sparkEnergy, 0.0, 1.0);
+    float outerRimMix = smoothstep(0.58, 0.92, r);
 
-    vec3 outerFringe = mix(deepIndigo, deepMagenta, smoothstep(0.15, 0.85, r));
-    vec3 strokeGlowCol = mix(outerFringe, elecViolet, smoothstep(0.08, 0.52, haloClamped));
-    strokeGlowCol = mix(strokeGlowCol, brightOrchid, smoothstep(0.48, 0.88, haloClamped));
+    vec3 outerFringe = mix(royalIndigo, deepCobalt, outerRimMix);
+    vec3 midBodyCol = mix(indigoViolet, periwinkle, outerRimMix);
+    vec3 strokeGlowCol = mix(outerFringe, midBodyCol, smoothstep(0.08, 0.54, haloClamped));
+    strokeGlowCol = mix(strokeGlowCol, iceCyan, smoothstep(0.46, 0.88, haloClamped) * (0.45 + 0.55 * outerRimMix));
 
-    vec3 lineCol = mix(brightOrchid, sparkViolet, smoothstep(0.30, 0.85, lineCore));
+    vec3 innerLineCol = mix(indigoViolet, sparkWhiteIce, smoothstep(0.26, 0.82, lineCore));
+    vec3 rimLineCol = mix(periwinkle, iceCyan, smoothstep(0.20, 0.76, lineCore));
+    vec3 lineCol = mix(innerLineCol, rimLineCol, outerRimMix);
+    lineCol = mix(lineCol, sparkWhiteIce, smoothstep(0.76, 0.98, lineCore) * 0.55);
+
     vec3 baseCol = mix(voidBlack, strokeGlowCol, smoothstep(0.04, 0.35, haloClamped));
     vec3 finalColor = mix(baseCol, lineCol, smoothstep(0.20, 0.72, lineCore));
-    finalColor += mix(sparkCrimson * 1.35, sparkViolet, smoothstep(0.25, 0.75, sparkBoost)) * sparkBoost * 0.90;
-    finalColor = mix(finalColor, sparkViolet, clamp((overBright - 1.0) * 0.40, 0.0, 0.72));
+    finalColor += mix(indigoViolet, iceCyan, smoothstep(0.25, 0.75, sparkBoost + outerRimMix * 0.35)) * sparkBoost * 0.90;
+    finalColor = mix(finalColor, iceCyan, clamp((overBright - 1.0) * 0.38, 0.0, 0.70));
     finalColor *= shimmer * clamp(overBright * preFireSurge, 1.0, 1.42);
 
     float circleCut = 1.0 - smoothstep(0.990 - pxW, min(1.014, 0.990 + pxW), r);

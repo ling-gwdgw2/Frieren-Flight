@@ -1,5 +1,6 @@
 #version 150
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
+// Studio MADHOUSE Cel-Shaded Great Zoltraak Impact Backwash Plasma Plumes (Zero Pixel-Grid Artifacts)
 
 uniform vec4 ColorModulator;
 
@@ -28,59 +29,78 @@ float noise2D(vec2 p) {
     );
 }
 
+float fbm2(vec2 p) {
+    float v = 0.58 * noise2D(p);
+    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.05;
+    v += 0.28 * noise2D(p);
+    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.07;
+    v += 0.14 * noise2D(p);
+    return v;
+}
+
 void main() {
     float x = uv.x;
     float y = abs(uv.y * 2.0 - 1.0);
 
-    // 1. Flowing side ripples
-    float wave = noise2D(vec2(x * 38.0 - age * 0.65, y * 8.5));
-    float dist = y + 0.045 * (wave - 0.5) + 0.015 * sin(x * 160.0 - age * 1.5);
+    // 1. Laminar high-velocity cel-shaded plasma ribbon undulation (smooth fBM, zero noisy pixel grid)
+    float flow = fbm2(vec2(x * 7.5 - age * 0.52, y * 3.2));
+    float streak = noise2D(vec2(x * 16.0 - age * 1.15, y * 10.0 + flow * 0.8));
+    float tipPinch = mix(0.92, 0.36, smoothstep(0.45, 1.0, x));
+    float dist = (y / max(tipPinch, 0.15)) + 0.075 * (flow - 0.50);
     float distAA = clamp(fwidth(dist), 0.004, 0.045);
 
-    // 2. Edge glow fade
+    // 2. Smooth root & trailing tail feathering
     float attached = 1.0 - step(0.1, abs(luminous - 0.5));
-    float edgeLight = mix(luminous, smoothstep(0.15, 0.45, x), attached);
+    float edgeLight = mix(luminous, smoothstep(0.10, 0.42, x), attached);
+    float rootFade = mix(1.0, smoothstep(0.0, 0.14, x), attached);
+    float tailFade = 1.0 - smoothstep(0.68, 1.0, x);
 
-    // 3. Plume core and glowing edge (explicit squaring avoids GLSL 1.50 signed-base pow UB)
-    float core = 1.0 - smoothstep(0.65 - distAA, 0.82 + distAA, dist);
-    float crestW = max(1.0 / 14.0, distAA * 1.15);
-    float crestDelta = (dist - 0.78) / crestW;
-    float crestGlow = exp(-(crestDelta * crestDelta));
-    float ridgeW = max(1.0 / 36.0, distAA * 0.90);
-    float ridgeDelta = (dist - 0.76) / ridgeW;
-    float hotRidge = exp(-(ridgeDelta * ridgeDelta)) * clamp((1.0 / 36.0) / ridgeW, 0.35, 1.0);
+    // 3. Clean 3-band MADHOUSE cel-shaded ribbon profile (crisp core -> shoulder -> feathered chromatic mist)
+    float core = 1.0 - smoothstep(0.42 - distAA, 0.52 + distAA, dist);
+    float shoulder = 1.0 - smoothstep(0.56 - distAA, 0.72 + distAA, dist);
+    float mist = (1.0 - smoothstep(0.64, 0.96, dist)) * (0.68 + 0.32 * flow);
 
-    // 4. Tiny edge sparks
-    vec2 cell = max(fwidth(uv) * 1.25, vec2(0.001));
-    float spark = step(0.58, hash12(floor(uv / cell) + floor(age * 0.45))) *
-                  smoothstep(0.65, 0.76, dist) * (1.0 - smoothstep(0.82, 0.98, dist));
+    // Subtle razor-thin bright filament sliding along ribbon shoulder
+    float ridgeW = max(0.036, distAA * 1.15);
+    float ridgeDelta = (dist - 0.56) / ridgeW;
+    float hotRidge = exp(-(ridgeDelta * ridgeDelta)) * (0.65 + 0.35 * streak);
 
-    // 5. Measured Studio MADHOUSE Palette: Human (#FFFFFF / #6376C5->#414CA5->#313984) vs Demon (#050208 / #8A2BE2->#C86DD7 / #2E0854->#5C164E)
-    vec3 lightBody   = vec3(1.000, 1.000, 1.000); // #FFFFFF Pure White Core
-    vec3 cyanGlow    = vec3(0.388, 0.463, 0.773); // #6376C5 Periwinkle-Cobalt Rim
-    vec3 azureOuter  = vec3(0.192, 0.224, 0.518); // #313984 Deep Royal Indigo
-    vec3 goldSpark   = vec3(0.784, 0.859, 0.914); // #C8DBE9 Ice-Periwinkle Ridge
+    // Smooth circular energy motes drifting along outer plume shoulder (true circular SDF, zero square cells)
+    vec2 moteGrid = vec2(x * 18.0 - age * 0.85, uv.y * 5.0);
+    vec2 moteCell = floor(moteGrid);
+    vec2 moteFrac = fract(moteGrid) - 0.5;
+    vec2 moteJitter = vec2(hash12(moteCell + 1.3), hash12(moteCell + 9.7)) - 0.5;
+    float moteDist = length(moteFrac - moteJitter * 0.55);
+    float moteGate = step(0.76, hash12(moteCell + 4.1));
+    float motes = (1.0 - smoothstep(0.04, 0.18, moteDist)) * moteGate
+                * smoothstep(0.46, 0.64, dist) * (1.0 - smoothstep(0.74, 0.96, dist));
 
-    vec3 darkBody    = vec3(0.020, 0.008, 0.031); // #050208 Void Black Core
-    vec3 indigoOuter = vec3(0.180, 0.031, 0.329); // #2E0854 Deep Indigo
-    vec3 violetGlow  = vec3(0.541, 0.169, 0.886); // #8A2BE2 Electric Violet
-    vec3 orchidRim   = vec3(0.784, 0.427, 0.843); // #C86DD7 Bright Orchid
-    vec3 sparkViolet = vec3(0.878, 0.639, 1.000); // #E0A3FF Bright Violet
-    vec3 sparkCrims  = vec3(0.600, 0.000, 0.302); // #99004D Crimson-Magenta
+    // 4. Unified Studio MADHOUSE Frieren Ep. 3 Shared Border Palettes (Zero Magenta)
+    vec3 humanCore   = vec3(1.000, 1.000, 1.000); // #FFFFFF Pure White Core
+    vec3 humanCyan   = vec3(0.718, 0.922, 0.976); // #B7EBF9 Luminous Ice-Cyan Shoulder
+    vec3 humanCobalt = vec3(0.278, 0.384, 0.788); // #4762C9 Royal Periwinkle-Cobalt
+    vec3 humanUltra  = vec3(0.106, 0.204, 0.408); // #1B3468 Deep Cobalt-Navy
 
-    vec3 bodyCol  = mix(lightBody, darkBody, dark);
-    vec3 outerCol = mix(azureOuter, indigoOuter, dark);
-    vec3 glowCol  = mix(cyanGlow, mix(violetGlow, orchidRim, smoothstep(0.35, 0.85, crestGlow)), dark);
-    vec3 ridgeCol = mix(goldSpark, mix(sparkCrims * 1.40, sparkViolet, smoothstep(0.35, 0.78, wave)), dark);
+    vec3 demonCore   = vec3(0.020, 0.012, 0.039); // #05030A Void Black Core
+    vec3 demonCobalt = vec3(0.153, 0.310, 0.522); // #274F85 Deep Cobalt-Teal
+    vec3 demonPeri   = vec3(0.412, 0.482, 0.757); // #697BC1 Periwinkle-Cobalt
+    vec3 demonViolet = vec3(0.502, 0.447, 0.820); // #8072D1 Cold Indigo-Violet
+    vec3 demonIce    = vec3(0.718, 0.922, 0.976); // #B7EBF9 Luminous Ice-Cyan Rim
 
-    vec3 color = mix(outerCol, bodyCol, clamp(core, 0.0, 1.0));
-    color = mix(color, glowCol, clamp(crestGlow * edgeLight, 0.0, 1.0));
-    color = mix(color, ridgeCol, clamp(max(hotRidge, spark * 0.95) * edgeLight, 0.0, 1.0));
+    vec3 humanCol = mix(humanUltra, humanCobalt, clamp(shoulder * 0.85 + streak * 0.25, 0.0, 1.0));
+    humanCol = mix(humanCol, humanCyan, clamp(hotRidge * 0.85 * edgeLight + motes * 0.90, 0.0, 1.0));
+    humanCol = mix(humanCol, humanCore, clamp(core, 0.0, 1.0));
 
-    // 6. Alpha Composition
-    float alpha = max(core * 0.97, max(crestGlow * 0.86, spark) * edgeLight) * energy;
-    alpha *= mix(1.0, smoothstep(0.0, 0.15, x), attached) * ColorModulator.a;
-    if (alpha < 0.003) discard;
+    vec3 demonEdge = mix(demonViolet, demonIce, clamp(hotRidge * 0.84, 0.0, 1.0));
+    vec3 demonCol = mix(demonCobalt, demonEdge, clamp(shoulder * 0.90 * edgeLight, 0.0, 1.0));
+    demonCol = mix(demonCol, mix(demonPeri, demonIce, streak), clamp(motes * 0.92 * edgeLight, 0.0, 1.0));
+    demonCol = mix(demonCol, demonCore, clamp(core * 0.96, 0.0, 1.0));
+
+    vec3 color = mix(humanCol, demonCol, dark);
+
+    float alpha = max(core * 0.96, max(shoulder * 0.82 * edgeLight, max(mist * 0.56, motes * 0.88 * edgeLight)));
+    alpha *= energy * rootFade * tailFade * ColorModulator.a;
+    if (alpha < 0.004) discard;
 
     fragColor = vec4(color * ColorModulator.rgb, clamp(alpha, 0.0, 1.0));
 }

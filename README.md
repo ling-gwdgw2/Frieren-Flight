@@ -26,9 +26,10 @@
 
 In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run completely standalone without external particle-engine dependencies:
 - **Procedural Vector Geometry (Blaze3D & JOML)**: Real-time dynamic ribbons, tapered cylinders, 6-layer Z-parallax procedural SDF magic circles, wide 24-circle barrage arrays, layered blast debris/embers, and Class-I Frequency-7 geodesic shields (`492` cells / `1,470` edges).
-- **29 Original GLSL 150 Core Shaders (87 files)**: Studio MADHOUSE-inspired 4-layer HDR cel-glow beams, 24 fps 4-stage motion choreography + Sakuga impact frame post-processor (`zoltraak_impact_frame`), 4-pass `GL_RGBA16F` relativistic black hole pipeline (`gargantua`, `gargantua_bloom_down`, `gargantua_bloom_up`, `gargantua_composite`), lensing previews, pyroclastic impact domes (`zoltraak_blast_dome`, `zoltraak_pyroclast`), stylized Explosion Magic pipelines (`explosion_dome`, `explosion_dust_wave`, `explosion_post`, `explosion_pyroclast`, `explosion_vortex_ring`), hexagonal barriers, shockwaves, and unsealing rituals.
+- **29 Original GLSL 150 Core Shaders (87 files)**: Studio MADHOUSE *Frieren* Ep. 3 **Analytic 3D Volumetric Ray-Capsule** surgical beams (12-triangle bounding boxes clipped flush to the magic circle plane with unified Ice-Cyan `#B7EBF9` / Periwinkle-Cobalt `#697BC1` / Cold Indigo-Violet `#8072D1` crystalline borders across both Pure-White Human and 2-pass Fresnel `#05030A` Void-Black Corrupted cores, plus 3 switchable 1st-person beam views: `STAFF_BEAM` / `WORLD_POV` / `OVER_SHOULDER`), 24 fps 4-stage motion choreography + Sakuga impact frame post-processor (`zoltraak_impact_frame`), 4-pass `GL_RGBA16F` relativistic black hole pipeline (`gargantua`, `gargantua_bloom_down`, `gargantua_bloom_up`, `gargantua_composite`), lensing previews, Adaptive Sphere-Traced flicker-free 3-band cel-shaded pyroclastic impacts & supersonic pressure domes + ground Mach collars (`zoltraak_pyroclast`, `zoltraak_blast_dome`, `zoltraak_impact`, `cinematic_plasma_plume`), stylized Explosion Magic pipelines (`explosion_dome`, `explosion_dust_wave`, `explosion_post`, `explosion_pyroclast`, `explosion_vortex_ring`), prismatic crystal hexagonal barriers, shockwaves, and unsealing rituals.
 - **Universal `AFTER_LEVEL` Rendering, Iris/Oculus & Arcane Light Bridge ABI v2.0**: Universal deferred rendering prevents Vanilla water, ice, clouds, weather, and Fabulous! Graphics from occluding spells; automatic Iris/Oculus Dual-Pass Emissive Bridge (`ShaderCompatibility`, `ZoltraakRenderPass`), native Video Settings integration for **Sodium** (NeoForge 1.21.1) and **Embeddium** (Forge 1.20.1), and optional Zero-GC **Arcane Light Bridge (`1.1.0+`)** soft-depend streaming physically calibrated `POINT` / `CAPSULE` / `SPOT` / `RING` / `DISC` PBR lights, 3D voxel shadows, and water reflections directly to supported shaderpacks.
-- **Keyframe Camera Rig & Custom Anime Audio Suite**: Smooth cutscene camera control (`CinematicRigController`) and **11** custom Mono 44.1 kHz `.ogg` sound assets covering Zoltraak, Gargantua, and Explosion phases (`17` sound events total, with Qual boss events using vanilla sounds), with full **English (`en_us`) & Thai (`th_th`)** localization (`250` keys).
+- **32×32 16-Bit Animated Per-Spell Scrolls & Dark-Fantasy Spell Icons**: All **8** registered spells feature cohesive hand-crafted `32×32` dark-fantasy spell icons **and** **8** distinct `32×32` 12-frame animated spell scrolls (`ZoltraakScrollModelHandler`, zero mixins across NeoForge 1.21.1 & Forge 1.20.1) so players can distinguish every spell scroll in inventories, chests, and Scroll Forges at a glance without reading tooltips.
+- **Keyframe Camera Rig & Custom Anime Audio Suite**: Smooth cutscene camera control (`CinematicRigController`) and **11** custom Mono 44.1 kHz `.ogg` sound assets covering Zoltraak, Gargantua, and Explosion phases (`17` sound events total, with Qual boss events using vanilla sounds), with full **English (`en_us`) & Thai (`th_th`)** localization (`257` keys).
 
 ---
 
@@ -37,8 +38,8 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 ### 1. Magic Schools & Spells (2 สายเวทเฉพาะ + สาย Fire, 8 คาถา)
 | Spell ID | Display Name | School | Highlights |
 | :--- | :--- | :--- | :--- |
-| `zoltraak` | **Zoltraak: Frieren Blast** | `ordinary_magic` | Fast piercing photonic beam with a 12-block impact shockwave and bright glow. |
-| `corrupted_zoltraak` | **Corrupted Zoltraak: Qual** | `ordinary_magic` | Qual's forbidden void beam with magenta flares, armor-piercing damage, barrier shattering, and Wither effect. |
+| `zoltraak` | **Zoltraak: Frieren Blast** | `ordinary_magic` | Surgical ruler-straight 3D photonic beam (and colossal Great Zoltraak variant) with luminous Ice-Cyan & Royal Periwinkle-Cobalt crystalline border, Adaptive Sphere-Traced 3D cel-shaded pyroclast impact, supersonic pressure dome, and ground Mach vapor collar. |
+| `corrupted_zoltraak` | **Corrupted Zoltraak: Qual** | `ordinary_magic` | Qual's forbidden light-devouring void beam (`#05030A` 3D Fresnel core + inner crackling cold indigo-violet sparks + outer luminous Ice-Cyan sheath) with armor-piercing damage, barrier shattering, abyssal cobalt-indigo 3D pyroclast impact, and Wither effect. |
 | `zoltraak_barrage` | **Zoltraak: Rapid Barrage** | `ordinary_magic` | Summons a **24-circle** magic array firing continuous guided light bolts. |
 | `corrupted_barrage` | **Corrupted Zoltraak: Rapid Barrage** | `ordinary_magic` | Dark-matter **24-circle** rapid barrage designed to pressure barriers and wither targets. |
 | `defense` | **Defensive Magic (防御魔法)** | `ordinary_magic` | Deploys a *Frieren*-style prismatic crystal glass hex shield (`61` cells) or **360° Geodesic Crystal Dome** (`492` cells) with staggered hex-ripple assembly, elastic impact recoil, analytic glass fractures, and 3D tumbling crystal shard shatter, while still allowing offensive casting. |
@@ -55,10 +56,10 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 - **Curios Relics**: `Ring of the Mirror Lotus` (`mirror_lotus_ring`), `Mana Concealment Pendant` (`mana_concealment_pendant`), `Qual's Core of Corruption` (`corruption_core`), `Chronos Time Watch` (`chronos_dilatation_watch` — activates a Time Dilation Field)
 - **Progression & Utility**: `Horn of Corruption` (`horn_of_corruption`), `Scroll of Black Hole` (`gargantua_scroll`), `Qual's Sealing Stone` (`qual_sealing_stone`), `Qual Spawn Egg` (`qual_spawn_egg`)
 
-### 4. Visual Settings Studio, SMP Rules, S2C Config Sync & Public Gameplay Events API (`111` Options: `34` Client + `77` Common/Server)
-- **In-Game Client Settings (Real-Time — `zoltraak_cinematic-client.toml`)**: Press `\` (**Backslash**, chosen to avoid colliding with Iris's default `K` key) or open **Mods → Zoltraak → Config** (or **Video Settings → Zoltraak** on **Sodium** / **Embeddium**) to tune first-person barrier/circle visibility (`CENTER_FADE` / `MINIMAL` / `EDGE_ONLY` / `FULL`), per-spell glow brightness (`0%–200%`), Gargantua raymarch quality (`Low` to `Ultra`, 100% native full-res across all tiers), Explosion particle/flare counts, screen flashes, camera shake, cutscenes, and mod sound volume live without restarting.
+### 4. Visual Settings Studio, SMP Rules, S2C Config Sync & Public Gameplay Events API (`112` Options: `35` Client + `77` Common/Server)
+- **In-Game Client Settings (Real-Time — `zoltraak_cinematic-client.toml`)**: Press `\` (**Backslash**, chosen to avoid colliding with Iris's default `K` key) or open **Mods → Zoltraak → Config** (or **Video Settings → Zoltraak** on **Sodium** / **Embeddium**) to tune first-person barrier/circle visibility (`CENTER_FADE` / `MINIMAL` / `EDGE_ONLY` / `FULL`), first-person Zoltraak beam framing (`STAFF_BEAM` / `WORLD_POV` / `OVER_SHOULDER`), per-spell glow brightness (`0%–200%`), Gargantua raymarch quality (`Low` to `Ultra`, 100% native full-res across all tiers), Explosion particle/flare counts, screen flashes, camera shake, cutscenes, and mod sound volume live without restarting.
 - **SMP Server Balance, S2C Sync & Modpack Extensibility (`zoltraak_cinematic-common.toml`, Datapacks & `api/event/`)**: Configure spell damage/ranges/splash radii, `[server_rules]` (`pvpDamageMultiplier`, per-dimension active Ultimate caps, `disabledSpellDimensions` / `disabledUltimateDimensions` / `disabledFlightDimensions`, hotkey & raid drop toggles, and Gargantua vortex entity cap), optional block breaking (`beamBreakBlocks` & `explosionBreakBlocks` default to `false` and respect claim/spawn protection mods via `BreakEvent` & `ExplosionEvent.Detonate`), Flight mana scaling, Barrier durability, Qual boss stats, and relic bonuses — with **24 client-relevant values automatically synced to remote multiplayer clients** on join and live reload (Protocol `v2`). Modpack developers can further customize gameplay via **6 Datapack tags**, Qual's vanilla loot table (`entities/qual_boss.json`), and **8 native server events** under `com.frierenflight.zoltraakcinematic.api.event.*` for **Java Addons** and **KubeJS** (`NativeEvents` / `ForgeEvents`, using `event.setCanceled(true)`).
-- **Need help with config options or KubeJS event examples?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player, server-admin, and modpack developer guide covering all `111` options, ready-to-use presets, Datapack tags, KubeJS examples, and an FAQ!
+- **Need help with config options or KubeJS event examples?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player, server-admin, and modpack developer guide covering all `112` options, ready-to-use presets, Datapack tags, KubeJS examples, and an FAQ!
 
 ---
 
@@ -147,13 +148,18 @@ python build_multiloader.py --target forge --verify
 # Run the full verification suite standalone on existing JARs (ASM bytecode/Mixin links, shaders, config parity, Python + Java unit tests)
 python build_multiloader.py --test
 
-# Run fast Python (28) + Pure-Java (74) unit tests without rebuilding Forge
+# Run fast Python (28) + Pure-Java (80) unit tests without rebuilding Forge
 python build_multiloader.py --unit-test
 python build_multiloader.py --python-tests
 
 # Automated live Dedicated Server QA & MSPT stress runner (NeoForge 1.21.1 or Forge 1.20.1, zero external pip deps)
 python tools/run_server_test.py --loader neoforge --server-dir "path/to/neoforge-1.21.1-server" --stress standard
 python tools/run_server_test.py --loader forge --server-dir "path/to/forge-1.20.1-server" --stress raid
+
+# Regenerate all 8 clean-room 32x32 16-bit spell icons, 8 animated per-spell scrolls & run pixel art texture QA
+python tools/generate_spell_icons.py
+python tools/generate_spell_scrolls.py
+python tools/pixel_art_kit.py inspect "src/main/resources/assets/zoltraak_cinematic/textures/gui/spell_icons" --category spell_icon -v
 ```
 
 Optional cleanup or deployment to local test instance folders:
@@ -169,7 +175,7 @@ python build_multiloader.py --target neoforge --deploy --deploy-dir "path/to/ins
 
 ## Documentation / เอกสารประกอบในโปรเจกต์
 
-- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player, server-admin & modpack guide explaining all `111` options (`client.toml` + `common.toml`), recommended presets, Datapack tags, KubeJS/Event API examples, and FAQ.
+- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player, server-admin & modpack guide explaining all `112` options (`client.toml` + `common.toml`), recommended presets, Datapack tags, KubeJS/Event API examples, and FAQ.
 - **[`CHANGELOG.md`](CHANGELOG.md)**: Release history and detailed patch notes (v3.0.0, v2.0.3, v2.0.2, v2.0.1 & v2.0.0).
 - **[`ARCHITECTURE.md`](ARCHITECTURE.md)**: Technical architecture, rendering pipeline, dual-loader staging, verification/testing suite, and entity/shader diagrams.
 - **[`LICENSE`](LICENSE)**: Full proprietary license terms (`All Rights Reserved`) with explicit permissions and Thai summary.

@@ -96,7 +96,8 @@ public final class ForgeClientRenderHooks {
     }
 
     private static void onRenderHand(RenderHandEvent event) {
-        if (CinematicRigController.isPlaying()) {
+        if (CinematicRigController.isPlaying()
+                && (CinematicRigController.requiresThirdPersonCamera() || CinematicRigController.isCameraDetached())) {
             event.setCanceled(true);
         }
     }
@@ -104,7 +105,7 @@ public final class ForgeClientRenderHooks {
     private static void applyCutsceneCamera(Camera camera, CameraTransform pose) {
         initCameraReflection();
         try {
-            if (cameraDetachedField != null) {
+            if (cameraDetachedField != null && CinematicRigController.isCameraDetached()) {
                 cameraDetachedField.setBoolean(camera, true);
             }
             if (cameraSetRotationMethod != null) {

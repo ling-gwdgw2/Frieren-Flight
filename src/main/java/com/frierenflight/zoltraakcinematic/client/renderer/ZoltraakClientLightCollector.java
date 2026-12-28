@@ -8,6 +8,7 @@ import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBufferPacker;
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightSnapshot;
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakPointLight;
 import com.frierenflight.zoltraakcinematic.api.light.ZoltraakSpotLight;
+import com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
 import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
 import com.frierenflight.zoltraakcinematic.entity.GargantuaEntity;
@@ -272,7 +273,8 @@ public final class ZoltraakClientLightCollector {
         boolean isFirstPersonCam = mc.player != null
                 && mc.options != null
                 && mc.getCameraEntity() == mc.player
-                && mc.options.getCameraType().isFirstPerson();
+                && mc.options.getCameraType().isFirstPerson()
+                && !CinematicRigController.isPlaying();
 
         float zolGlow = ZoltraakCinematicClientConfig.getZoltraakGlow();
         float greatGlow = ZoltraakCinematicClientConfig.getGreatZoltraakGlow();
@@ -302,9 +304,9 @@ public final class ZoltraakClientLightCollector {
                 // 1a. Muzzle Magic Circle pinned strictly to originWorld (never slides during Great Zoltraak tail collapse)
                 if (job.circlePower() > 0.01f) {
                     float cPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
-                            dark ? 0.780f : 0.320f,
-                            dark ? 0.220f : 0.760f,
-                            dark ? 1.240f : 1.220f,
+                            dark ? 0.520f : 0.360f,
+                            dark ? 0.520f : 0.820f,
+                            dark ? 1.260f : 1.240f,
                             SCRATCH_LIN_RGB
                     );
                     float circleScale = isLarge ? 3.10f : 1.0f;
@@ -363,9 +365,9 @@ public final class ZoltraakClientLightCollector {
                 // 1c. Continuous Energy Beam (3D CAPSULE with Void Black dark core flag)
                 if (job.beamPower() > 0.01f) {
                     float bPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
-                            dark ? 0.720f : 0.300f,
-                            dark ? 0.160f : 0.560f,
-                            dark ? 1.220f : 1.280f,
+                            dark ? 0.460f : 0.300f,
+                            dark ? 0.500f : 0.620f,
+                            dark ? 1.260f : 1.280f,
                             SCRATCH_LIN_RGB
                     );
                     float coreR = Math.max(0.25f, job.voidCoreRadius());
@@ -392,9 +394,9 @@ public final class ZoltraakClientLightCollector {
                 // 1d. Impact Detonation Burst (POINT)
                 if (job.impactPower() > 0.01f) {
                     float iPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
-                            dark ? 1.040f : 0.760f,
-                            dark ? 0.260f : 0.920f,
-                            dark ? 1.180f : 1.380f,
+                            dark ? 0.580f : 0.720f,
+                            dark ? 0.680f : 0.940f,
+                            dark ? 1.320f : 1.380f,
                             SCRATCH_LIN_RGB
                     );
                     float iInten = isLarge
@@ -1232,7 +1234,8 @@ public final class ZoltraakClientLightCollector {
         boolean isFirstPersonCam = mc.player != null
                 && mc.options != null
                 && mc.getCameraEntity() == mc.player
-                && mc.options.getCameraType().isFirstPerson();
+                && mc.options.getCameraType().isFirstPerson()
+                && !CinematicRigController.isPlaying();
 
         float zolGlow = ZoltraakCinematicClientConfig.getZoltraakGlow();
         float greatGlow = ZoltraakCinematicClientConfig.getGreatZoltraakGlow();
@@ -1388,22 +1391,29 @@ public final class ZoltraakClientLightCollector {
             float fade = 1.0f - smooth01((rawAge - 100.0f) / 26.0f);
             if (fade <= 0.01f) return null;
             chargeProg = smooth01(rawAge / 18.0f);
-            circlePow = smooth01(rawAge / 3.0f) * fade * (0.65f + 0.55f * chargeProg);
-            circleOuterR = (float) (9.3 * (0.65 + 0.35 * smooth01(rawAge / 13.0f)));
-            float inflate = smooth01((rawAge - 10.0f) / 10.0f);
-            float bodyFade = 1.0f - smooth01((release - 80.0f) / 12.0f);
-            headDist = beam.fired() ? beam.beamFront(partial) : 0.05;
+            float snapScale = SpellMath.animeCircleSnapScale(rawAge, 20.0f);
+            circlePow = Mth.clamp(rawAge / 1.5f, 0.0f, 1.0f) * fade * (0.65f + 0.55f * chargeProg);
+            circleOuterR = 9.3f * snapScale;
+            float widthScale = (beam.fired() && release >= 0.0f) ? SpellMath.animeGreatBeamWidthScale(release) : 0.0f;
+            float bodyFade = (beam.fired() && release >= 0.0f) ? SpellMath.animeGreatBeamEnergy(release) : 0.0f;
+            headDist = (beam.fired() && release >= 0.0f) ? beam.beamFront(partial) : 0.0;
             tailDist = release > 80.0f ? (release - 80.0f) * 2.5 : 0.0;
-            beamPow = (beam.fired() && headDist > tailDist + 0.25) ? (inflate * bodyFade * fade * 1.25f) : 0.0f;
+            beamPow = (beam.fired() && release >= 0.0f && headDist > tailDist + 0.25 && widthScale > 0.01f && bodyFade > 0.01f)
+                    ? Mth.clamp(bodyFade * fade * (0.85f + 0.40f * widthScale), 0.0f, 1.45f)
+                    : 0.0f;
             if (beam.fired() && beam.impact()) {
-                float impDt = rawAge - beam.largeImpactTime();
-                if (impDt >= 0.0f) {
-                    impactPow = (float) Math.exp(-impDt * 0.14) * fade * 1.35f;
-                    impactProg = Mth.clamp(impDt / 32.0f, 0.0f, 1.0f);
+                float impactTime = beam.largeImpactTime();
+                float impDt = rawAge - impactTime;
+                float largeImpactDur = SpellMath.computeGreatZoltraakImpactDuration(impactTime);
+                if (impDt >= 0.0f && impDt < largeImpactDur) {
+                    float impProg = Mth.clamp(impDt / largeImpactDur, 0.0f, 1.0f);
+                    float impFade = (1.0f - smooth01(impProg)) * fade;
+                    impactPow = (float) Math.exp(-impDt * 0.14) * impFade * 1.35f;
+                    impactProg = impProg;
                 }
             }
             lightScale = 2.85f;
-            voidCoreR = 22.5f * inflate * 0.29f;
+            voidCoreR = 22.5f * widthScale * 0.29f;
         } else {
             float chargeTicks = (float) beam.chargeTicks();
             float visualAge = beam.age(partial);

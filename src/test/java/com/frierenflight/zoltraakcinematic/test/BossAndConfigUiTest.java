@@ -111,6 +111,14 @@ public final class BossAndConfigUiTest {
         assertEquals("FULL", ZoltraakCinematicClientConfig.normalizeViewMode(" full "), "FULL trimmed & normalized");
         assertEquals("CENTER_FADE", ZoltraakCinematicClientConfig.normalizeViewMode("garbage"), "Unknown view falls back to CENTER_FADE");
         assertEquals("CENTER_FADE", ZoltraakCinematicClientConfig.normalizeViewMode(null), "Null view falls back to CENTER_FADE");
+
+        assertEquals("STAFF_BEAM", ZoltraakCinematicClientConfig.getFirstPersonBeamStyle(), "Default 1st-person beam style is STAFF_BEAM");
+        assertEquals("WORLD_POV", ZoltraakCinematicClientConfig.normalizeFirstPersonBeamStyle("world_pov"), "WORLD_POV normalized");
+        assertEquals("WORLD_POV", ZoltraakCinematicClientConfig.normalizeFirstPersonBeamStyle("world"), "Alias 'world' -> WORLD_POV");
+        assertEquals("OVER_SHOULDER", ZoltraakCinematicClientConfig.normalizeFirstPersonBeamStyle("over_shoulder"), "OVER_SHOULDER normalized");
+        assertEquals("OVER_SHOULDER", ZoltraakCinematicClientConfig.normalizeFirstPersonBeamStyle("shoulder"), "Alias 'shoulder' -> OVER_SHOULDER");
+        assertEquals("STAFF_BEAM", ZoltraakCinematicClientConfig.normalizeFirstPersonBeamStyle("garbage"), "Unknown beam style falls back to STAFF_BEAM");
+        assertEquals("STAFF_BEAM", ZoltraakCinematicClientConfig.normalizeFirstPersonBeamStyle(null), "Null beam style falls back to STAFF_BEAM");
     }
 
     @UnitTest

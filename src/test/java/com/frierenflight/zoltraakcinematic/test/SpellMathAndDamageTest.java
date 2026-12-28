@@ -428,4 +428,105 @@ public final class SpellMathAndDamageTest {
         assertFalse(SpellMath.isDimensionBlocked(null, blocked), "Null dimension ignored");
         assertFalse(SpellMath.isDimensionBlocked("minecraft:the_nether", java.util.Set.of()), "Empty blacklist blocks nothing");
     }
+
+    @UnitTest
+    public void zoltraakImpactDurationAndGreatChargePinchFollowContract() {
+        assertNear(26.0f, SpellMath.computeZoltraakImpactDuration(false), 1.0e-5f, "Standard/Black impact duration");
+        assertNear(96.0f, SpellMath.computeZoltraakImpactDuration(true), 1.0e-5f, "Great Zoltraak impact duration");
+
+        assertNear(0.0f, SpellMath.computeGreatZoltraakChargePinch(-1.0f), 1.0e-5f, "Negative age returns 0");
+        assertNear(0.0f, SpellMath.computeGreatZoltraakChargePinch(0.0f), 1.0e-5f, "Age 0 returns 0");
+        assertNear(0.0f, SpellMath.computeGreatZoltraakChargePinch(20.0f), 1.0e-5f, "Post-release returns 0");
+        assertNear(0.0f, SpellMath.computeGreatZoltraakChargePinch(Float.NaN), 1.0e-5f, "NaN age returns 0");
+
+        float midBuild = SpellMath.computeGreatZoltraakChargePinch(6.5f);
+        float peakBuild = SpellMath.computeGreatZoltraakChargePinch(13.0f);
+        float latePinch = SpellMath.computeGreatZoltraakChargePinch(19.5f);
+        assertTrue(midBuild > 0.5f && midBuild < 1.0f, "Mid build swells smoothly");
+        assertNear(1.0f, peakBuild, 1.0e-4f, "Peak charge swell reaches 1.0 at tick 13");
+        assertTrue(latePinch > 0.25f && latePinch < 0.45f, "Pre-release squeeze compresses sharply near 0.28");
+    }
+
+    @UnitTest
+    public void zoltraakMachCollarExpandsMonotonicallyAndHandlesEdgeInputs() {
+        double[] out = new double[3];
+        SpellMath.computeZoltraakMachCollar(0.0f, 1.0d, out);
+        assertNear(0.0, out[0], 1.0e-6, "Inactive at progress 0");
+        assertNear(0.0, out[2], 1.0e-6, "Alpha 0 at progress 0");
+
+        SpellMath.computeZoltraakMachCollar(0.95f, 1.0d, out);
+        assertNear(0.0, out[2], 1.0e-6, "Alpha 0 after 0.88 cutoff");
+
+        SpellMath.computeZoltraakMachCollar(Float.NaN, 1.0d, out);
+        assertNear(0.0, out[0], 1.0e-6, "NaN progress zeroed");
+
+        SpellMath.computeZoltraakMachCollar(0.15f, 2.0d, out);
+        double earlyR = out[0], earlyH = out[1], earlyA = out[2];
+        SpellMath.computeZoltraakMachCollar(0.45f, 2.0d, out);
+        double midR = out[0], midA = out[2];
+        SpellMath.computeZoltraakMachCollar(0.80f, 2.0d, out);
+        double lateR = out[0], lateA = out[2];
+
+        assertTrue(earlyR > 0.0 && earlyH > 0.0 && earlyA > 0.5, "Early Mach collar active and visible");
+        assertTrue(midR > earlyR && lateR > midR, "Mach collar expands monotonically outward");
+        assertTrue(lateA > 0.0 && lateA < midA, "Mach collar fades smoothly toward end");
+
+        assertNear(0.0, SpellMath.computeFirstPersonStaffOffsetScale(0.5), 1.0e-6, "Point-blank staff offset zero");
+        assertNear(0.0, SpellMath.computeFirstPersonStaffOffsetScale(Double.NaN), 1.0e-6, "NaN reach staff offset zero");
+        assertNear(0.5, SpellMath.computeFirstPersonStaffOffsetScale(2.7), 1.0e-5, "Mid-range smoothstep staff offset");
+        assertNear(1.0, SpellMath.computeFirstPersonStaffOffsetScale(12.0), 1.0e-6, "Far-range full staff offset");
+    }
+
+    @UnitTest
+    public void greatZoltraakBeamSpeedAndImpactDurationStaySyncedWithCutsceneAndLifetime() {
+        assertNear(5.5, SpellMath.computeGreatZoltraakBeamSpeed(0.0), 1.0e-6, "Zero length uses 5.5 b/t floor");
+        assertNear(5.5, SpellMath.computeGreatZoltraakBeamSpeed(-10.0), 1.0e-6, "Negative length uses 5.5 b/t floor");
+        assertNear(5.5, SpellMath.computeGreatZoltraakBeamSpeed(Double.NaN), 1.0e-6, "NaN length uses 5.5 b/t floor");
+        assertNear(5.5, SpellMath.computeGreatZoltraakBeamSpeed(60.0), 1.0e-6, "Mid-range 60m uses 5.5 b/t");
+
+        double farSpeed200 = SpellMath.computeGreatZoltraakBeamSpeed(200.0);
+        double farSpeed256 = SpellMath.computeGreatZoltraakBeamSpeed(256.0);
+        assertNear(42.0, 20.0 + 200.0 / farSpeed200, 1.0e-4, "200m Great beam lands at t=42 (before Phase 3 cut at t=48)");
+        assertNear(42.0, 20.0 + 256.0 / farSpeed256, 1.0e-4, "256m max-range Great beam lands at t=42 (before Phase 3 cut at t=48)");
+
+        // Impact duration clamps to remaining entity lifetime (126t) so ZoltraakImpactFx never pops out mid-explosion
+        assertNear(96.0f, SpellMath.computeGreatZoltraakImpactDuration(24.0f), 1.0e-5f, "Close impact keeps full 96t duration");
+        assertNear(96.0f, SpellMath.computeGreatZoltraakImpactDuration(Float.NaN), 1.0e-5f, "NaN impactTime falls back to 96t");
+        assertNear(84.0f, SpellMath.computeGreatZoltraakImpactDuration(42.0f), 1.0e-5f, "Far t=42 impact clamps cleanly to 84t (ends at t=126)");
+        assertNear(56.0f, SpellMath.computeGreatZoltraakImpactDuration(70.0f), 1.0e-5f, "Late t=70 impact clamps cleanly to 56t");
+        assertNear(12.0f, SpellMath.computeGreatZoltraakImpactDuration(122.0f), 1.0e-5f, "Extreme late impact preserves 12t minimum floor");
+    }
+
+    @UnitTest
+    public void greatZoltraakBeamWidthAndEnergyFollow24fpsSmearHoldAndPinchContract() {
+        // Pre-fire and invalid release values must strictly return 0 (prevents t=10..20 pancake slab leak)
+        assertNear(0.0f, SpellMath.animeGreatBeamWidthScale(-10.0f), 1.0e-6f, "Pre-fire width strictly 0");
+        assertNear(0.0f, SpellMath.animeGreatBeamWidthScale(-0.01f), 1.0e-6f, "Just-before-fire width strictly 0");
+        assertNear(0.0f, SpellMath.animeGreatBeamWidthScale(Float.NaN), 1.0e-6f, "NaN width strictly 0");
+        assertNear(0.0f, SpellMath.animeGreatBeamEnergy(-1.0f), 1.0e-6f, "Pre-fire energy strictly 0");
+
+        // Smear Launch (0..4t): 135% peak snapping down to 100%
+        assertNear(1.35f, SpellMath.animeGreatBeamWidthScale(0.0f), 1.0e-5f, "Release tick 0 erupts at 135% Smear");
+        assertTrue(SpellMath.animeGreatBeamWidthScale(2.0f) > 1.10f && SpellMath.animeGreatBeamWidthScale(2.0f) < 1.25f, "Mid-smear tapers smoothly");
+        assertNear(1.00f, SpellMath.animeGreatBeamWidthScale(4.0f), 1.0e-5f, "Settles at 100% pillar width at release=4t");
+        assertNear(1.00f, SpellMath.animeGreatBeamWidthScale(50.0f), 1.0e-5f, "Holds rock-steady 100% across sustain");
+        assertNear(1.00f, SpellMath.animeGreatBeamEnergy(0.0f), 1.0e-5f, "Full energy on release");
+        assertNear(1.00f, SpellMath.animeGreatBeamEnergy(79.5f), 1.0e-5f, "Full energy across sustain");
+
+        // Exponential Pinch-Off (80..94t) finishing 12 ticks before t=126 discard for residual circle glow
+        float w80 = SpellMath.animeGreatBeamWidthScale(80.0f);
+        float w84 = SpellMath.animeGreatBeamWidthScale(84.0f);
+        float w88 = SpellMath.animeGreatBeamWidthScale(88.0f);
+        float e88 = SpellMath.animeGreatBeamEnergy(88.0f);
+        assertTrue(w84 < w80 && w88 < w84 && w88 > 0.05f, "Pinch-off collapses monotonically into razor thread");
+        assertTrue(e88 < 0.5f && e88 > 0.1f, "Energy decays smoothly during pinch-off");
+        assertNear(0.0f, SpellMath.animeGreatBeamWidthScale(94.0f), 1.0e-6f, "Beam width vanishes cleanly at release=94t");
+        assertNear(0.0f, SpellMath.animeGreatBeamEnergy(94.0f), 1.0e-6f, "Beam energy vanishes cleanly at release=94t");
+
+        // Great magic circle 24fps Snap-In / Squeeze / Recoil Kick contract (chargeTicks = 20)
+        assertNear(0.0f, SpellMath.animeCircleSnapScale(0.0f, 20.0f), 1.0e-5f, "Great circle starts from 0% (no 65% pop-in)");
+        assertNear(1.10f, SpellMath.animeCircleSnapScale(2.3f, 20.0f), 1.0e-4f, "Great circle hits 110% Snap-In overshoot");
+        assertNear(0.95f, SpellMath.animeCircleSnapScale(19.999f, 20.0f), 1.0e-3f, "Great circle squeezes to 95% right before fire");
+        assertTrue(SpellMath.animeCircleSnapScale(21.1f, 20.0f) > 1.04f, "Great circle rebounds with recoil kick on discharge");
+    }
 }

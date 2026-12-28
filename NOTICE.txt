@@ -54,6 +54,14 @@ GLSL 150 core shaders (covering all 8 registered spells):
     timeline and camera obstacle solver architecture.
   - qual_boss (.geo.json, .animation.json, .png, _glowmask.png) is a clean-room
     original creation with zero third-party skins or character models.
+  - All 8 32x32 16-bit dark-fantasy spell icons under
+    assets/zoltraak_cinematic/textures/gui/spell_icons/, all 8 bespoke
+    32x32 12-frame animated per-spell scrolls (plus scroll_ordinary_magic) under
+    assets/zoltraak_cinematic/textures/item/scroll_*.png, and remodeled 3D
+    java_block assets (frieren_staff, qual_sealing_stone) are original
+    clean-room creations authored via tools/generate_spell_icons.py,
+    tools/generate_spell_scrolls.py, tools/pixel_art_kit.py, and
+    tools/model3d_kit.py.
 
 Protected Code & GLSL 150 Core Shaders (29 Programs — All Rights Reserved):
   - barrage_fx (.fsh, .vsh, .json)

@@ -1,11 +1,13 @@
 #version 150
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
-// Studio MADHOUSE 2-Pass Demon Dark Beam (Qual's Zoltraak):
-//   Smooth commanding Void Black Core (#050208) in Normal Blend + Fresnel Rim + Fine Stippled Grain
-//   Pass 1 Normal Blend (uv.y in [2,3] 3D Fresnel Cylinder + uv.y in [0,1] Deep Indigo/Magenta shadow wrap)
-//   Pass 2 Additive Blend (uv.y in [4,5]): Electric Violet (#8A2BE2 -> #C86DD7) Rim + Deep Indigo/Magenta Aura + Stippled Grain
+// Unified Studio MADHOUSE 2-Pass Demon Dark Beam (Qual's Zoltraak — Infinite-Resolution Analytic 3D Ray-Capsule):
+//   Shared Frieren/Qual Cold Crystalline Border Family (Zero Magenta):
+//     rayMode in (1.5, 2.5) Pass 1 (Normal Blend): Analytic 3D Fresnel Void Black Core (#05030A) + Abyssal Indigo Seam + Cobalt-Teal Veil
+//     rayMode >= 2.5        Pass 2 (Additive Blend): Inner Crackling Indigo-Violet Sparks (#697BC1/#8072D1/#DDE2FF) + Outer Luminous Ice-Cyan Sheath (#B7EBF9) + Deep Cobalt-Teal Aura (#274F85)
 
 uniform vec4 ColorModulator;
+uniform vec4 BeamStartEye; // xyz = eye-space beam start on magic circle plane, w = near outer bounding radius (t = 0)
+uniform vec4 BeamEndEye;   // xyz = eye-space beam tip center, w = far outer bounding radius (t >= 14m)
 
 in vec2 uv;
 in vec3 viewPosition;
@@ -13,6 +15,9 @@ in float age;
 in float energy;
 in float span;
 in float halfWidth;
+in float fpReduce;
+in float camInside;
+in float rayMode;
 
 out vec4 fragColor;
 
@@ -34,165 +39,277 @@ float smoothNoise(vec2 p) {
 }
 
 float fbm2(vec2 p) {
-    float v = 0.55 * smoothNoise(p);
+    float v = 0.56 * smoothNoise(p);
     p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.03;
-    v += 0.30 * smoothNoise(p);
+    v += 0.29 * smoothNoise(p);
     p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.07;
     v += 0.15 * smoothNoise(p);
     return v;
 }
 
-vec3 demonGlowRamp(float lum, float magentaShift) {
-    vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
-    vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
-    vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
-    vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
-    vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
+vec3 demonOuterRamp(float lum, float violetShift) {
+    vec3 deepCobaltTeal = vec3(0.153, 0.310, 0.522); // #274F85 outer cobalt-teal halo
+    vec3 royalIndigo    = vec3(0.243, 0.275, 0.620); // #3E469E cold royal indigo
+    vec3 periwinkle     = vec3(0.412, 0.482, 0.757); // #697BC1 electric periwinkle-cobalt
+    vec3 indigoViolet   = vec3(0.502, 0.447, 0.820); // #8072D1 cold indigo-violet accent (H=249deg)
+    vec3 iceCyan        = vec3(0.718, 0.922, 0.976); // #B7EBF9 luminous anime ice-cyan
 
-    vec3 outerCol = mix(deepIndigo, deepMagenta, clamp(magentaShift, 0.0, 1.0));
-    vec3 col = mix(outerCol, elecViolet, smoothstep(0.24, 0.54, lum));
-    col = mix(col, brightOrchid, smoothstep(0.54, 0.80, lum));
-    col = mix(col, sparkViolet, smoothstep(0.80, 0.96, lum));
+    vec3 midCol = mix(periwinkle, indigoViolet, clamp(violetShift, 0.0, 1.0));
+    vec3 col = mix(deepCobaltTeal, royalIndigo, smoothstep(0.14, 0.42, lum));
+    col = mix(col, midCol, smoothstep(0.40, 0.72, lum));
+    col = mix(col, iceCyan, smoothstep(0.72, 0.94, lum));
     return col;
 }
 
 void main() {
     // Unconditional screen-space derivatives before any branch or discard (GLSL 1.50 §8.8)
-    vec3 crossP = cross(dFdx(viewPosition), dFdy(viewPosition));
-    float uvYAA = clamp(fwidth(uv.y), 0.002, 0.05);
+    float viewLen = length(viewPosition);
+    vec3 rd = vec3(0.0, 0.0, -1.0);
+    if (viewLen > 1.0e-5) {
+        rd = viewPosition / viewLen;
+    }
+    float rayAngAA = clamp(length(fwidth(rd)), 0.0005, 0.045);
 
-    float x = uv.x;
-    if (x < 0.0) discard;
+    vec3 voidBlack      = vec3(0.020, 0.012, 0.039); // #05030A Pitch Void Black
+    vec3 abyssIndigo    = vec3(0.055, 0.067, 0.165); // #0E112A Abyssal Seam
+    vec3 deepBedBlue    = vec3(0.082, 0.133, 0.420); // #15226B Saturated Dark Royal Blue Crystal Bed
+    vec3 deepCobaltTeal = vec3(0.118, 0.255, 0.490); // #1E417D Tight Outer Cobalt-Teal Rim
+    vec3 royalIndigo    = vec3(0.200, 0.255, 0.680); // #3341AD Electric Royal Indigo
+    vec3 periwinkle     = vec3(0.380, 0.460, 0.800); // #6175CC Periwinkle-Cobalt
+    vec3 indigoViolet   = vec3(0.455, 0.390, 0.835); // #7463D5 Cold Indigo-Violet (H=249deg)
+    vec3 aquaIceCyan    = vec3(0.450, 0.855, 0.980); // #73DAFA Saturated Glacial Aqua-Cyan (resists bloom blowout)
+    vec3 iceCyan        = vec3(0.678, 0.925, 0.990); // #ADECFC Luminous Ice-Cyan Sheath
+    vec3 sparkLavender  = vec3(0.880, 0.905, 1.000); // #E0E7FF Crisp White-Lavender Crystal Glitter
 
-    float distBlocks = x * max(span, 0.25);
-    float baseFade = smoothstep(0.0, 0.025, x);
-    float muzzleEnd = min(1.5, max(0.32, span * 0.35));
-    float muzzleStart = min(0.18, muzzleEnd * 0.25);
-    float muzzleMask = smoothstep(muzzleStart, muzzleEnd, distBlocks);
-    float decayPinch = 1.0 - smoothstep(0.0, 0.72, energy);
+    if (rayMode > 1.5) {
+        if (camInside > 0.5) {
+            if (gl_FrontFacing) discard;
+        } else {
+            if (!gl_FrontFacing) discard;
+        }
 
-    // Firing ignition shock pulse racing swiftly down the beam right after shot (age = 14 ticks)
-    float postShot = max(0.0, age - 14.0);
-    float shockHead = postShot * 0.18;
-    float dShock = (x - shockHead) / 0.095;
-    float ignitionPulse = exp(-(dShock * dShock)) * exp(-postShot * 0.28) * smoothstep(0.0, 0.15, postShot);
+        vec3 A = BeamStartEye.xyz;
+        vec3 B = BeamEndEye.xyz;
+        float rNear = max(BeamStartEye.w, 0.02);
+        float rFar = max(BeamEndEye.w, 0.02);
+        vec3 AB = B - A;
+        float L = max(length(AB), 0.02);
+        vec3 W = AB / L;
 
-    vec3 voidBlack    = vec3(0.020, 0.008, 0.031); // #050208
-    vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
-    vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
-    vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
-    vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
-    vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
-    vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
+        // 1. Half-space clipping flush to the magic circle plane z >= 0
+        float dw = dot(rd, W);
+        float da = dot(rd, A);
+        float wa = dot(W, A);
+        float sMin = 0.05;
+        float sMax = 1.0e5;
 
-    // =========================================================================
-    // PASS 2 (ADDITIVE): Smooth Electric Violet Rim + Stippled Indigo/Magenta Aura
-    // =========================================================================
-    if (uv.y >= 4.0) {
-        float y = abs((uv.y - 4.0) * 2.0 - 1.0);
-        float tipFade = 1.0 - smoothstep(0.86, 1.02, x);
-        float grainScale = 1.0 / (1.0 + uvYAA * 14.0);
+        if (dw > 1.0e-5) {
+            sMin = max(sMin, wa / dw);
+        } else if (dw < -1.0e-5) {
+            sMax = min(sMax, wa / dw);
+        } else {
+            if (-wa < -0.10) discard;
+        }
+        if (sMax < sMin) discard;
 
-        float flowSoft = fbm2(vec2(distBlocks * 1.9 - age * 12.0, y * 5.6));
-        float sprayMed = smoothNoise(vec2(distBlocks * 14.0 - age * 26.0, y * 48.0 + flowSoft * 1.3));
-        float sprayFine = smoothNoise(vec2(distBlocks * 34.0 - age * 42.0 + 5.7, y * 112.0));
-        float stipple = mix(0.50, sprayMed * 0.52 + sprayFine * 0.48, grainScale);
+        // 2. Exact closest point between eye ray and 3D beam segment [A, B] inside [sMin, sMax]
+        float denom = 1.0 - dw * dw;
+        float tRaw = 0.0;
+        if (denom > 1.0e-5) {
+            tRaw = (dw * da - wa) / denom;
+        } else {
+            tRaw = max(0.0, -wa);
+        }
+        float t = clamp(tRaw, 0.0, L);
+        float s = clamp(dot(A + W * t, rd), sMin, sMax);
+        t = clamp(dot(rd * s - A, W), 0.0, L);
+        s = clamp(dot(A + W * t, rd), sMin, sMax);
+        t = clamp(dot(rd * s - A, W), 0.0, L);
+
+        vec3 closestOnRay = rd * s;
+        vec3 closestOnAxis = A + W * t;
+        float d3D = length(closestOnRay - closestOnAxis);
+        float R = mix(rNear, rFar, smoothstep(0.0, 14.0, t));
+        float r = clamp(d3D / R, 0.0, 1.5);
+        if (r >= 0.995) discard;
+
+        float rAA = clamp((rayAngAA * s) / R, 0.002, 0.055);
+        float distBlocks = t;
+        float x = clamp(t / max(L, 0.05), 0.0, 1.0);
+        float mouthBloom = smoothstep(0.0, 2.8, distBlocks);
+        float signedZ = dot(closestOnRay - A, W);
+        float planeEdgeW = max(0.025, rayAngAA * s * 1.4);
+        float planeMask = smoothstep(-planeEdgeW, 0.0, signedZ);
+        float nearLensFade = smoothstep(0.18, 0.55, s);
+        float fpComfort = mix(1.0, smoothstep(0.0, 2.40, distBlocks) * 0.72 + 0.28, fpReduce * 0.85);
+
+        // Seam-free 3D azimuthal basis around W so Qual's dark shadow veil & violet aura billow asymmetrically
+        vec3 refUp = vec3(0.0, 1.0, 0.0);
+        if (abs(W.y) >= 0.92) {
+            refUp = vec3(1.0, 0.0, 0.0);
+        }
+        vec3 Ub = normalize(cross(W, refUp));
+        vec3 Vb = cross(Ub, W);
+        vec3 radialVec = closestOnRay - closestOnAxis;
+        vec2 radDir = vec2(1.0, 0.0);
+        if (d3D > 1.0e-4) {
+            radDir = vec2(dot(radialVec, Ub), dot(radialVec, Vb)) / d3D;
+        }
+        float azA = dot(radDir, vec2(1.15, 0.85));
+        float azB = dot(radDir, vec2(-0.80, 1.25));
+
+        float decayPinch = 1.0 - smoothstep(0.0, 0.72, energy);
+        float postShot = max(0.0, age - 14.0);
+        float shockHead = postShot * 0.20;
+        float dShock = (x - shockHead) / 0.068;
+        float ignitionPulse = exp(-(dShock * dShock)) * exp(-postShot * 0.30) * smoothstep(0.0, 0.14, postShot);
+
+        // Analytic Nyquist Low-Pass Filter along distBlocks so far-range foreshortened billows stay silky (zero bristles!)
+        float sinView = sqrt(max(1.0 - dw * dw, 0.02));
+        float metersPerPx = (rayAngAA * s) / max(sinView, 0.14);
+        float macroKeep = 1.0 - smoothstep(0.22, 0.65, metersPerPx);
+        float midKeep   = 1.0 - smoothstep(0.055, 0.17, metersPerPx);
+        float fineKeep  = 1.0 - smoothstep(0.020, 0.070, metersPerPx);
+
+        float macroOct1 = smoothNoise(vec2(distBlocks * 0.17 - age * 2.5, azA * 1.15 + 2.7));
+        float macroOct2 = smoothNoise(vec2(distBlocks * 0.30 - age * 3.9 + 5.4, azB * 1.35 - 1.9));
+        float billowMacro = mix(0.50, macroOct1 * 0.68 + macroOct2 * 0.32, macroKeep);
+        float billowMid   = mix(0.50, smoothNoise(vec2(distBlocks * 0.38 - age * 4.6 + 8.3, azB * 1.55 - 2.9)), midKeep);
+        float billowFine  = mix(0.50, smoothNoise(vec2(distBlocks * 0.88 - age * 7.4 + 3.9, azA * 2.4 + r * 2.8)), fineKeep);
+        float billowWave  = billowMacro * 0.64 + billowMid * 0.26 + billowFine * 0.10;
+        float surge       = smoothstep(0.18, 0.84, billowWave);
+
+        float grainScale = 1.0 / (1.0 + rAA * 18.0);
+        float flowSoft = fbm2(vec2(distBlocks * 1.45 - age * 11.5, r * 4.6 + azA * 0.85));
+        float sprayMed = smoothNoise(vec2(distBlocks * 22.0 - age * 28.0, r * 68.0 + azB * 6.0 + flowSoft * 0.8));
+        float sprayFine = smoothNoise(vec2(distBlocks * 54.0 - age * 44.0 + 5.7, r * 154.0 + azA * 12.0));
+        float stipple = mix(0.50, sprayMed * 0.46 + sprayFine * 0.54, grainScale);
         float stippleCentered = stipple - 0.50;
 
-        float pinchMult = mix(1.0, 0.56, decayPinch);
-        float coreRadius = (0.315 + 0.012 * (flowSoft - 0.50)) * max(0.24, tipFade) * pinchMult;
-        float coreDist = y / max(coreRadius, 0.01);
+        float crackKeep = grainScale * (1.0 - smoothstep(0.045, 0.18, metersPerPx));
+        float biteWave = smoothNoise(vec2(distBlocks * 7.5 - age * 14.0, azA * 5.0 + azB * 3.5));
+        float crackGrain = clamp(sprayFine * 0.60 + sprayMed * 0.40, 0.0, 1.0);
+        float sparkleSharp = pow(max(crackGrain, 1.0e-5), 3.4);
+        float sparklePin = pow(max(sprayFine, 1.0e-5), 5.0);
 
-        // Strictly preserve pitch Void Black #050208 core interior
-        float outsideCore = smoothstep(0.82, 1.04, coreDist);
+        float pinchMult = mix(1.0, 0.54, decayPinch);
+        float endOnFactor = abs(dw);
+        float baseCoreR = mix(0.305, 0.330, endOnFactor * endOnFactor);
+        float coreRadius = (baseCoreR + 0.003 * (flowSoft - 0.50)) * pinchMult;
+        float coreDist = r / max(coreRadius, 0.01);
 
-        // Smooth Electric Violet Fresnel Rim + stippled dispersion shoulder + firing shock pulse
-        float dRim = (coreDist - 1.02 - stippleCentered * 0.14) / 0.24;
-        float rimGlow = exp(-(dRim * dRim)) * (0.94 + 0.24 * decayPinch + 0.45 * ignitionPulse);
+        // =====================================================================
+        // PASS 2 (ADDITIVE, rayMode >= 2.5):
+        //   Studio MADHOUSE 2-Layer Reversed Border (R = 1.16x Pass 1 -> coreDist = 0.86 is void edge):
+        //     1) Inner High-Contrast Crystalline Sparkle Crust (coreDist ~ 0.84..1.04) over Pass 1's dark royal-blue bed
+        //     2) Outer Luminous Aqua/Ice-Cyan Tube (#73DAFA -> #ADECFC, coreDist ~ 1.04..1.20)
+        //     3) Tight Outer Cobalt-Indigo Fringe (zero far-floating snow/dust over bright clouds!)
+        // =====================================================================
+        if (rayMode >= 2.5) {
+            float outsideCore = smoothstep(0.74, 0.86, coreDist);
 
-        // Wide Deep Indigo / Deep Magenta stippled aura
-        float dAura = max(coreDist - 0.96 - stippleCentered * 0.18, 0.0) / 1.12;
-        float outerAura = exp(-(dAura * dAura)) * outsideCore * (0.82 + 0.26 * flowSoft) * (0.46 + 0.20 * ignitionPulse);
+            // Band 1: Inner High-Contrast Crystalline Electric Sparkle Crust hugging the jagged void edge
+            float crackSpan = mix(0.088, 0.130, surge) * mix(0.78, 1.0, mouthBloom);
+            float dCrack = (coreDist - 0.92 - (biteWave - 0.50) * 0.055 * crackKeep - stippleCentered * 0.065 * crackKeep) / crackSpan;
+            float crackEnv = exp(-(dCrack * dCrack)) * outsideCore;
+            // Deep troughs (0.14) let Pass 1's saturated dark indigo-blue bed show starkly between bright white-lavender crystals
+            float crackMod = mix(0.64, 0.14 + 1.48 * sparkleSharp + 0.96 * sparklePin, crackKeep);
+            float innerCrackRim = crackEnv * crackMod * (0.92 + 0.24 * decayPinch + 0.42 * ignitionPulse);
 
-        // Fine stippled violet/crimson sparks in the halo shoulder
-        float grainBand = outsideCore * (1.0 - smoothstep(1.35, 2.35, coreDist));
-        float fineDot = pow(clamp(sprayFine, 1.0e-5, 1.0), 4.4) * grainBand * grainScale;
+            vec3 innerBase = mix(royalIndigo, indigoViolet, smoothstep(0.28, 0.78, sprayMed * 0.60 + billowWave * 0.40));
+            vec3 innerCol = mix(innerBase, periwinkle, smoothstep(0.20, 0.64, crackMod));
+            innerCol = mix(innerCol, sparkLavender, clamp((sparkleSharp * 0.85 + sparklePin * 0.80) * crackKeep + ignitionPulse * 0.28, 0.0, 0.96));
 
-        float grayAura = clamp(max(rimGlow * 0.90, outerAura * 0.88) + stippleCentered * 0.26 * grainBand, 0.0, 1.0);
-        vec3 col = demonGlowRamp(grayAura, smoothstep(0.32, 0.78, flowSoft));
-        col += mix(sparkCrimson * 1.45, sparkViolet, smoothstep(0.35, 0.72, sprayMed)) * fineDot * 0.85;
+            // Band 2: Outer Luminous Aqua/Ice-Cyan Sheath wrapping tightly outside the crackling crystal crust
+            float iceSpan = mix(0.088, 0.132, surge) * mix(0.76, 1.0, mouthBloom);
+            float dIce = (coreDist - 1.11 - (billowFine - 0.50) * 0.055 - stippleCentered * 0.035 * crackKeep) / iceSpan;
+            float iceBand = exp(-(dIce * dIce)) * smoothstep(0.92, 1.04, coreDist) * (0.86 + 0.20 * decayPinch + 0.36 * ignitionPulse);
+            vec3 iceCol = mix(aquaIceCyan, iceCyan, smoothstep(0.26, 0.84, iceBand));
 
-        float edgeCut = 1.0 - smoothstep(0.76, 0.96, y);
-        float grainErode = clamp(1.0 + stippleCentered * 0.38 * smoothstep(1.15, 2.20, coreDist), 0.50, 1.25);
-        float decayBreakup = mix(1.0, clamp(rimGlow * 1.15 + outerAura * 1.20 + flowSoft * 0.35, 0.0, 1.0), decayPinch * 0.62);
-        float rawAlpha = max(rimGlow * 0.88, outerAura * grainErode + fineDot * 0.65) * outsideCore * decayBreakup;
-        float alpha = clamp(rawAlpha * energy * baseFade * tipFade * edgeCut * ColorModulator.a, 0.0, 1.0);
-        if (alpha < 0.003) discard;
+            // Band 3: Compact Cobalt-Indigo Fringe strictly hugging the outside of the Ice-Cyan tube (no airy cloud snow!)
+            float auraSpan = mix(0.22, 0.44, surge) * mix(0.60, 1.0, mouthBloom);
+            float dAura = max(coreDist - 1.12 - (billowFine - 0.50) * 0.08, 0.0) / auraSpan;
+            float outerAura = exp(-(dAura * dAura)) * smoothstep(0.96, 1.12, coreDist) * (0.76 + 0.22 * billowWave) * (0.34 + 0.18 * ignitionPulse);
+            vec3 auraCol = demonOuterRamp(clamp(outerAura * 0.92, 0.0, 1.0), smoothstep(0.32, 0.82, billowWave));
 
-        fragColor = vec4(col * (1.0 + 0.32 * rimGlow * outsideCore) * ColorModulator.rgb, alpha);
-        return;
-    }
+            // Keep pinpoint crystal glitter STRICTLY inside Band 1 (never floating out past the Ice-Cyan tube)
+            float innerCrystalZone = outsideCore * (1.0 - smoothstep(1.04, 1.16, coreDist));
+            float fineDot = sparklePin * innerCrystalZone * crackKeep;
 
-    // =========================================================================
-    // PASS 1A (NORMAL BLEND): True 3D Cylindrical Core + Smooth Fresnel Rim Light
-    // =========================================================================
-    if (uv.y >= 2.0) {
-        float crossLen = length(crossP);
-        vec3 normal = crossLen > 0.0001 ? crossP / crossLen : vec3(0.0, 0.0, 1.0);
-        float viewLen = length(viewPosition);
-        vec3 viewDir = viewLen > 0.0001 ? -viewPosition / viewLen : vec3(0.0, 0.0, 1.0);
-        float facing = clamp(abs(dot(normal, viewDir)), 0.0, 1.0);
+            float wInner = innerCrackRim * 0.96;
+            float wIce = iceBand * 0.94;
+            float wAura = outerAura * 0.64;
+            float wSum = max(wInner + wIce + wAura, 1.0e-5);
+            vec3 col = (innerCol * wInner + iceCol * wIce + auraCol * wAura) / wSum;
+            col += mix(indigoViolet, sparkLavender, smoothstep(0.35, 0.75, sprayFine)) * fineDot * 0.60;
 
-        float theta = (uv.y - 2.0) * 6.2831853;
-        vec2 cylRing = vec2(cos(theta), sin(theta));
-        float fbmFlow = fbm2(vec2(distBlocks * 1.2 - age * 3.4, cylRing.x * 2.2 + cylRing.y * 1.7 + 4.1));
-        float fineGrain = smoothNoise(vec2(distBlocks * 9.5 - age * 8.2, cylRing.x * 16.0 - cylRing.y * 14.0));
+            float edgeCut = 1.0 - smoothstep(0.84, 0.99, r);
+            float decayBreakup = mix(1.0, clamp(innerCrackRim + iceBand + outerAura * 1.15 + flowSoft * 0.30, 0.0, 1.0), decayPinch * 0.62);
+            float rawAlpha = max(max(innerCrackRim * 0.88, iceBand * 0.84), outerAura * 0.72 + fineDot * 0.64) * outsideCore * decayBreakup;
+            float alpha = clamp(rawAlpha * energy * planeMask * nearLensFade * fpComfort * edgeCut * ColorModulator.a, 0.0, 1.0);
+            if (alpha < 0.003) discard;
 
-        // Seamless pitch Void Black center (#050208) across front 70% of cylinder (zero flat-facet seams!) + Electric Violet Fresnel silhouette
-        float fresnelWarp = (fbmFlow - 0.50) * 0.05 + decayPinch * 0.20;
+            float crestBoost = 1.0 + 0.14 * innerCrackRim * outsideCore + 0.10 * iceBand;
+            fragColor = vec4(col * crestBoost * ColorModulator.rgb, alpha);
+            return;
+        }
+
+        // =====================================================================
+        // PASS 1 (NORMAL BLEND, rayMode in (1.5, 2.5)):
+        //   Exact Infinite-Resolution Analytic 3D Cylindrical Fresnel Void Core (#05030A)
+        //   + Crackling Jagged Bite + Saturated Dark Royal Indigo-Cobalt Crystal Bed
+        //   + Tight Deep Cobalt-Teal Outer Backdrop (preserves deep blue contrast over bright white clouds!)
+        // =====================================================================
+        float facing = sqrt(max(0.0, 1.0 - min(coreDist * coreDist, 1.0)));
+        float crackTeeth = ((crackGrain - 0.50) * 0.135 + (biteWave - 0.50) * 0.085) * crackKeep;
+        float fresnelWarp = (flowSoft - 0.50) * 0.025 + decayPinch * 0.16 - crackTeeth;
         float effFacing = clamp(facing - fresnelWarp, 0.0, 1.0);
-        float coreAA = clamp(uvYAA * 1.8, 0.03, 0.10);
-        float voidCore = smoothstep(0.24 - coreAA * 0.4, 0.46 + coreAA * 0.4, effFacing) * muzzleMask;
-        float fresnelRim = pow(max(1.0 - effFacing, 1.0e-5), 2.8);
-        float sharpRim = pow(max(1.0 - effFacing, 1.0e-5), 5.0);
+        float coreAA = clamp(rAA * 1.8, 0.022, 0.080);
 
-        vec3 rimColor = mix(deepIndigo, elecViolet, smoothstep(0.18, 0.68, fresnelRim + ignitionPulse * 0.30));
-        rimColor = mix(rimColor, brightOrchid, smoothstep(0.56, 0.92, sharpRim + ignitionPulse * 0.28));
-        rimColor = mix(rimColor, mix(sparkCrimson * 1.35, sparkViolet, fineGrain), clamp(sharpRim * fineGrain * 0.55, 0.0, 0.65));
+        float inCyl = 1.0 - smoothstep(0.96 - coreAA * 0.3, 1.02 + coreAA * 0.5, coreDist);
+        float voidCore = smoothstep(0.24 - coreAA * 0.4, 0.44 + coreAA * 0.4, effFacing) * inCyl;
+        float fresnelRim = pow(max(1.0 - effFacing, 1.0e-5), 2.8) * inCyl;
+        float sharpRim = pow(max(1.0 - effFacing, 1.0e-5), 5.0) * inCyl;
 
-        vec3 color = mix(rimColor, voidBlack, clamp(voidCore, 0.0, 1.0));
+        vec3 rimCol = mix(abyssIndigo, deepBedBlue, smoothstep(0.10, 0.48, fresnelRim + ignitionPulse * 0.25));
+        rimCol = mix(rimCol, mix(royalIndigo, indigoViolet, smoothstep(0.32, 0.78, sprayMed)), smoothstep(0.42, 0.85, sharpRim + ignitionPulse * 0.25));
+        rimCol = mix(rimCol, sparkLavender, clamp(sharpRim * (0.20 + 0.85 * sparkleSharp * crackKeep), 0.0, 0.78));
 
-        float decayMask = mix(1.0, clamp(voidCore * 1.12 + fresnelRim * 0.95 + fbmFlow * 0.35, 0.0, 1.0), decayPinch * 0.72);
-        float alpha = clamp(max(voidCore * 0.995, fresnelRim * 0.94) * energy * baseFade * decayMask * ColorModulator.a, 0.0, 1.0);
+        // Saturated Dark Royal Indigo-Cobalt bed right outside the void core (coreDist 0.90..1.30)
+        // + compact Deep Cobalt-Teal backdrop hugging the Ice-Cyan sheath (zero wide cloudy wash!)
+        float dCrystalBed = max(coreDist - 0.94 - (biteWave - 0.50) * 0.07 * crackKeep, 0.0) / mix(0.22, 0.34, surge);
+        float crystalBed = exp(-(dCrystalBed * dCrystalBed)) * (0.86 + 0.14 * billowWave);
+
+        float veilSpan = mix(0.30, 0.56, surge) * mix(0.55, 1.0, mouthBloom);
+        float dVeil = max(coreDist - 1.10 - (billowFine - 0.50) * 0.08, 0.0) / veilSpan;
+        float shadowVeil = exp(-(dVeil * dVeil)) * (0.78 + 0.20 * billowWave) * mix(0.48, 0.90, surge);
+
+        vec3 bedCol = mix(deepBedBlue, mix(royalIndigo, indigoViolet, smoothstep(0.30, 0.80, sprayMed * 0.55 + billowWave * 0.45)), smoothstep(0.18, 0.72, crystalBed));
+        bedCol = mix(bedCol, sparkLavender, clamp(sparkleSharp * crystalBed * crackKeep * 0.65, 0.0, 0.68));
+        vec3 outerBackCol = mix(deepCobaltTeal, royalIndigo, smoothstep(0.34, 0.82, billowWave));
+        vec3 veilCol = mix(outerBackCol, bedCol, smoothstep(0.15, 0.75, crystalBed));
+
+        vec3 cylCol = mix(rimCol, voidBlack, clamp(voidCore, 0.0, 1.0));
+        vec3 color = mix(veilCol, cylCol, clamp(inCyl, 0.0, 1.0));
+
+        float edgeCut = 1.0 - smoothstep(0.84, 0.99, r);
+        float decayMask = mix(1.0, clamp(voidCore * 1.12 + fresnelRim * 0.95 + flowSoft * 0.32, 0.0, 1.0), decayPinch * 0.72);
+        float envAlpha = max(voidCore * 0.995, max(fresnelRim * 0.95, max(crystalBed * 0.82, shadowVeil * 0.54)));
+        float alpha = clamp(envAlpha * energy * planeMask * nearLensFade * fpComfort * edgeCut * decayMask * ColorModulator.a, 0.0, 1.0);
         if (alpha < 0.003) discard;
 
         fragColor = vec4(color * ColorModulator.rgb, alpha);
         return;
     }
 
-    // =========================================================================
-    // PASS 1B (NORMAL BLEND): Rich Deep Indigo / Magenta Outer Shadow Aura
-    // =========================================================================
+    // Legacy fallback (rayMode <= 1.5)
     float y = abs(uv.y * 2.0 - 1.0);
-    float tipFade = 1.0 - smoothstep(0.86, 1.02, x);
-    float grainScale = 1.0 / (1.0 + uvYAA * 14.0);
-    float fbmShadow = fbm2(vec2(distBlocks * 1.9 - age * 12.0, y * 5.2));
-    float sprayFine = smoothNoise(vec2(distBlocks * 28.0 - age * 36.0, y * 92.0));
-    float stipple = mix(0.50, sprayFine, grainScale) - 0.50;
-
-    float pinchMult = mix(1.0, 0.56, decayPinch);
-    float coreRadius = (0.315 + 0.012 * (fbmShadow - 0.5)) * max(0.24, tipFade) * pinchMult;
-    float coreDist = y / max(coreRadius, 0.01);
-
-    float dVeil = max(coreDist - 0.84 - stipple * 0.16, 0.0) / 0.98;
-    float shadowVeil = exp(-(dVeil * dVeil)) * (0.82 + 0.25 * fbmShadow);
-    float innerDark = (1.0 - smoothstep(0.78, 1.02, coreDist)) * muzzleMask;
-    float edgeCut = 1.0 - smoothstep(0.76, 0.96, y);
-
-    vec3 veilCol = mix(deepIndigo, deepMagenta, smoothstep(0.32, 0.78, fbmShadow));
-    vec3 color = mix(veilCol, voidBlack, clamp(innerDark * 0.98, 0.0, 1.0));
-    float alpha = clamp(max(innerDark * 0.97, shadowVeil * 0.56 * muzzleMask) * energy * baseFade * tipFade * edgeCut * ColorModulator.a, 0.0, 1.0);
+    float coreDist = y / 0.335;
+    float innerDark = 1.0 - smoothstep(0.80, 1.01, coreDist);
+    float dVeil = max(coreDist - 0.86, 0.0) / 0.55;
+    float shadowVeil = exp(-(dVeil * dVeil));
+    vec3 color = mix(deepBedBlue, voidBlack, innerDark);
+    float alpha = clamp(max(innerDark * 0.98, shadowVeil * 0.58) * energy * (1.0 - smoothstep(0.78, 0.97, y)) * ColorModulator.a, 0.0, 1.0);
     if (alpha < 0.003) discard;
-
     fragColor = vec4(color * ColorModulator.rgb, alpha);
 }

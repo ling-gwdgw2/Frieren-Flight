@@ -66,10 +66,13 @@ public final class ProceduralMagicCircleEmitter {
       return singleStageT(ageTicks, 14.0F, shotTicks);
    }
 
-   /** Maps Great Zoltraak timeline (0..20t dramatic assembly, 20..100t sustain, 100..126t dissolve) to master stageT [0..1]. */
+   /** Maps Great Zoltraak timeline (0..5t MADHOUSE Snap-In angular wipe -> 0..0.48, 5..20t Anticipation Hold -> 0.48..0.75, 20..100t release/sustain -> 0.75..0.86, 100..126t residual dissolve -> 0.86..1.00) to master stageT [0..1]. */
    public static float greatStageT(float rawAgeTicks, float releaseTicks) {
       if (releaseTicks < 0.0F) {
-         return Mth.clamp(rawAgeTicks / 20.0F, 0.0F, 1.0F) * 0.75F;
+         if (rawAgeTicks < 5.0F) {
+            return Mth.clamp(rawAgeTicks / 5.0F, 0.0F, 1.0F) * 0.48F;
+         }
+         return 0.48F + Mth.clamp((rawAgeTicks - 5.0F) / 15.0F, 0.0F, 1.0F) * 0.27F;
       }
       if (rawAgeTicks < 100.0F) {
          float fireKick = Mth.clamp(releaseTicks / 12.0F, 0.0F, 1.0F);
@@ -226,13 +229,13 @@ public final class ProceduralMagicCircleEmitter {
       boolean reduceFp = fpCircle != null && fpCircle.reduceVisuals();
       boolean fpEdgeOnly = fpCircle != null && fpCircle.shaderInnerCut() < 0.96F;
       float fpZScale = reduceFp ? 0.40F : 1.0F;
-      // MADHOUSE Dual-Tone Particles: Human (#FFFDF0 warm white-gold + #B8E8FF sky) vs Demon (#E0A3FF violet + #99004D crimson-magenta)
-      float rPri = black ? 0.878F : 0.722F;
-      float gPri = black ? 0.639F : 0.910F;
-      float bPri = black ? 1.000F : 1.000F;
-      float rAlt = black ? 0.600F : 1.000F;
-      float gAlt = black ? 0.000F : 0.992F;
-      float bAlt = black ? 0.302F : 0.941F;
+      // Unified MADHOUSE Dual-Tone Particles: Human (#FFFDF0 warm white-gold + #B7EBF9 ice-cyan) vs Demon (#B7EBF9 ice-cyan + #8072D1 cold indigo-violet)
+      float rPri = black ? 0.718F : 0.718F;
+      float gPri = black ? 0.922F : 0.922F;
+      float bPri = black ? 0.976F : 0.976F;
+      float rAlt = black ? 0.502F : 1.000F;
+      float gAlt = black ? 0.447F : 0.992F;
+      float bAlt = black ? 0.820F : 0.941F;
 
       // 1. Explosive radial ignition sparks bursting off the circle rim during opening (00:00.58 UE VFX)
       if (stageT < 0.34F) {
@@ -363,13 +366,13 @@ public final class ProceduralMagicCircleEmitter {
       float centerKeep = fp.shaderCenterKeep();
       boolean fpEdgeOnly = fp.shaderInnerCut() < 0.96F;
 
-      // Luminous Iris Phase 1 Magic Circle Emissive Proxy: bright outer rim clears shaderpack bloom thresholds while keeping inner runes crisp
-      float cr = (black ? 0.880F : 0.620F) * guard;
-      float cg = (black ? 0.520F : 0.920F) * guard;
+      // Luminous Iris Phase 1 Magic Circle Emissive Proxy: unified Ice-Cyan outer rim (#B7EBF9) + Cold Indigo-Periwinkle inner bloom (#697BC1/#8072D1)
+      float cr = (black ? 0.660F : 0.660F) * guard;
+      float cg = (black ? 0.860F : 0.930F) * guard;
       float cb = (black ? 1.000F : 1.000F) * guard;
-      float haloR = (black ? 0.720F : 0.340F) * guard;
-      float haloG = (black ? 0.260F : 0.760F) * guard;
-      float haloB = (black ? 1.000F : 1.000F) * guard;
+      float haloR = (black ? 0.460F : 0.340F) * guard;
+      float haloG = (black ? 0.480F : 0.760F) * guard;
+      float haloB = (black ? 0.860F : 1.000F) * guard;
 
       VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
 

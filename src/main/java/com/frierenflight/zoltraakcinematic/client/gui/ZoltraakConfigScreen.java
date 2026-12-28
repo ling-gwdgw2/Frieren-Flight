@@ -148,15 +148,19 @@ public class ZoltraakConfigScreen extends Screen {
 
     // Tab 1: Camera & Motion
     private void buildCameraTab(int c1, int c2, int y, int w, int h) {
+        int step = (getFooterY() - y < 132) ? 22 : 26;
+        int rowH = (step < 26) ? 18 : h;
+        int fullW = (c2 + w) - c1;
+
         boolean shake = ZoltraakCinematicClientConfig.isCameraShakeEnabled();
         CycleButton<Boolean> shakeBtn = CycleButton.onOffBuilder(shake)
                 .withTooltip(val -> Tooltip.create(Component.translatable("config.zoltraak_cinematic.option.camera_shake.tooltip")))
-                .create(c1, y, w, h, Component.translatable("config.zoltraak_cinematic.option.camera_shake"),
+                .create(c1, y, w, rowH, Component.translatable("config.zoltraak_cinematic.option.camera_shake"),
                         (btn, val) -> safeSet(ZoltraakCinematicClientConfig.CAMERA_SHAKE, val));
         this.addRenderableWidget(shakeBtn);
 
         float shakeStrength = ZoltraakCinematicClientConfig.getShakeStrength();
-        ConfigSlider shakeSlider = new ConfigSlider(c2, y, w, h, 0.0, 3.0, shakeStrength,
+        ConfigSlider shakeSlider = new ConfigSlider(c2, y, w, rowH, 0.0, 3.0, shakeStrength,
                 val -> Component.translatable("config.zoltraak_cinematic.option.shake_strength.value",
                         String.format(Locale.ROOT, "%.1f", val)),
                 val -> safeSet(ZoltraakCinematicClientConfig.SHAKE_STRENGTH, roundToStep(val, 10.0)));
@@ -166,12 +170,12 @@ public class ZoltraakConfigScreen extends Screen {
         boolean flash = ZoltraakCinematicClientConfig.isScreenFlashEnabled();
         CycleButton<Boolean> flashBtn = CycleButton.onOffBuilder(flash)
                 .withTooltip(val -> Tooltip.create(Component.translatable("config.zoltraak_cinematic.option.screen_flash.tooltip")))
-                .create(c1, y + 26, w, h, Component.translatable("config.zoltraak_cinematic.option.screen_flash"),
+                .create(c1, y + step, w, rowH, Component.translatable("config.zoltraak_cinematic.option.screen_flash"),
                         (btn, val) -> safeSet(ZoltraakCinematicClientConfig.SCREEN_FLASH, val));
         this.addRenderableWidget(flashBtn);
 
         float flashStrength = ZoltraakCinematicClientConfig.getFlashStrength();
-        ConfigSlider flashSlider = new ConfigSlider(c2, y + 26, w, h, 0.0, 1.0, flashStrength,
+        ConfigSlider flashSlider = new ConfigSlider(c2, y + step, w, rowH, 0.0, 1.0, flashStrength,
                 val -> Component.translatable("config.zoltraak_cinematic.option.flash_strength.value", Math.round(val * 100.0)),
                 val -> safeSet(ZoltraakCinematicClientConfig.FLASH_STRENGTH, roundToStep(val, 100.0)));
         flashSlider.setTooltip(Tooltip.create(Component.translatable("config.zoltraak_cinematic.option.flash_strength.tooltip")));
@@ -180,24 +184,35 @@ public class ZoltraakConfigScreen extends Screen {
         boolean cineCam = ZoltraakCinematicClientConfig.isCutsceneCameraEnabled();
         CycleButton<Boolean> cineBtn = CycleButton.onOffBuilder(cineCam)
                 .withTooltip(val -> Tooltip.create(Component.translatable("config.zoltraak_cinematic.option.cinematic_camera.tooltip")))
-                .create(c1, y + 52, w, h, Component.translatable("config.zoltraak_cinematic.option.cinematic_camera"),
+                .create(c1, y + step * 2, w, rowH, Component.translatable("config.zoltraak_cinematic.option.cinematic_camera"),
                         (btn, val) -> safeSet(ZoltraakCinematicClientConfig.CUTSCENE_CAMERA, val));
         this.addRenderableWidget(cineBtn);
 
         boolean tilt = ZoltraakCinematicClientConfig.isFlightTiltEnabled();
         CycleButton<Boolean> tiltBtn = CycleButton.onOffBuilder(tilt)
                 .withTooltip(val -> Tooltip.create(Component.translatable("config.zoltraak_cinematic.option.flight_tilt.tooltip")))
-                .create(c2, y + 52, w, h, Component.translatable("config.zoltraak_cinematic.option.flight_tilt"),
+                .create(c2, y + step * 2, w, rowH, Component.translatable("config.zoltraak_cinematic.option.flight_tilt"),
                         (btn, val) -> safeSet(ZoltraakCinematicClientConfig.FLIGHT_TILT, val));
         this.addRenderableWidget(tiltBtn);
 
         addFirstPersonViewRow(
-                c1, c2, y + 78, w, h,
+                c1, c2, y + step * 3, w, rowH,
                 "circle_view", "option.circle_view", "option.circle_opacity",
                 ZoltraakCinematicClientConfig.getCircleView(),
                 ZoltraakCinematicClientConfig.getCircleOpacity(),
                 ZoltraakCinematicClientConfig.CIRCLE_VIEW,
                 ZoltraakCinematicClientConfig.CIRCLE_OPACITY);
+
+        String beamStyle = ZoltraakCinematicClientConfig.getFirstPersonBeamStyle();
+        CycleButton<String> beamStyleBtn = CycleButton.<String>builder(val ->
+                        Component.translatable("config.zoltraak_cinematic.fp_beam_style." + val.toLowerCase(Locale.ROOT)))
+                .withValues(List.of("STAFF_BEAM", "WORLD_POV", "OVER_SHOULDER"))
+                .withInitialValue(beamStyle)
+                .withTooltip(val -> Tooltip.create(
+                        Component.translatable("config.zoltraak_cinematic.fp_beam_style." + val.toLowerCase(Locale.ROOT) + ".desc")))
+                .create(c1, y + step * 4, fullW, rowH, Component.translatable("config.zoltraak_cinematic.option.fp_beam_style"),
+                        (btn, val) -> safeSet(ZoltraakCinematicClientConfig.FIRST_PERSON_BEAM_STYLE, val));
+        this.addRenderableWidget(beamStyleBtn);
     }
 
     // Tab 2: Shaders & FX
@@ -389,6 +404,7 @@ public class ZoltraakConfigScreen extends Screen {
         ZoltraakCinematicClientConfig.BARRIER_OPACITY.set(0.35d);
         ZoltraakCinematicClientConfig.CIRCLE_VIEW.set("CENTER_FADE");
         ZoltraakCinematicClientConfig.CIRCLE_OPACITY.set(0.45d);
+        ZoltraakCinematicClientConfig.FIRST_PERSON_BEAM_STYLE.set("STAFF_BEAM");
         ZoltraakCinematicClientConfig.FLIGHT_TILT.set(true);
 
         ZoltraakCinematicClientConfig.CAMERA_SHAKE.set(true);

@@ -117,6 +117,31 @@ public final class ZoltraakEmbeddiumConfig {
         }
     }
 
+    public enum FirstPersonBeamStyle implements TextProvider {
+        STAFF_BEAM("staff_beam"),
+        WORLD_POV("world_pov"),
+        OVER_SHOULDER("over_shoulder");
+
+        private final String key;
+
+        FirstPersonBeamStyle(String key) {
+            this.key = key;
+        }
+
+        @Override
+        public Component getLocalizedName() {
+            return Component.translatable("config.zoltraak_cinematic.fp_beam_style." + this.key);
+        }
+
+        public Component description() {
+            return Component.translatable("config.zoltraak_cinematic.fp_beam_style." + this.key + ".desc");
+        }
+
+        public static FirstPersonBeamStyle fromConfig(String raw) {
+            return FirstPersonBeamStyle.valueOf(ZoltraakCinematicClientConfig.normalizeFirstPersonBeamStyle(raw));
+        }
+    }
+
     public enum HoleQuality implements TextProvider {
         LOW("low"),
         MEDIUM("medium"),
@@ -255,6 +280,19 @@ public final class ZoltraakEmbeddiumConfig {
                         OptionImpact.LOW,
                         val -> safeSetDouble(ZoltraakCinematicClientConfig.CIRCLE_OPACITY, val / 100.0d),
                         () -> snapToRange(ZoltraakCinematicClientConfig.getCircleOpacity() * 100.0f, 0, 100, 5)
+                ))
+                .add(enumOption(
+                        "fp_beam_style",
+                        "config.zoltraak_cinematic.option.fp_beam_style",
+                        joinDescriptions(
+                                FirstPersonBeamStyle.STAFF_BEAM.description(),
+                                FirstPersonBeamStyle.WORLD_POV.description(),
+                                FirstPersonBeamStyle.OVER_SHOULDER.description()
+                        ),
+                        FirstPersonBeamStyle.class,
+                        OptionImpact.LOW,
+                        val -> safeSetString(ZoltraakCinematicClientConfig.FIRST_PERSON_BEAM_STYLE, val.name()),
+                        () -> FirstPersonBeamStyle.fromConfig(ZoltraakCinematicClientConfig.getFirstPersonBeamStyle())
                 ))
                 .build();
 

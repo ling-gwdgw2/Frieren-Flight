@@ -442,10 +442,14 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         return mode() == ZoltraakMode.LARGE ? largeImpactTime() : 14.0F + (float) (dist / singleSmearSpeed());
     }
 
+    private double largeBeamSpeed() {
+        return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeGreatZoltraakBeamSpeed(length());
+    }
+
     @Override
     public float largeImpactTime() {
         float dist = impact() ? getImpactDist() : (float) length();
-        return 20.0F + (dist / 2.5F);
+        return 20.0F + (float) (dist / largeBeamSpeed());
     }
 
     @Override
@@ -469,7 +473,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     @Override
     public double beamFront(float partial) {
-        return Math.min(length(), Math.max(0.0, mode() == ZoltraakMode.LARGE ? (rawAge(partial) - 20.0F) * 2.5 : (age(partial) - 14.0F) * singleSmearSpeed()));
+        return Math.min(length(), Math.max(0.0, mode() == ZoltraakMode.LARGE ? (rawAge(partial) - 20.0F) * largeBeamSpeed() : (age(partial) - 14.0F) * singleSmearSpeed()));
     }
 
     @Override
@@ -593,8 +597,12 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
         int fireTick = chargeTicks();
         if (level().isClientSide) {
-            if (tickCount == 1 && mode() == ZoltraakMode.LARGE && com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.isClient()) {
-                ClientHandler.triggerGreatCutscene(this);
+            if (tickCount == 1 && com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.isClient()) {
+                if (mode() == ZoltraakMode.LARGE) {
+                    ClientHandler.triggerGreatCutscene(this);
+                } else if (mode() == ZoltraakMode.SINGLE) {
+                    ClientHandler.triggerSingleOverShoulder(this);
+                }
             }
 
             if (tickCount >= fireTick && tickCount <= fireTick + mode().pulse) {
@@ -1197,6 +1205,19 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
             if (mc.player != null && (beam.owner == mc.player || (beam.owner == null && beam.entityData.get(DATA_OWNER_ID) == mc.player.getId()))) {
                 com.frierenflight.zoltraakcinematic.client.cinematic.ZoltraakCutscenes.playGreatZoltraak(mc.player, beam);
+            }
+        }
+
+        private static void triggerSingleOverShoulder(ZoltraakCinematicBeamEntity beam) {
+            if (!"OVER_SHOULDER".equals(com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getFirstPersonBeamStyle())) {
+                return;
+            }
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null
+                    && mc.options != null
+                    && mc.options.getCameraType().isFirstPerson()
+                    && (beam.owner == mc.player || (beam.owner == null && beam.entityData.get(DATA_OWNER_ID) == mc.player.getId()))) {
+                com.frierenflight.zoltraakcinematic.client.cinematic.ZoltraakCutscenes.playSingleOverShoulder(mc.player, beam);
             }
         }
     }

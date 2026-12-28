@@ -2,6 +2,7 @@
 package com.frierenflight.zoltraakcinematic.client.renderer;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
+import com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
 import com.frierenflight.zoltraakcinematic.entity.IZoltraakVisualEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity;
@@ -343,34 +344,55 @@ public final class ZoltraakRenderPass {
       boolean first = mc.player != null
          && entity.casterId() == mc.player.getId()
          && mc.getCameraEntity() == mc.player
-         && mc.options.getCameraType().isFirstPerson();
+         && mc.options.getCameraType().isFirstPerson()
+         && !CinematicRigController.isPlaying();
       FirstPersonCircleView fpCircle = FirstPersonCircleView.resolve(entity);
 
       boolean black = entity.black();
       float circleAlpha = SpellMath.animeResidualCircleAlpha(rawAge, shot);
       double radius = (black ? 1.85 : 1.65) * entity.scale() * SpellMath.animeCircleSnapScale(rawAge, chargeTicks);
+      Vec3 primaryCenter = dir.scale(0.03);
+      Vec3 beamDir = dir;
+      Vec3 beamU = u;
+      Vec3 beamV = v;
+      Vec3 beamSide = side;
+      double head = (entity.fired() && shot >= 0.0F) ? Math.min(entity.length(), entity.beamFront(partial)) : 0.0;
+      double beamHalfWidthBase = black ? 1.55 : 1.60;
+      double fpMuzzleScale = entity.mode() == ZoltraakMode.SINGLE ? fpCircle.irisMuzzleSizeScale() : (first ? 0.56 : 1.0);
       if (first && entity.mode() == ZoltraakMode.SINGLE) {
-         radius *= fpCircle.radiusScale();
+         Vec3 camLocal = mc.gameRenderer.getMainCamera().getPosition().subtract(origin);
+         ZoltraakRenderer.FirstPersonBeamFrame fpFrame = ZoltraakRenderer.resolveFirstPersonBeamFrame(
+            entity, partial, shot, origin, dir, u, v, camLocal, camRight, camUp, fpCircle
+         );
+         primaryCenter = fpFrame.primaryCenter();
+         beamDir = fpFrame.beamDir();
+         beamU = fpFrame.beamU();
+         beamV = fpFrame.beamV();
+         head = fpFrame.beamHead();
+         radius *= fpFrame.circleRadiusScale();
+         beamHalfWidthBase = fpFrame.beamHalfWidthBase();
+         fpMuzzleScale = fpFrame.muzzleSizeScale();
+         Vec3 sVec = beamDir.cross(camLocal.subtract(primaryCenter));
+         beamSide = sVec.lengthSqr() < 1.0E-4 ? beamU : sVec.normalize();
       }
-      Vec3 primaryCenter = dir.scale(first && entity.mode() == ZoltraakMode.SINGLE ? fpCircle.offsetForward() : 0.03);
       float tremor = SpellMath.animeAnticipationTremor(rawAge, chargeTicks);
       Vec3 circleCenter = primaryCenter;
       if (tremor > 0.001F && !fpCircle.reduceVisuals()) {
          double jitU = (Math.sin(rawAge * 29.0) * 0.022 + Math.cos(rawAge * 47.0) * 0.014) * tremor * entity.scale();
          double jitV = (Math.cos(rawAge * 33.0) * 0.022 + Math.sin(rawAge * 53.0) * 0.014) * tremor * entity.scale();
-         circleCenter = primaryCenter.add(u.scale(jitU)).add(v.scale(jitV));
+         circleCenter = primaryCenter.add(beamU.scale(jitU)).add(beamV.scale(jitV));
       }
       double snapRot = SpellMath.animeCircleSnapRotation(rawAge) / 0.38;
 
-      // MADHOUSE Iris Phase 1 Bloom Colors: Ice Cyan (#AEE2FF) vs Electric Violet (#8A2BE2 -> #C86DD7)
-      float cr = black ? 0.784F : 0.682F;
-      float cg = black ? 0.427F : 0.886F;
-      float cb = black ? 0.843F : 1.000F;
+      // Unified MADHOUSE Iris Phase 1 Bloom Colors: Ice Cyan (#B7EBF9) vs Cold Periwinkle-Indigo & Ice-Cyan (#697BC1/#8072D1/#B7EBF9)
+      float cr = black ? 0.620F : 0.718F;
+      float cg = black ? 0.780F : 0.922F;
+      float cb = black ? 1.000F : 0.976F;
 
       if (circleAlpha > 0.015F) {
          float stageT = ProceduralMagicCircleEmitter.singleStageT(rawAge, chargeTicks, shot);
          ProceduralMagicCircleEmitter.emitIris3DProxy(
-            buffers, mat, circleCenter, dir, u, v,
+            buffers, mat, circleCenter, beamDir, beamU, beamV,
             radius, snapRot, stageT, circleAlpha, black,
             first && entity.mode() == ZoltraakMode.SINGLE, false, false, fpCircle
          );
@@ -381,10 +403,7 @@ public final class ZoltraakRenderPass {
       float energy = entity.fired() && shot >= 0.0F ? SpellMath.animeBeamEnergy(shot) : 0.0F;
       float muzzle = shot < 0.0F ? charge * (0.55F + 0.25F * tremor) : Math.max((float) Math.exp(-Math.max(0.0F, shot) * 0.28), energy * 0.85F);
 
-      double head = (entity.fired() && shot >= 0.0F) ? Math.min(fpCircle.maxBeamReach(entity.length()), entity.beamFront(partial)) : 0.0;
-      double beamStartOffset = fpCircle.reduceVisuals()
-         ? (black ? Math.min(0.24, head * 0.35) : 0.0)
-         : ((black && first) ? 0.45 : (black ? 0.10 : 0.0));
+      double beamStartOffset = first ? 0.0 : (black ? 0.10 : 0.0);
       boolean hasBeam = entity.fired() && shot >= 0.0F && head > beamStartOffset + 0.08 && energy > 0.01F && widthScale > 0.005F;
       float irisMuzzleScale = entity.mode() == ZoltraakMode.SINGLE ? fpCircle.irisMuzzleAlphaScale() : 1.0F;
       boolean hasMuzzle = muzzle > 0.02F && irisMuzzleScale > 0.005F;
@@ -396,17 +415,15 @@ public final class ZoltraakRenderPass {
       VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
 
       if (hasMuzzle) {
-         double mSizeScale = entity.mode() == ZoltraakMode.SINGLE
-            ? fpCircle.irisMuzzleSizeScale()
-            : (first ? 0.78 : 1.0);
+         double mSizeScale = fpMuzzleScale;
          double pinch = shot < 0.0F ? (1.0 - 0.30 * tremor) : 1.0;
          double mSize = (0.55 + charge * 0.85 + (shot >= 0.0F ? 1.35 * Math.exp(-shot * 0.22) : 0.0)) * mSizeScale * entity.scale() * pinch;
          Vec3 focalPos = shot < 0.0F ? circleCenter : primaryCenter;
          float mg = irisFadeGuard(muzzle);
          float ma = Mth.clamp(muzzle * irisMuzzleScale * (black && shot >= 0.0F ? 0.52F : 0.74F), 0.0F, 0.78F);
          if (black) {
-            emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 1.25, 0.541F * mg, 0.169F * mg, 0.886F * mg, ma * 0.74F);
-            emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 0.52, 0.784F * mg, 0.427F * mg, 0.843F * mg, ma * 0.84F);
+            emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 1.25, 0.480F * mg, 0.450F * mg, 0.860F * mg, ma * 0.74F);
+            emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 0.52, 0.718F * mg, 0.922F * mg, 0.976F * mg, ma * 0.84F);
          } else {
             emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 0.58, 0.302F * mg, 0.651F * mg, 1.000F * mg, ma * 0.48F);
             emitFeatheredStarBurst(quadVc, mat, focalPos, camRight, camUp, mSize * 0.32, 0.839F * mg, 0.941F * mg, 1.000F * mg, ma * 0.78F);
@@ -423,9 +440,9 @@ public final class ZoltraakRenderPass {
                double zMax = (((k * 17) % 11) / 10.0 - 0.45) * 1.95 * entity.scale();
                double ang = k * 2.3999632 - spinSign * p * (1.15 + (k % 3) * 0.32);
                Vec3 motePos = circleCenter
-                  .add(u.scale(Math.cos(ang) * rMax * inv * inv))
-                  .add(v.scale(Math.sin(ang) * rMax * inv * inv))
-                  .add(dir.scale(zMax * inv * Math.sqrt(inv)));
+                  .add(beamU.scale(Math.cos(ang) * rMax * inv * inv))
+                  .add(beamV.scale(Math.sin(ang) * rMax * inv * inv))
+                  .add(beamDir.scale(zMax * inv * Math.sqrt(inv)));
                float env = (float) Math.sin(p * Math.PI);
                float moteA = Mth.clamp(env * charge * 0.46F * irisMuzzleScale, 0.0F, 0.54F);
                if (moteA > 0.015F) {
@@ -436,34 +453,39 @@ public final class ZoltraakRenderPass {
       }
 
       if (hasBeam) {
-         Vec3 beamStart = primaryCenter.add(dir.scale(beamStartOffset));
-         Vec3 beamEnd = primaryCenter.add(dir.scale(head));
-         double beamHalfWidth = (first ? 1.15 : (black ? 1.55 : 1.60)) * entity.scale() * Math.max(0.18F, widthScale);
+         Vec3 beamStart = primaryCenter.add(beamDir.scale(beamStartOffset));
+         Vec3 beamEnd = primaryCenter.add(beamDir.scale(head));
+         double widthMult = entity.scale() * Math.max(0.18F, widthScale);
+         double beamHalfWidth = beamHalfWidthBase * widthMult;
          float eg = irisFadeGuard(energy);
+         FirstPersonCircleView beamIrisFp = (first && entity.mode() == ZoltraakMode.SINGLE
+               && "STAFF_BEAM".equals(ZoltraakCinematicClientConfig.getFirstPersonBeamStyle()))
+            ? FirstPersonCircleView.INACTIVE
+            : fpCircle;
 
          if (black) {
-            // Hollow Void Black center (#050208) flanked by luminous Electric Violet (#A040FF) & Bright Orchid (#E078FF)
+            // Hollow Void Black center (#05030A) flanked by Cold Indigo-Periwinkle (#697BC1/#8072D1) & Luminous Ice-Cyan (#B7EBF9)
             float sheathOuterA = Mth.clamp(energy * 0.82F, 0.0F, 0.90F);
             float sheathInnerA = Mth.clamp(energy * 0.96F, 0.0F, 0.98F);
             float voidCoreA = Mth.clamp(energy * 0.05F, 0.0F, 0.07F);
-            double outerCoreRatio = fpCircle.reduceVisuals() ? 0.36 : 0.42;
-            double outerHaloRatio = fpCircle.reduceVisuals() ? 1.65 : 3.00;
-            double innerCoreRatio = fpCircle.reduceVisuals() ? 0.32 : 0.38;
-            double innerHaloRatio = fpCircle.reduceVisuals() ? 1.05 : 1.72;
+            double outerCoreRatio = beamIrisFp.reduceVisuals() ? 0.36 : 0.42;
+            double outerHaloRatio = beamIrisFp.reduceVisuals() ? 1.65 : (first ? 1.85 : 3.00);
+            double innerCoreRatio = beamIrisFp.reduceVisuals() ? 0.32 : 0.38;
+            double innerHaloRatio = beamIrisFp.reduceVisuals() ? 1.05 : (first ? 1.35 : 1.72);
             emitTaperedIrisBeamSegment(
-               quadVc, mat, beamStart, beamEnd, side, fpCircle,
+               quadVc, mat, beamStart, beamEnd, beamSide, beamIrisFp,
                beamHalfWidth * outerCoreRatio, beamHalfWidth * outerHaloRatio,
-               0.020F * eg, 0.008F * eg, 0.031F * eg, voidCoreA,
-               0.540F * eg, 0.140F * eg, 0.720F * eg, sheathOuterA
+               0.020F * eg, 0.012F * eg, 0.039F * eg, voidCoreA,
+               0.360F * eg, 0.460F * eg, 0.840F * eg, sheathOuterA
             );
             emitTaperedIrisBeamSegment(
-               quadVc, mat, beamStart, beamEnd, side, fpCircle,
+               quadVc, mat, beamStart, beamEnd, beamSide, beamIrisFp,
                beamHalfWidth * innerCoreRatio, beamHalfWidth * innerHaloRatio,
-               0.020F * eg, 0.008F * eg, 0.031F * eg, voidCoreA,
-               0.820F * eg, 0.340F * eg, 1.000F * eg, sheathInnerA
+               0.020F * eg, 0.012F * eg, 0.039F * eg, voidCoreA,
+               0.680F * eg, 0.880F * eg, 1.000F * eg, sheathInnerA
             );
          } else {
-            emitIrisAnimeBeam(quadVc, mat, beamStart, beamEnd, side, fpCircle, beamHalfWidth, energy, eg, 0.28, 0.46, 0.78, 1.00F);
+            emitIrisAnimeBeam(quadVc, mat, beamStart, beamEnd, beamSide, beamIrisFp, beamHalfWidth, energy, eg, 0.26, 0.42, 0.72, 0.94F);
          }
       }
 
@@ -512,7 +534,7 @@ public final class ZoltraakRenderPass {
                );
                emitFeatheredStarBurst(
                   quadVc, mat, flashPos, camRight, camUp, (1.6 + impactDt * 0.07) * entity.scale(),
-                  (black ? 0.88F : 0.86F) * fg, (black ? 0.40F : 0.98F) * fg, 1.00F * fg, Mth.clamp(flash * 0.78F, 0.0F, 0.82F)
+                  (black ? 0.76F : 0.86F) * fg, (black ? 0.92F : 0.98F) * fg, 1.00F * fg, Mth.clamp(flash * 0.78F, 0.0F, 0.82F)
                );
             }
          }
@@ -530,83 +552,121 @@ public final class ZoltraakRenderPass {
       if (t < 0.0F || fade <= 0.01F) return;
 
       boolean black = entity.black();
-      float cr = black ? 0.784F : 0.682F;
-      float cg = black ? 0.427F : 0.886F;
-      float cb = black ? 0.843F : 1.000F;
+      float cr = black ? 0.620F : 0.718F;
+      float cg = black ? 0.780F : 0.922F;
+      float cb = black ? 1.000F : 0.976F;
 
-      float sealAlpha = ease(t / 3.0F) * fade;
-      if (sealAlpha > 0.015F) {
-         double sealRadius = 9.3 * (0.65 + 0.35 * ease(t / 13.0F));
+      float sealAlpha = Mth.clamp(t / 1.5F, 0.0F, 1.0F) * fade;
+      double sealRadius = 9.3 * SpellMath.animeCircleSnapScale(t, 20.0F);
+      if (sealAlpha > 0.015F && sealRadius > 0.01) {
+         double baseRot = SpellMath.animeCircleSnapRotation(t);
          float sealStageT = ProceduralMagicCircleEmitter.greatStageT(t, release);
          ProceduralMagicCircleEmitter.emitIris3DProxy(
             buffers, mat, dir.scale(-0.08), dir, u, v,
-            sealRadius, t * 0.03, sealStageT, sealAlpha, black,
+            sealRadius, baseRot, sealStageT, sealAlpha, black,
             false, true, false, FirstPersonCircleView.INACTIVE
          );
       }
 
-      double inflate = ease((t - 10.0F) / 10.0F);
-      double front = entity.fired() ? entity.beamFront(partial) : 0.025;
+      double front = (entity.fired() && release >= 0.0F) ? entity.beamFront(partial) : 0.0;
       double tail = release > 80.0F ? (release - 80.0F) * 2.5 : 0.0;
-      float bodyFade = 1.0F - ease((release - 80.0F) / 12.0F);
+      float widthScale = (entity.fired() && release >= 0.0F) ? SpellMath.animeGreatBeamWidthScale(release) : 0.0F;
+      float bodyFade = (entity.fired() && release >= 0.0F) ? SpellMath.animeGreatBeamEnergy(release) : 0.0F;
       float beamPower = bodyFade * fade;
+      float chargePinch = SpellMath.computeGreatZoltraakChargePinch(t);
+      float impactTime = entity.largeImpactTime();
+      float largeImpactDur = SpellMath.computeGreatZoltraakImpactDuration(impactTime);
+      float impactAge = t - impactTime;
 
-      boolean hasBeam = inflate > 0.01 && front > tail && beamPower > 0.01F;
-      boolean hasImpact = entity.impact() && entity.largeImpactTime() >= 0.0F && (t - entity.largeImpactTime()) >= 0.0F;
-      if (!hasBeam && !hasImpact) return;
+      boolean hasCharge = release < 0.0F && chargePinch > 0.01F;
+      boolean hasBeam = entity.fired() && release >= 0.0F && widthScale > 0.01F && front > tail + 0.15 && beamPower > 0.01F;
+      boolean hasImpact = entity.fired() && entity.impact() && impactTime >= 0.0F && impactAge >= 0.0F && impactAge < largeImpactDur;
+      if (!hasCharge && !hasBeam && !hasImpact) return;
 
       VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
 
+      if (hasCharge) {
+         float charge = ease(t / 18.0F);
+         float cgGuard = irisFadeGuard(charge);
+         double orbR = 1.8 + 4.0 * chargePinch;
+         Vec3 focalPos = dir.scale(0.06);
+         emitFeatheredStarBurst(
+            quadVc, mat, focalPos, camRight, camUp, orbR * 1.45,
+            cr * cgGuard, cg * cgGuard, cb * cgGuard, Mth.clamp(charge * 0.56F, 0.0F, 0.64F)
+         );
+         if (!black) {
+            emitFeatheredStarBurst(
+               quadVc, mat, focalPos, camRight, camUp, orbR * 0.72,
+               0.92F * cgGuard, 0.98F * cgGuard, 1.00F * cgGuard, Mth.clamp(charge * 0.72F, 0.0F, 0.78F)
+            );
+         }
+      }
+
       if (hasBeam) {
          Vec3 a = dir.scale(tail);
-         Vec3 b = dir.scale(Math.max(tail + 0.51, front));
-         double rimHalfW = 22.5 * inflate * 0.65;
+         Vec3 b = dir.scale(front);
+         double rimHalfW = 22.5 * widthScale * 0.62;
          float bg = irisFadeGuard(beamPower);
          if (black) {
             float voidCoreA = Mth.clamp(beamPower * 0.06F, 0.0F, 0.09F);
             emitFeatheredBeamSegment(
                quadVc, mat, a, b, side,
-               rimHalfW * 0.44, rimHalfW * 1.62,
-               0.020F * bg, 0.008F * bg, 0.031F * bg, voidCoreA,
-               0.361F * bg, 0.086F * bg, 0.306F * bg, Mth.clamp(beamPower * 0.62F, 0.0F, 0.68F)
+               rimHalfW * 0.44, rimHalfW * 1.56,
+               0.020F * bg, 0.012F * bg, 0.039F * bg, voidCoreA,
+               0.320F * bg, 0.440F * bg, 0.820F * bg, Mth.clamp(beamPower * 0.64F, 0.0F, 0.70F)
             );
             emitFeatheredBeamSegment(
                quadVc, mat, a, b, side,
-               rimHalfW * 0.36, rimHalfW * 1.02,
-               0.020F * bg, 0.008F * bg, 0.031F * bg, voidCoreA,
-               0.541F * bg, 0.169F * bg, 0.886F * bg, Mth.clamp(beamPower * 0.76F, 0.0F, 0.84F)
+               rimHalfW * 0.36, rimHalfW * 0.98,
+               0.020F * bg, 0.012F * bg, 0.039F * bg, voidCoreA,
+               0.680F * bg, 0.880F * bg, 1.000F * bg, Mth.clamp(beamPower * 0.78F, 0.0F, 0.86F)
             );
          } else {
-            emitIrisAnimeBeam(quadVc, mat, a, b, side, rimHalfW, beamPower, bg, 0.22, 0.42, 0.78, 0.96F);
+            emitIrisAnimeBeam(quadVc, mat, a, b, side, rimHalfW, beamPower, bg, 0.22, 0.40, 0.72, 0.92F);
          }
       }
 
       if (hasImpact) {
-         float impactAge = t - entity.largeImpactTime();
-         float flash = (float) Math.exp(-impactAge * 0.15) * fade;
-         if (flash > 0.02F) {
+         float progress = Mth.clamp(impactAge / largeImpactDur, 0.0F, 1.0F);
+         float impFade = (1.0F - ease(progress)) * fade;
+         float flash = (float) Math.exp(-impactAge * 0.15) * impFade;
+         float domeBloom = impFade * (float) Math.exp(-progress * 1.95);
+         if (flash > 0.015F || domeBloom > 0.015F) {
             Vec3 center = entity.end().subtract(origin);
             Vec3 normal = entity.normal().lengthSqr() > 1.0E-4 ? entity.normal().normalize() : new Vec3(0.0, 1.0, 0.0);
             Vec3 iu = normal.cross(new Vec3(1.0, 0.0, 0.0));
             iu = iu.lengthSqr() < 0.01 ? normal.cross(new Vec3(0.0, 0.0, 1.0)).normalize() : iu.normalize();
             Vec3 iv = iu.cross(normal).normalize();
 
-            float spread = ease(impactAge / 13.0F);
-            double ringMid = 3.0 + 10.5 * spread;
-            float fg = irisFadeGuard(flash);
-            emitFeatheredRing(
-               quadVc, mat, center.add(normal.scale(0.08)), iu, iv,
-               Math.max(0.2, ringMid - 2.6), ringMid, ringMid + 5.2, 28,
-               cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.74F, 0.0F, 0.78F)
-            );
-            emitFeatheredStarBurst(
-               quadVc, mat, center, camRight, camUp, 15.5,
-               cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.66F, 0.0F, 0.72F)
-            );
-            emitFeatheredStarBurst(
-               quadVc, mat, center, camRight, camUp, 8.2,
-               (black ? 0.92F : 0.80F) * fg, (black ? 0.56F : 0.98F) * fg, 1.00F * fg, Mth.clamp(flash * 0.78F, 0.0F, 0.84F)
-            );
+            double ringMid = (2.8 + Math.pow(progress, 0.52) * 7.2) * 2.55;
+            if (flash > 0.015F) {
+               float fg = irisFadeGuard(flash);
+               emitFeatheredRing(
+                  quadVc, mat, center.add(normal.scale(0.08)), iu, iv,
+                  Math.max(0.5, ringMid - 2.8), ringMid, ringMid + 5.2, 28,
+                  cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.72F, 0.0F, 0.76F)
+               );
+               emitFeatheredStarBurst(
+                  quadVc, mat, center, camRight, camUp, 15.5,
+                  cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.66F, 0.0F, 0.72F)
+               );
+               emitFeatheredStarBurst(
+                  quadVc, mat, center, camRight, camUp, 8.2,
+                  (black ? 0.76F : 0.80F) * fg, (black ? 0.92F : 0.98F) * fg, 1.00F * fg, Mth.clamp(flash * 0.78F, 0.0F, 0.84F)
+               );
+            }
+
+            // Synchronized upright supersonic dome silhouette HDR halo matching ZoltraakImpactFx outerR
+            if (domeBloom > 0.018F) {
+               float dg = irisFadeGuard(domeBloom);
+               double domeR = (2.4 + Math.pow(progress, 0.48) * 10.0) * 2.55;
+               Vec3 domeHaloCenter = center.add(normal.scale(domeR * 0.16));
+               emitFeatheredRing(
+                  quadVc, mat, domeHaloCenter, camRight, camUp,
+                  Math.max(1.0, domeR - 2.4), domeR, domeR + 2.8, 28,
+                  cr * dg, cg * dg, cb * dg, Mth.clamp(domeBloom * 0.46F, 0.0F, 0.54F)
+               );
+            }
          }
       }
    }
@@ -620,9 +680,9 @@ public final class ZoltraakRenderPass {
       if (raw < 0.0F) return;
 
       boolean black = entity.black();
-      float cr = black ? 0.784F : 0.682F;
-      float cg = black ? 0.427F : 0.886F;
-      float cb = black ? 0.843F : 1.000F;
+      float cr = black ? 0.620F : 0.718F;
+      float cg = black ? 0.780F : 0.922F;
+      float cb = black ? 1.000F : 0.976F;
 
       if (!(entity instanceof ZoltraakBarrageProjectileEntity)) {
          float circle = Mth.clamp(raw / 4.0F, 0.0F, 1.0F) * (1.0F - Mth.clamp((raw - 13.0F) / 10.0F, 0.0F, 1.0F));
@@ -779,12 +839,12 @@ public final class ZoltraakRenderPass {
       float spawnFlashBoost = 1.0F + 0.75F * (float) Math.exp(-(flashNorm * flashNorm));
       float guard = irisFadeGuard(alpha);
 
-      float cr = (black ? 0.784F : 0.682F) * guard;
-      float cg = (black ? 0.427F : 0.886F) * guard;
-      float cb = (black ? 0.843F : 1.000F) * guard;
-      float haloR = (black ? 0.541F : 0.302F) * guard;
-      float haloG = (black ? 0.169F : 0.651F) * guard;
-      float haloB = (black ? 0.886F : 1.000F) * guard;
+      float cr = (black ? 0.660F : 0.718F) * guard;
+      float cg = (black ? 0.860F : 0.922F) * guard;
+      float cb = (black ? 1.000F : 0.976F) * guard;
+      float haloR = (black ? 0.460F : 0.302F) * guard;
+      float haloG = (black ? 0.480F : 0.651F) * guard;
+      float haloB = (black ? 0.860F : 1.000F) * guard;
 
       VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
 
@@ -1208,7 +1268,8 @@ public final class ZoltraakRenderPass {
             && mc.options != null
             && entity.casterId() == mc.player.getId()
             && mc.getCameraEntity() == mc.player
-            && mc.options.getCameraType().isFirstPerson();
+            && mc.options.getCameraType().isFirstPerson()
+            && !CinematicRigController.isPlaying();
          if (!first || entity.mode() != ZoltraakMode.SINGLE) {
             return INACTIVE;
          }

@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Configuration Guide
 
-> **Version:** `3.0.0` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `111` (`34` Client + `77` Common/Server)
+> **Version:** `3.0.0` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `112` (`35` Client + `77` Common/Server)
 >
 > A complete, player-friendly guide to every configuration option in **Zoltraak: Cinematic Edition**, including ready-to-use presets for low-end PCs, Iris/Oculus shaderpacks, anti-griefing SMP servers, and eye comfort.
 
@@ -12,10 +12,10 @@ This mod splits its settings into **two separate TOML files** inside `.minecraft
 
 | Config File | What It Controls | How to Edit | Takes Effect |
 | :--- | :--- | :--- | :--- |
-| **`zoltraak_cinematic-client.toml`**<br>*(34 options — Per-Player Visuals & Audio)* | Spell glow, black hole shader quality, first-person barrier/circle views, cutscenes, camera shake, flashes, Explosion particles, mod volume | Press **`\` (Backslash)** in-game, open **Mods → Zoltraak → Config**, or open **Video Settings → Zoltraak** (**Sodium** / **Embeddium**) | **Instantly in real time** (no restart required; affects only your screen) |
+| **`zoltraak_cinematic-client.toml`**<br>*(35 options — Per-Player Visuals & Audio)* | Spell glow, black hole shader quality, first-person barrier/circle/beam views, cutscenes, camera shake, flashes, Explosion particles, mod volume | Press **`\` (Backslash)** in-game, open **Mods → Zoltraak → Config**, or open **Video Settings → Zoltraak** (**Sodium** / **Embeddium**) | **Instantly in real time** (no restart required; affects only your screen) |
 | **`zoltraak_cinematic-common.toml`**<br>*(77 options — Gameplay & Server Balance)* | Spell damage, ranges, charge timing, blast radii, PvP multiplier, per-dimension spell/ultimate/flight blacklists, active Ultimate caps, optional block breaking & penetration depth, Flight mana scaling, Barrier HP, Qual boss stats, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | **Live-reloaded & auto-synced (24 client-relevant fields)** to remote SMP clients on join and file save *(swap held slot once to refresh Frieren's Staff modifiers)* |
 
-> **Tip:** If the default `\` key does not work on your keyboard layout, rebind **Open Zoltraak Settings** under **Options → Controls → Key Binds** (*Zoltraak: Cinematic Edition* category), or adjust all 34 client options directly inside **Options → Video Settings** when using **Sodium** (NeoForge) or **Embeddium** (Forge).
+> **Tip:** If the default `\` key does not work on your keyboard layout, rebind **Open Zoltraak Settings** under **Options → Controls → Key Binds** (*Zoltraak: Cinematic Edition* category), or adjust all 35 client options directly inside **Options → Video Settings** when using **Sodium** (NeoForge) or **Embeddium** (Forge).
 
 ---
 
@@ -74,11 +74,11 @@ Not sure where to start? Pick the preset that matches your setup:
 
 ---
 
-## 3. Client Config Reference (`zoltraak_cinematic-client.toml` — 34 Options)
+## 3. Client Config Reference (`zoltraak_cinematic-client.toml` — 35 Options)
 
 All options below can be edited live in-game via **`\`**, **Mods → Zoltraak → Config**, or **Sodium / Embeddium Video Settings**.
 
-### 3.1 `[visuals]` — First-Person Views, Camera & Screen FX (10 Options)
+### 3.1 `[visuals]` — First-Person Views, Camera & Screen FX (11 Options)
 *(Located in the **Barrier** and **Camera** tabs in-game)*
 
 | TOML Key | Default | Range / Values | Description |
@@ -87,6 +87,7 @@ All options below can be edited live in-game via **`\`**, **Mods → Zoltraak �
 | `barrierOpacity` | `0.35` | `0.0` – `1.0` | First-person barrier opacity (`0.0` = barely visible until struck, `1.0` = full opacity). |
 | `circleView` | `"CENTER_FADE"` | `CENTER_FADE`, `MINIMAL`, `EDGE_ONLY`, `FULL` | Controls how your own **Zoltraak magic circle** renders in first-person to keep aiming unobstructed. |
 | `circleOpacity` | `0.45` | `0.0` – `1.0` | First-person magic circle opacity. |
+| `firstPersonBeamStyle` | `"STAFF_BEAM"` | `STAFF_BEAM`, `WORLD_POV`, `OVER_SHOULDER` | Controls how your own **Standard / Corrupted Zoltraak beam** is framed in first-person:<br>• `STAFF_BEAM` *(Default)*: Fires from your right-hand staff with true constant-radius 3D perspective tapering cleanly toward your crosshair/horizon<br>• `WORLD_POV`: Uses the exact world-space magic circle & full-scale beam centered ahead of you with subtle near-mouth sightline clarity<br>• `OVER_SHOULDER`: Smoothly pulls the camera behind your right shoulder during casting so you see your character, full magic circle, and beam, preserving your own FOV |
 | `screenFlash` | `true` | `true` / `false` | Enables brief bright screen flashes on Zoltraak discharges and major explosions *(turn off if sensitive to flashes)*. |
 | `flashStrength` | `1.0` | `0.0` – `1.0` | Intensity multiplier for screen flash overlays (`0.5` = half brightness). |
 | `cameraShake` | `true` | `true` / `false` | Enables recoil kickback and harmonic camera shake on beams, barrages, and explosions. |

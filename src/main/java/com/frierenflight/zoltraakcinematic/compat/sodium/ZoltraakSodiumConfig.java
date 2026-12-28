@@ -87,6 +87,30 @@ public class ZoltraakSodiumConfig implements ConfigEntryPoint {
         }
     }
 
+    public enum FirstPersonBeamStyle {
+        STAFF_BEAM("staff_beam"),
+        WORLD_POV("world_pov"),
+        OVER_SHOULDER("over_shoulder");
+
+        private final String key;
+
+        FirstPersonBeamStyle(String key) {
+            this.key = key;
+        }
+
+        public Component label() {
+            return Component.translatable("config.zoltraak_cinematic.fp_beam_style." + this.key);
+        }
+
+        public Component description() {
+            return Component.translatable("config.zoltraak_cinematic.fp_beam_style." + this.key + ".desc");
+        }
+
+        public static FirstPersonBeamStyle fromConfig(String raw) {
+            return FirstPersonBeamStyle.valueOf(ZoltraakCinematicClientConfig.normalizeFirstPersonBeamStyle(raw));
+        }
+    }
+
     private static String canonicalViewName(String raw) {
         if (raw == null) {
             return "CENTER_FADE";
@@ -238,7 +262,21 @@ public class ZoltraakSodiumConfig implements ConfigEntryPoint {
                                                 ZoltraakCinematicClientConfig.CIRCLE_OPACITY.set(val / 100.0d);
                                             }
                                         },
-                                        () -> snapToRange(ZoltraakCinematicClientConfig.getCircleOpacity() * 100.0f, 0, 100, 5))))
+                                        () -> snapToRange(ZoltraakCinematicClientConfig.getCircleOpacity() * 100.0f, 0, 100, 5)))
+                        .addOption(builder.createEnumOption(id("fp_beam_style"), FirstPersonBeamStyle.class)
+                                .setName(Component.translatable("config.zoltraak_cinematic.option.fp_beam_style"))
+                                .setTooltip(FirstPersonBeamStyle::description)
+                                .setElementNameProvider(FirstPersonBeamStyle::label)
+                                .setImpact(OptionImpact.LOW)
+                                .setStorageHandler(STORAGE)
+                                .setDefaultValue(FirstPersonBeamStyle.STAFF_BEAM)
+                                .setBinding(
+                                        val -> {
+                                            if (ZoltraakCinematicClientConfig.SPEC.isLoaded()) {
+                                                ZoltraakCinematicClientConfig.FIRST_PERSON_BEAM_STYLE.set(val.name());
+                                            }
+                                        },
+                                        () -> FirstPersonBeamStyle.fromConfig(ZoltraakCinematicClientConfig.getFirstPersonBeamStyle()))))
                 .addOptionGroup(builder.createOptionGroup()
                         .setName(Component.translatable("config.zoltraak_cinematic.group.camera"))
                         .addOption(builder.createBooleanOption(id("camera_shake"))

@@ -11,7 +11,72 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class ZoltraakCutscenes {
 
+    public static final int OVER_SHOULDER_PRIORITY = 8;
+
     private ZoltraakCutscenes() {}
+
+    /** Builds and submits a snappy over-the-shoulder pullback for Standard/Corrupted Zoltraak when OVER_SHOULDER mode is chosen. */
+    public static void playSingleOverShoulder(LivingEntity caster, ZoltraakCinematicBeamEntity beam) {
+        CameraRigFrame rig = CameraRigFrame.custom(
+                pt -> caster != null && caster.isAlive() ? caster.getEyePosition(pt) : beam.visualOrigin(pt),
+                pt -> caster != null && caster.isAlive() ? caster.getPosition(pt) : beam.visualOrigin(pt).subtract(0.0, 1.62, 0.0),
+                pt -> {
+                    Vec3 dir = beam.visualDirection(pt);
+                    Vec3 flat = new Vec3(dir.x, 0.0, dir.z);
+                    return flat.lengthSqr() < 1.0E-4 ? new Vec3(0.0, 0.0, 1.0) : flat.normalize();
+                },
+                pt -> {
+                    Vec3 eye = caster != null && caster.isAlive() ? caster.getEyePosition(pt) : beam.visualOrigin(pt);
+                    Vec3 dir = beam.visualDirection(pt);
+                    Vec3 safeDir = dir.lengthSqr() > 1.0E-4 ? dir.normalize() : new Vec3(0.0, 0.0, 1.0);
+                    return eye.add(safeDir.scale(42.0));
+                }
+        );
+        CinematicRigController.submitOrReplaceSamePriority(overShoulderZoltraakTrack(rig, beam.chargeTicks()));
+    }
+
+    /**
+     * Smoothly pulls the camera behind the caster's right shoulder during charge + discharge so the player
+     * sees their full character model, held staff, monumental magic circle, and full-scale 3D beam at all pitch angles,
+     * preserving the player's own FOV setting ({@code fovDeg = 0.0f}).
+     */
+    public static CameraTrack overShoulderZoltraakTrack(CameraRigFrame rig, int chargeTicks) {
+        int chargeDur = Math.max(8, Math.min(30, chargeTicks));
+        return CameraTrack.builder(rig, OVER_SHOULDER_PRIORITY)
+                .fadeEnvelope(4, 7)
+                .bypassCutsceneToggle(true)
+                // Phase 1: Smooth over-the-shoulder framing following live aim during charge-up
+                .addCutPhase(chargeDur, (r, pt, k) -> {
+                    float e = CameraRigFrame.smoothHermite(k);
+                    Vec3 eye = r.eye(pt);
+                    Vec3 lookTarget = r.target(pt);
+                    Vec3 toTarget = lookTarget.subtract(eye);
+                    Vec3 aimDir = toTarget.lengthSqr() > 1.0E-4 ? toTarget.normalize() : r.flatForward(pt);
+                    Vec3 right = aimDir.cross(new Vec3(0.0, 1.0, 0.0));
+                    right = right.lengthSqr() < 0.01 ? r.flatRight(pt) : right.normalize();
+                    Vec3 up = right.cross(aimDir).normalize();
+                    double back = Mth.lerp(e, -2.05, -2.40);
+                    double side = Mth.lerp(e, 0.86, 0.96);
+                    double lift = Mth.lerp(e, 0.34, 0.42);
+                    Vec3 camPos = eye.add(aimDir.scale(back)).add(right.scale(side)).add(up.scale(lift));
+                    return CameraTransform.aimAt(camPos, lookTarget, 0.0f, Mth.lerp(e, 0.0f, -0.55f));
+                })
+                // Phase 2: Subtle discharge recoil pullback holding the full beam silhouette, then gliding back to 1st-person
+                .addBlendedPhase(20, 3, (r, pt, k) -> {
+                    float e = CameraRigFrame.smoothHermite(k);
+                    Vec3 eye = r.eye(pt);
+                    Vec3 lookTarget = r.target(pt);
+                    Vec3 toTarget = lookTarget.subtract(eye);
+                    Vec3 aimDir = toTarget.lengthSqr() > 1.0E-4 ? toTarget.normalize() : r.flatForward(pt);
+                    Vec3 right = aimDir.cross(new Vec3(0.0, 1.0, 0.0));
+                    right = right.lengthSqr() < 0.01 ? r.flatRight(pt) : right.normalize();
+                    Vec3 up = right.cross(aimDir).normalize();
+                    double back = Mth.lerp(e, -2.45, -2.72);
+                    Vec3 camPos = eye.add(aimDir.scale(back)).add(right.scale(0.96)).add(up.scale(0.42));
+                    return CameraTransform.aimAt(camPos, lookTarget, 0.0f, Mth.lerp(e, -0.85f, 0.0f));
+                })
+                .build();
+    }
 
     /** Builds and submits the 4-phase Great Zoltraak camera sequence to {@link CinematicRigController}. */
     public static void playGreatZoltraak(LivingEntity caster, ZoltraakCinematicBeamEntity beam) {

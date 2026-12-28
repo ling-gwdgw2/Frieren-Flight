@@ -31,6 +31,7 @@ public final class CameraTrack {
         private int cursorTick = 0;
         private int fadeInTicks = 3;
         private int fadeOutTicks = 10;
+        private boolean bypassCutsceneToggle = false;
 
         private Builder(CameraRigFrame rig, int priority) {
             this.rig = rig;
@@ -40,6 +41,12 @@ public final class CameraTrack {
         public Builder fadeEnvelope(int fadeInTicks, int fadeOutTicks) {
             this.fadeInTicks = Math.max(0, fadeInTicks);
             this.fadeOutTicks = Math.max(1, fadeOutTicks);
+            return this;
+        }
+
+        /** Allows an explicitly selected gameplay camera mode (e.g. Over-Shoulder) to run independently of Gargantua cutscenes. */
+        public Builder bypassCutsceneToggle(boolean value) {
+            this.bypassCutsceneToggle = value;
             return this;
         }
 
@@ -58,7 +65,7 @@ public final class CameraTrack {
         }
 
         public CameraTrack build() {
-            return new CameraTrack(rig, priority, Math.max(1, cursorTick), fadeInTicks, fadeOutTicks, List.copyOf(phases));
+            return new CameraTrack(rig, priority, Math.max(1, cursorTick), fadeInTicks, fadeOutTicks, bypassCutsceneToggle, List.copyOf(phases));
         }
     }
 
@@ -73,6 +80,7 @@ public final class CameraTrack {
     private final int durationTicks;
     private final int fadeInTicks;
     private final int fadeOutTicks;
+    private final boolean bypassCutsceneToggle;
     private final List<Phase> phases;
 
     private int elapsedTicks = 0;
@@ -87,6 +95,7 @@ public final class CameraTrack {
             int durationTicks,
             int fadeInTicks,
             int fadeOutTicks,
+            boolean bypassCutsceneToggle,
             List<Phase> phases
     ) {
         this.rig = rig;
@@ -94,11 +103,25 @@ public final class CameraTrack {
         this.durationTicks = durationTicks;
         this.fadeInTicks = fadeInTicks;
         this.fadeOutTicks = fadeOutTicks;
+        this.bypassCutsceneToggle = bypassCutsceneToggle;
         this.phases = phases;
     }
 
     public int priority() {
         return priority;
+    }
+
+    public int durationTicks() {
+        return durationTicks;
+    }
+
+    public boolean bypassesCutsceneToggle() {
+        return bypassCutsceneToggle;
+    }
+
+    /** Starts directly past fade-in when seamlessly refreshing an already-active over-the-shoulder track. */
+    void startAlreadyFadedIn() {
+        this.elapsedTicks = Math.min(this.fadeInTicks, Math.max(0, this.durationTicks - 1));
     }
 
     public boolean isComplete() {

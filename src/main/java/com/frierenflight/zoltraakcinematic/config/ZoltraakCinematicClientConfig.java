@@ -21,6 +21,7 @@ public class ZoltraakCinematicClientConfig {
     public static final ModConfigSpec.DoubleValue BARRIER_OPACITY;
     public static final ModConfigSpec.ConfigValue<String> CIRCLE_VIEW;
     public static final ModConfigSpec.DoubleValue CIRCLE_OPACITY;
+    public static final ModConfigSpec.ConfigValue<String> FIRST_PERSON_BEAM_STYLE;
 
     // Shaders & Effects
     public static final ModConfigSpec.ConfigValue<String> HOLE_QUALITY;
@@ -109,6 +110,14 @@ public class ZoltraakCinematicClientConfig {
         CIRCLE_OPACITY = builder
                 .comment("First-person Zoltraak magic circle opacity (0.0 = nearly hidden, 1.0 = full strength).")
                 .defineInRange("circleOpacity", 0.45d, 0.0d, 1.0d);
+
+        FIRST_PERSON_BEAM_STYLE = builder
+                .comment("How your own Standard/Corrupted Zoltraak beam is framed in first-person view.",
+                         "Values: STAFF_BEAM, WORLD_POV, OVER_SHOULDER",
+                         "  STAFF_BEAM    - Fires from your right-hand staff with true constant-radius 3D perspective tapering cleanly to your crosshair.",
+                         "  WORLD_POV     - True world-space circle and full-size beam centered in front of you with subtle near-mouth sightline clarity.",
+                         "  OVER_SHOULDER - Smoothly pulls the camera over your right shoulder while firing so you see your character, full magic circle, and beam.")
+                .define("firstPersonBeamStyle", "STAFF_BEAM");
 
         builder.pop();
 
@@ -271,6 +280,22 @@ public class ZoltraakCinematicClientConfig {
     /** First-person Zoltraak magic circle opacity clamped to [0.0, 1.0]. */
     public static float getCircleOpacity() {
         return clampedUnitFloat(CIRCLE_OPACITY, 0.45F);
+    }
+
+    /** Normalized first-person Zoltraak beam framing style: STAFF_BEAM, WORLD_POV, or OVER_SHOULDER. */
+    public static String getFirstPersonBeamStyle() {
+        return SPEC.isLoaded() ? normalizeFirstPersonBeamStyle(FIRST_PERSON_BEAM_STYLE.get()) : "STAFF_BEAM";
+    }
+
+    public static String normalizeFirstPersonBeamStyle(String raw) {
+        if (raw == null) {
+            return "STAFF_BEAM";
+        }
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
+            case "WORLD_POV", "WORLD", "CENTER" -> "WORLD_POV";
+            case "OVER_SHOULDER", "SHOULDER", "THIRD_PERSON" -> "OVER_SHOULDER";
+            default -> "STAFF_BEAM";
+        };
     }
 
     public static String normalizeViewMode(String raw) {

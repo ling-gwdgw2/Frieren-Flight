@@ -2,9 +2,12 @@
 package com.frierenflight.zoltraakcinematic.client.renderer;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
+import com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController;
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
 import com.frierenflight.zoltraakcinematic.entity.IZoltraakVisualEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakMode;
 import com.frierenflight.zoltraakcinematic.logic.SpellMath;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
@@ -21,6 +24,19 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntity> extends EntityRenderer<T> {
+
+   private static final int SHOCK_RING_SEGS = 44;
+   private static final float[] RING44_COS = new float[SHOCK_RING_SEGS + 1];
+   private static final float[] RING44_SIN = new float[SHOCK_RING_SEGS + 1];
+
+   static {
+      for (int i = 0; i <= SHOCK_RING_SEGS; i++) {
+         double a = i * (Math.PI * 2.0 / SHOCK_RING_SEGS);
+         RING44_COS[i] = (float) Math.cos(a);
+         RING44_SIN[i] = (float) Math.sin(a);
+      }
+   }
+
    public BlackZoltraakRenderer(Context c) {
       super(c);
       this.shadowRadius = 0.0F;
@@ -53,31 +69,25 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       float t = e.age(partial);
       float shot = t - 14.0F;
       Minecraft mc = Minecraft.getInstance();
-      boolean first = mc.player != null && e.casterId() == mc.player.getId() && mc.getCameraEntity() == mc.player && mc.options.getCameraType().isFirstPerson();
+      boolean first = mc.player != null
+         && e.casterId() == mc.player.getId()
+         && mc.getCameraEntity() == mc.player
+         && mc.options.getCameraType().isFirstPerson()
+         && !CinematicRigController.isPlaying();
       Vec3 origin = e.visualOrigin(partial);
       Vec3 dir = e.visualDirection(partial);
       Vec3 u = dir.cross(new Vec3(0.0, 1.0, 0.0));
-      if (u.lengthSqr() < 0.01) {
-         u = new Vec3(1.0, 0.0, 0.0);
-      } else {
-         u = u.normalize();
-      }
-
+      u = u.lengthSqr() < 0.01 ? new Vec3(1.0, 0.0, 0.0) : u.normalize();
       Vec3 v = u.cross(dir).normalize();
+
       Vec3 offset = origin.subtract(e.getPosition(partial));
       pose.pushPose();
       pose.translate(offset.x, offset.y, offset.z);
       Matrix4f mat = pose.last().pose();
       Vec3 camera = this.entityRenderDispatcher.camera.getPosition().subtract(origin);
-      Vec3 side = dir.cross(camera);
-      if (side.lengthSqr() < 1.0E-4) {
-         side = u;
-      } else {
-         side = side.normalize();
-      }
-
       Vec3 camRight = new Vec3(new Vector3f(1.0F, 0.0F, 0.0F).rotate(this.entityRenderDispatcher.cameraOrientation()));
       Vec3 camUp = new Vec3(new Vector3f(0.0F, 1.0F, 0.0F).rotate(this.entityRenderDispatcher.cameraOrientation()));
+
       float circleAlpha = SpellMath.animeResidualCircleAlpha(rawAge, shot);
       if (e.mode() == ZoltraakMode.RAPID) {
          circleAlpha = 0.72F * ease(t / 4.0F) * (1.0F - ease((shot - 2.0F) / 8.0F));
@@ -85,38 +95,56 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
 
       double radius = (e.mode() == ZoltraakMode.LARGE ? 6.2 : (e.mode() == ZoltraakMode.RAPID ? 1.15 : 1.85 * e.scale())) * SpellMath.animeCircleSnapScale(rawAge, chargeTicks);
       ZoltraakRenderPass.FirstPersonCircleView fpCircle = ZoltraakRenderPass.FirstPersonCircleView.resolve(e);
-      if (first && e.mode() == ZoltraakMode.SINGLE) {
-         radius *= fpCircle.radiusScale();
-      }
-
       if (first && e.mode() == ZoltraakMode.RAPID) {
          radius *= 0.6;
       }
 
-      Vec3 primaryCenter = dir.scale(first && e.mode() == ZoltraakMode.SINGLE ? fpCircle.offsetForward() : 0.03);
+      Vec3 primaryCenter = dir.scale(0.03);
+      Vec3 beamDir = dir;
+      Vec3 beamU = u;
+      Vec3 beamV = v;
+      double head = (e.fired() && shot >= 0.0F) ? Math.min(e.length(), e.beamFront(partial)) : 0.0;
+      double halfWidthBase = 1.78;
+      double fpMuzzleScale = e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2MuzzleSizeScale() : (first ? 0.56 : 1.0);
+      float fpComfortFade = 0.0F;
+
+      if (first && e.mode() == ZoltraakMode.SINGLE) {
+         ZoltraakRenderer.FirstPersonBeamFrame fpFrame = ZoltraakRenderer.resolveFirstPersonBeamFrame(
+            e, partial, shot, origin, dir, u, v, camera, camRight, camUp, fpCircle
+         );
+         primaryCenter = fpFrame.primaryCenter();
+         beamDir = fpFrame.beamDir();
+         beamU = fpFrame.beamU();
+         beamV = fpFrame.beamV();
+         head = fpFrame.beamHead();
+         radius *= fpFrame.circleRadiusScale();
+         halfWidthBase = fpFrame.beamHalfWidthBase();
+         fpMuzzleScale = fpFrame.muzzleSizeScale();
+         fpComfortFade = fpFrame.fpComfortFade();
+      }
+
+      Vec3 side = beamDir.cross(camera.subtract(primaryCenter));
+      side = side.lengthSqr() < 1.0E-4 ? beamU : side.normalize();
+
       float tremor = SpellMath.animeAnticipationTremor(rawAge, chargeTicks);
       Vec3 circleCenter = primaryCenter;
       if (tremor > 0.001F && !fpCircle.reduceVisuals()) {
-         double jitU = (Math.sin(rawAge * 29.0) * 0.024 + Math.cos(rawAge * 47.0) * 0.015) * tremor * e.scale();
-         double jitV = (Math.cos(rawAge * 33.0) * 0.024 + Math.sin(rawAge * 53.0) * 0.015) * tremor * e.scale();
-         circleCenter = primaryCenter.add(u.scale(jitU)).add(v.scale(jitV));
+         double jitU = (Math.sin(rawAge * 29.0) * 0.022 + Math.cos(rawAge * 47.0) * 0.014) * tremor * e.scale();
+         double jitV = (Math.cos(rawAge * 33.0) * 0.022 + Math.sin(rawAge * 53.0) * 0.014) * tremor * e.scale();
+         circleCenter = primaryCenter.add(beamU.scale(jitU)).add(beamV.scale(jitV));
       }
       double snapRot = SpellMath.animeCircleSnapRotation(rawAge) / 0.38;
-      boolean viewedFromBehind = camera.subtract(primaryCenter).dot(dir) < 0.0;
+      boolean viewedFromBehind = camera.subtract(primaryCenter).dot(beamDir) < 0.0;
       float charge = ease(t / 14.0F);
       float widthScale = e.fired() && shot >= 0.0F ? SpellMath.animeBeamWidthScale(shot) : 0.0F;
       float energy = e.fired() && shot >= 0.0F ? SpellMath.animeBeamEnergy(shot) : 0.0F;
-      float muzzle = shot < 0.0F ? charge * (0.85F + 0.25F * tremor) : Math.max((float)Math.exp(-Math.max(0.0F, shot) * 0.28), energy * 0.85F);
-      double head = (e.fired() && shot >= 0.0F) ? Math.min(fpCircle.maxBeamReach(e.length()), e.beamFront(partial)) : 0.0;
-      double halfWidth = (first ? 1.12 : 1.55) * e.scale() * Math.max(0.18F, widthScale);
-      double startAdvance = fpCircle.reduceVisuals() ? Math.min(0.24, head * 0.35) : (first ? 0.50 : 0.06);
-      boolean hasBeam = e.fired() && shot >= 0.0F && head > 0.0 && energy > 0.0F && widthScale > 0.005F;
-      boolean canDrawBeamQuad = hasBeam && head > startAdvance + 0.05;
+      float muzzle = shot < 0.0F ? charge * (0.85F + 0.25F * tremor) : Math.max((float) Math.exp(-Math.max(0.0F, shot) * 0.28), energy * 0.85F);
+      double widthMult = e.scale() * Math.max(0.18F, widthScale);
+      double halfWidth = halfWidthBase * widthMult;
+      boolean hasBeam = e.fired() && shot >= 0.0F && head > 0.05 && energy > 0.0F && widthScale > 0.005F;
 
-      // When viewed from behind (including first-person), render translucent/additive Dark Beam BEFORE BLACK_CIRCLE
-      // so the farther Void Core never paints over the closer magic circle.
-      if (viewedFromBehind && canDrawBeamQuad) {
-         emitTwoPassDarkBeam(buffers, mat, primaryCenter, dir, u, v, side, camera, startAdvance, head, halfWidth, t, energy);
+      if (viewedFromBehind && hasBeam) {
+         emitTwoPassAnalyticDarkBeam(buffers, mat, primaryCenter, beamDir, beamU, beamV, camera, fpComfortFade, head, halfWidth, t, energy);
       }
 
       float drawnCircleAlpha = circleAlpha * (e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2CircleAlphaScale() : 1.0F);
@@ -124,116 +152,116 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          float stageT = ProceduralMagicCircleEmitter.singleStageT(rawAge, chargeTicks, shot);
          VertexConsumer b = buffers.getBuffer(ZoltraakRenderTypes.BLACK_CIRCLE);
          ProceduralMagicCircleEmitter.emit3DStack(
-            b, mat, circleCenter, dir, u, v,
+            b, mat, circleCenter, beamDir, beamU, beamV,
             radius, snapRot, stageT, drawnCircleAlpha, true,
             first && e.mode() == ZoltraakMode.SINGLE, false, fpCircle, viewedFromBehind
          );
          flush(buffers, ZoltraakRenderTypes.BLACK_CIRCLE);
       }
 
-      // Muzzle flash: Additive Electric Violet/Orchid/Crimson rays FIRST, then Normal-Blend Void Black singularity (#050208) ON TOP
-      double muzzleSizeScale = e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2MuzzleSizeScale() : (first ? 0.72 : 1.0);
+      // Muzzle flash: Additive Cold Indigo-Periwinkle & Ice-Cyan rays FIRST, then Normal-Blend Void Black singularity (#05030A) ON TOP
+      double muzzleSizeScale = fpMuzzleScale;
       muzzle *= e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2MuzzleAlphaScale() : (first ? 0.75F : 1.0F);
       if (muzzle > 0.003F && muzzleSizeScale > 0.01) {
-         double size = (0.17 + charge * 0.35 + (shot >= 0.0F ? 0.6 * Math.exp(-shot * 0.22) : 0.0)) * muzzleSizeScale * e.scale();
+         double size = (0.17 + charge * 0.35 + (shot >= 0.0F ? 0.56 * Math.exp(-shot * 0.24) : 0.0)) * muzzleSizeScale * e.scale();
+         boolean lensFlares = ZoltraakCinematicClientConfig.isLensFlaresEnabled();
 
-         // 1. Additive Electric Violet (#8A2BE2), Bright Orchid (#C86DD7), and Crimson-Magenta (#99004D) rays & outer halo
          VertexConsumer addGlow = buffers.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
          if (shot >= 0.0F) {
-            quad(addGlow, mat, primaryCenter, camRight.scale(size * 2.35), camUp.scale(size * 2.35), 0.361F, 0.086F, 0.306F, muzzle * 0.42F);
-            quad(addGlow, mat, primaryCenter.add(dir.scale(0.035)), camRight.scale(size * 1.15), camUp.scale(size * 1.15), 0.541F, 0.169F, 0.886F, muzzle * 0.72F);
-            if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-               quad(addGlow, mat, primaryCenter.add(dir.scale(0.04)), camRight.scale(size * 3.5), camUp.scale(size * 0.14), 0.784F, 0.427F, 0.843F, muzzle * 0.76F);
-               quad(addGlow, mat, primaryCenter.add(dir.scale(0.04)), camRight.scale(size * 0.11), camUp.scale(size * 2.0), 0.600F, 0.000F, 0.302F, muzzle * 0.58F);
+            quad(addGlow, mat, primaryCenter, camRight.scale(size * 2.15), camUp.scale(size * 2.15), 0.153F, 0.310F, 0.522F, muzzle * 0.42F);
+            quad(addGlow, mat, primaryCenter.add(beamDir.scale(0.035)), camRight.scale(size * 1.05), camUp.scale(size * 1.05), 0.502F, 0.447F, 0.820F, muzzle * 0.70F);
+            if (lensFlares) {
+               quad(addGlow, mat, primaryCenter.add(beamDir.scale(0.04)), camRight.scale(size * 3.1), camUp.scale(size * 0.12), 0.718F, 0.922F, 0.976F, muzzle * 0.78F);
+               quad(addGlow, mat, primaryCenter.add(beamDir.scale(0.04)), camRight.scale(size * 0.09), camUp.scale(size * 1.8), 0.502F, 0.447F, 0.820F, muzzle * 0.58F);
             }
          } else {
-            // Condensing abyssal accretion aura + 4-point violet/crimson glint compressing tightly right before discharge
             float pinch = 1.0F - 0.30F * tremor;
-            Vec3 focalPos = circleCenter.add(dir.scale(0.025));
-            quad(addGlow, mat, focalPos, camRight.scale(size * 0.95 * pinch), camUp.scale(size * 0.95 * pinch), 0.541F, 0.169F, 0.886F, muzzle * (0.52F + 0.28F * tremor));
-            if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled() && charge > 0.22F) {
-               double glintLen = size * (1.05 + 0.95 * tremor);
-               double glintW = size * (0.095 - 0.03 * tremor);
-               float glintA = muzzle * (0.42F + 0.48F * tremor);
-               quad(addGlow, mat, focalPos.add(dir.scale(0.008)), camRight.scale(glintLen), camUp.scale(glintW), 0.784F, 0.427F, 0.843F, glintA);
-               quad(addGlow, mat, focalPos.add(dir.scale(0.008)), camRight.scale(glintW), camUp.scale(glintLen * 0.85), 0.600F, 0.000F, 0.302F, glintA * 0.82F);
+            Vec3 focalPos = circleCenter.add(beamDir.scale(0.025));
+            quad(addGlow, mat, focalPos, camRight.scale(size * 0.92 * pinch), camUp.scale(size * 0.92 * pinch), 0.412F, 0.482F, 0.757F, muzzle * (0.54F + 0.28F * tremor));
+            if (lensFlares && charge > 0.22F) {
+               double glintLen = size * (1.02 + 0.92 * tremor);
+               double glintW = size * (0.090 - 0.028 * tremor);
+               float glintA = muzzle * (0.42F + 0.46F * tremor);
+               quad(addGlow, mat, focalPos.add(beamDir.scale(0.008)), camRight.scale(glintLen), camUp.scale(glintW), 0.718F, 0.922F, 0.976F, glintA);
+               quad(addGlow, mat, focalPos.add(beamDir.scale(0.008)), camRight.scale(glintW), camUp.scale(glintLen * 0.84), 0.502F, 0.447F, 0.820F, glintA * 0.82F);
             }
          }
          flush(buffers, ZoltraakRenderTypes.ZOL_GLOW);
 
-         // 2. Normal-Blend Pitch Void Black (#050208) Singularity Core ON TOP so muzzle center eats light instead of turning white
          VertexConsumer darkCoreGlow = buffers.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
          if (shot >= 0.0F) {
-            quad(darkCoreGlow, mat, primaryCenter.add(dir.scale(0.055)), camRight.scale(size * 0.62), camUp.scale(size * 0.62), 0.020F, 0.008F, 0.031F, muzzle * 0.94F);
+            quad(darkCoreGlow, mat, primaryCenter.add(beamDir.scale(0.055)), camRight.scale(size * 0.60), camUp.scale(size * 0.60), 0.020F, 0.012F, 0.039F, muzzle * 0.95F);
          } else {
             float pinch = 1.0F - 0.28F * tremor;
-            quad(darkCoreGlow, mat, circleCenter.add(dir.scale(0.04)), camRight.scale(size * 0.44 * pinch), camUp.scale(size * 0.44 * pinch), 0.020F, 0.008F, 0.031F, muzzle * (0.82F + 0.16F * tremor));
+            quad(darkCoreGlow, mat, circleCenter.add(beamDir.scale(0.04)), camRight.scale(size * 0.42 * pinch), camUp.scale(size * 0.42 * pinch), 0.020F, 0.012F, 0.039F, muzzle * (0.82F + 0.16F * tremor));
          }
          flush(buffers, ZoltraakRenderTypes.BLACK_GLOW);
       }
 
-      if (!viewedFromBehind && canDrawBeamQuad) {
-         emitTwoPassDarkBeam(buffers, mat, primaryCenter, dir, u, v, side, camera, startAdvance, head, halfWidth, t, energy);
+      if (!viewedFromBehind && hasBeam) {
+         emitTwoPassAnalyticDarkBeam(buffers, mat, primaryCenter, beamDir, beamU, beamV, camera, fpComfortFade, head, halfWidth, t, energy);
       }
 
       VertexConsumer lines = buffers.getBuffer(ZoltraakRenderTypes.LIGHT);
 
       if (drawnCircleAlpha > 0.001F) {
          ProceduralMagicCircleEmitter.emitFloatingSparks(
-            lines, mat, circleCenter, dir, u, v, side,
+            lines, mat, circleCenter, beamDir, beamU, beamV, side,
             radius, rawAge, ProceduralMagicCircleEmitter.singleStageT(rawAge, chargeTicks, shot), drawnCircleAlpha, true, fpCircle
          );
       }
 
       if (shot < 0.0F) {
-         // Charge convergence: swirling 3D abyssal mana motes, 4-point violet/crimson sparkles & inward suction streams
          ZoltraakRenderer.emitChargeConvergenceSpirals(
-            lines, mat, circleCenter, dir, u, v, side, camRight, camUp, rawAge, charge, tremor, e.scale(), fpCircle, first, e.mode(), true,
-            0.541F, 0.169F, 0.886F, 0.784F, 0.427F, 0.843F
+            lines, mat, circleCenter, beamDir, beamU, beamV, side, camRight, camUp, rawAge, charge, tremor, e.scale(), fpCircle, first, e.mode(), true,
+            0.412F, 0.482F, 0.757F, 0.502F, 0.447F, 0.820F
          );
       }
 
-      if (e.fired() && shot >= 0.0F) {
-         if (hasBeam) {
-            Vec3 a = primaryCenter;
-            double outerCylR = halfWidth * 0.31;
+      if (e.fired() && shot >= 0.0F && hasBeam) {
+         Vec3 a = primaryCenter;
+         double localOuterR = halfWidth * 0.31;
 
-            // Layer 4 Dual-Tone Perimeter Sparks orbiting STRICTLY OUTSIDE the Void Black cylinder (never cutting across the black core!)
-            for (int k = 0; k < 10; k++) {
-               double z = (shot * 7.8F + k * 5.83) % Math.max(1.0, head);
-               double r = outerCylR + (0.20 + 0.14 * Math.sin(t * 0.8 + k)) * e.scale();
-               Vec3 radial = ring(u, v, k * 2.4 + t * 0.14, r);
-               // Only emit perimeter sparks along the cylinder silhouette flanks (away from camera-facing center line)
-               double sideAlign = Math.abs(radial.normalize().dot(side));
-               if (sideAlign < 0.48) continue;
-               boolean crimson = (k % 3 == 0);
-               float sr = crimson ? 0.600F : 0.878F;
-               float sg = crimson ? 0.000F : 0.639F;
-               float sb = crimson ? 0.302F : 1.000F;
-               ribbon(
-                  lines, mat,
-                  a.add(dir.scale(Math.max(0.0, z - 2.1))).add(radial),
-                  a.add(dir.scale(z)).add(radial),
-                  side, (crimson ? 0.011F : 0.009F) * e.scale(), energy * 0.68F * (float) sideAlign, sr, sg, sb
-               );
-            }
+         // 8 Restrained dual-tone perimeter speed threads strictly along silhouette flanks (never crossing black core)
+         for (int k = 0; k < 8; k++) {
+            double z = (shot * 8.6F + k * 6.41) % Math.max(1.0, head);
+            double r = localOuterR + (0.14 + 0.07 * Math.sin(t * 0.75 + k)) * e.scale();
+            Vec3 radial = ring(beamU, beamV, k * 2.4 + t * 0.10, r);
+            double sideAlign = Math.abs(radial.normalize().dot(side));
+            if (sideAlign < 0.54) continue;
+            boolean iceAccent = (k % 3 == 0);
+            float sr = iceAccent ? 0.718F : 0.502F;
+            float sg = iceAccent ? 0.922F : 0.447F;
+            float sb = iceAccent ? 0.976F : 0.820F;
+            ribbon(
+               lines, mat,
+               a.add(beamDir.scale(Math.max(0.0, z - 2.4))).add(radial),
+               a.add(beamDir.scale(z)).add(radial),
+               side, (iceAccent ? 0.0085F : 0.0070F) * e.scale(), energy * 0.56F * (float) sideAlign, sr, sg, sb
+            );
+         }
 
-            // Travelling Electric Violet (#8A2BE2) compression shock rings strictly wrapping OUTSIDE the black cylinder
-            for (int k = 0; k < 3; k++) {
-               double z = shot * 3.4 - k * 6.5;
-               if (!(z < 0.35) && !(z > head)) {
-                  double r = outerCylR + (0.24 + Math.max(0.0F, shot - k * 2.0F) * 0.08) * e.scale();
-                  arc(lines, mat, a.add(dir.scale(z)), u, v, r, 0.014F * e.scale(), energy * 0.48F, 0.541F, 0.169F, 0.886F, Math.PI * 2);
+         // Twin razor-thin expanding Ice-Cyan / Periwinkle 3D Mach shock rings flying downrange
+         for (int k = 0; k < 2; k++) {
+            float ringAge = shot - k * 1.8F;
+            double z = ringAge * 4.1;
+            if (ringAge > 0.08F && z > 0.32 && z < head) {
+               float ringFade = (1.0F - ease(ringAge / 9.0F)) * energy;
+               if (ringFade > 0.015F) {
+                  double r = localOuterR + ((first ? 0.16 : 0.22) + ringAge * 0.09) * e.scale();
+                  float rWidth = (0.012F * (1.0F - 0.35F * ease(ringAge / 9.0F))) * e.scale();
+                  fastRing44(lines, mat, a.add(beamDir.scale(z)), beamU, beamV, r, rWidth, ringFade * 0.50F, 0.718F, 0.922F, 0.976F);
                }
             }
          }
       }
 
       float dt = t - e.impactAge();
-      if (e.fired() && e.impact() && dt >= 0.0F && dt < ZoltraakImpactFx.IMPACT_DURATION) {
+      float impactDur = SpellMath.computeZoltraakImpactDuration(e.mode() == ZoltraakMode.LARGE);
+      if (e.fired() && e.impact() && dt >= 0.0F && dt < impactDur) {
          ZoltraakImpactFx.renderImpact(
             buffers, mat, lines, origin, e.end(), e.normal(), u, camera, camRight, camUp,
-            t, dt, e.scale(), true, e.mode() == ZoltraakMode.LARGE
+            t, dt, e.scale(), true, e.mode() == ZoltraakMode.LARGE, impactDur
          );
       } else {
          flush(buffers, ZoltraakRenderTypes.LIGHT);
@@ -243,113 +271,73 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
    }
 
    /**
-    * Renders Qual's 2-Pass MADHOUSE Dark Beam:
-    *   Pass 1 (BLACK_BEAM, Normal Blend): Subtle Deep Indigo shadow veil + True 3D Fresnel Cylinder
-    *     whose facing center is opaque Void Black (#050208) devouring background light.
-    *   Pass 2 (BLACK_BEAM_AURA, Additive Blend): Blazing HDR Electric Violet (#8A2BE2 -> #C86DD7)
-    *     Fresnel Rim + Wide Deep Indigo/Magenta (#2E0854 -> #5C164E) Outer Aura + Voronoi Sparks.
+    * Renders Qual's 2-Pass MADHOUSE Dark Beam using the Infinite-Resolution Analytic 3D Volumetric Ray-Capsule:
+    *   Pass 1 (BLACK_BEAM, Normal Blend, rayMode = 2.0): Exact 3D Fresnel Void Black Core (#050208) + shadow veil.
+    *   Pass 2 (BLACK_BEAM_AURA, Additive Blend, rayMode = 3.0): Razor Electric Violet/Orchid Rim + silky aura.
     */
-   private static void emitTwoPassDarkBeam(
-      MultiBufferSource buffers, Matrix4f mat, Vec3 primaryCenter, Vec3 dir, Vec3 u, Vec3 v, Vec3 side, Vec3 camera,
-      double startAdvance, double head, double halfWidth, float t, float energy
+   private static void emitTwoPassAnalyticDarkBeam(
+      MultiBufferSource buffers, Matrix4f mat, Vec3 beamStart, Vec3 dir, Vec3 u, Vec3 v, Vec3 camera,
+      float fpComfortFade, double head, double halfWidth, float t, float energy
    ) {
-      double tipOver = Math.min(halfWidth * 0.20, (head - startAdvance) * 0.15);
-      Vec3 beamStart = primaryCenter.add(dir.scale(startAdvance));
-      Vec3 beamEnd = primaryCenter.add(dir.scale(head + tipOver));
-      float ageNorm = Mth.clamp(t / 64.0F, 0.0F, 1.0F);
-      double actualLen = Math.max(0.05, head - startAdvance);
+      Vec3 beamEnd = beamStart.add(dir.scale(head));
+      float actualLen = (float) Math.max(0.05, head);
+      Matrix4f mvTotal = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(mat);
+      Vector3f startEye = mvTotal.transformPosition((float) beamStart.x, (float) beamStart.y, (float) beamStart.z, new Vector3f());
+      Vector3f endEye = mvTotal.transformPosition((float) beamEnd.x, (float) beamEnd.y, (float) beamEnd.z, new Vector3f());
 
-      // Pass 1 (Normal Blend): Outer shadow wrap (uv.y 0..1) + 3D Fresnel Void Cylinder (uv.y 2..3)
+      // Pass 1 (Normal Blend): Infinite-Resolution 3D Void Black Cylinder + shadow veil (true constant radius)
+      if (ZoltraakCinematicShaders.blackZoltraak != null) {
+         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamOptions").set(fpComfortFade, actualLen, t, 2.0F);
+         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamStartEye").set(startEye.x, startEye.y, startEye.z, (float) halfWidth);
+         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamEndEye").set(endEye.x, endEye.y, endEye.z, (float) halfWidth);
+      }
       VertexConsumer darkCore = buffers.getBuffer(ZoltraakRenderTypes.BLACK_BEAM);
-      beamQuad(darkCore, mat, beamStart, beamEnd, side.scale(halfWidth), ageNorm, energy, (float) halfWidth, 0.0F);
-      volumeCylinder(darkCore, mat, primaryCenter, dir, u, v, camera, startAdvance, head, halfWidth, t, energy);
+      ZoltraakRenderer.emitBeamBoundingBox(darkCore, mat, beamStart, beamEnd, dir, u, v, camera, halfWidth, actualLen, energy);
       flush(buffers, ZoltraakRenderTypes.BLACK_BEAM);
 
-      // Pass 2 (Additive Blend): Electric Violet Rim + Wide Deep Indigo/Magenta Aura + Voronoi Sparks (uv.y 4..5)
-      if (actualLen > 0.05) {
-         VertexConsumer aura = buffers.getBuffer(ZoltraakRenderTypes.BLACK_BEAM_AURA);
-         beamQuad(aura, mat, beamStart, beamEnd, side.scale(halfWidth * 1.18), ageNorm, energy, (float) (halfWidth * 1.18), 4.0F);
-         flush(buffers, ZoltraakRenderTypes.BLACK_BEAM_AURA);
+      // Pass 2 (Additive Blend): Electric Violet Rim + Silky Stippled Aura strictly outside the Void Core
+      double auraRadius = halfWidth * 1.16;
+      if (ZoltraakCinematicShaders.blackZoltraak != null) {
+         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamOptions").set(fpComfortFade, actualLen, t, 3.0F);
+         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamStartEye").set(startEye.x, startEye.y, startEye.z, (float) auraRadius);
+         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamEndEye").set(endEye.x, endEye.y, endEye.z, (float) auraRadius);
       }
+      VertexConsumer aura = buffers.getBuffer(ZoltraakRenderTypes.BLACK_BEAM_AURA);
+      ZoltraakRenderer.emitBeamBoundingBox(aura, mat, beamStart, beamEnd, dir, u, v, camera, auraRadius, actualLen, energy);
+      flush(buffers, ZoltraakRenderTypes.BLACK_BEAM_AURA);
    }
 
-   /** Emits a smooth 3D Fresnel cylindrical column with rounded hemispherical tip cap (uv.y in [2.0, 3.0]). */
-   private static void volumeCylinder(
-      VertexConsumer b, Matrix4f m, Vec3 anchor, Vec3 axis, Vec3 u, Vec3 v, Vec3 camera,
-      double startZ, double endZ, double halfWidth, float t, float energy
+   private static void fastRing44(
+      VertexConsumer b, Matrix4f m, Vec3 center, Vec3 u, Vec3 v, double r, float width, float alpha, float red, float green, float blue
    ) {
-      double length = endZ - startZ;
-      if (length <= 0.08) {
-         return;
-      }
-      int sides = 48;
-      int bodySegs = 12;
-      int capSegs = 5;
-      float decayPinch = 1.0F - Mth.clamp(energy / 0.72F, 0.0F, 1.0F);
-      double pinchScale = Mth.lerp(decayPinch, 1.0F, 0.56F);
-      double cylRadius = halfWidth * 0.295 * pinchScale;
-      double capRadius = Math.min(cylRadius, length * 0.28);
+      float cx = (float) center.x, cy = (float) center.y, cz = (float) center.z;
+      float ux = (float) u.x, uy = (float) u.y, uz = (float) u.z;
+      float vx = (float) v.x, vy = (float) v.y, vz = (float) v.z;
+      float rf = (float) r;
+      float rc = Mth.clamp(red, 0.0F, 1.0F);
+      float gc = Mth.clamp(green, 0.0F, 1.0F);
+      float bc = Mth.clamp(blue, 0.0F, 1.0F);
+      float ac = Mth.clamp(alpha, 0.0F, 1.0F);
+      float rIn = Math.max(0.01F, rf - width);
+      float rOut = rf + width;
 
-      Vec3[][] rings = new Vec3[bodySegs + capSegs + 1][sides + 1];
-      float[] xs = new float[rings.length];
+      for (int i = 0; i < SHOCK_RING_SEGS; i++) {
+         float c0 = RING44_COS[i], s0 = RING44_SIN[i];
+         float c1 = RING44_COS[i + 1], s1 = RING44_SIN[i + 1];
+         float d0x = ux * c0 + vx * s0, d0y = uy * c0 + vy * s0, d0z = uz * c0 + vz * s0;
+         float d1x = ux * c1 + vx * s1, d1y = uy * c1 + vy * s1, d1z = uz * c1 + vz * s1;
 
-      for (int j = 0; j < rings.length; j++) {
-         double p = Math.min(1.0, (double) j / bodySegs);
-         double z = startZ + length * p;
-         double rad = cylRadius * (0.94 + 0.06 * Math.min(1.0, p * 6.0));
-         if (j > bodySegs) {
-            double a = (j - bodySegs) * (Math.PI * 0.5) / capSegs;
-            z = endZ + capRadius * Math.sin(a);
-            rad = cylRadius * Math.cos(a);
-         }
-         xs[j] = (float) ((z - startZ) / Math.max(length, 0.01));
+         float p0ix = cx + d0x * rIn,  p0iy = cy + d0y * rIn,  p0iz = cz + d0z * rIn;
+         float p0ox = cx + d0x * rOut, p0oy = cy + d0y * rOut, p0oz = cz + d0z * rOut;
+         float p1ix = cx + d1x * rIn,  p1iy = cy + d1y * rIn,  p1iz = cz + d1z * rIn;
+         float p1ox = cx + d1x * rOut, p1oy = cy + d1y * rOut, p1oz = cz + d1z * rOut;
 
-         for (int k = 0; k <= sides; k++) {
-            double ang = k * Math.PI * 2.0 / sides;
-            double ripple = 1.0 + 0.008 * Math.sin(p * 24.0 - t * 0.45 + Math.cos(ang) * 2.0);
-            rings[j][k] = anchor.add(axis.scale(z)).add(ring(u, v, ang, rad * ripple));
-         }
-      }
-
-      float ageNorm = Mth.clamp(t / 64.0F, 0.0F, 1.0F);
-      float spanNorm = Mth.clamp((float) Math.sqrt(Math.max(length, 0.01) / 256.0) + (0.5F / 255.0F), 1.0F / 255.0F, 1.0F);
-      float widthNorm = Mth.clamp((float) halfWidth / 16.0F, 0.0F, 1.0F);
-
-      for (int j = 0; j < rings.length - 1; j++) {
-         for (int k = 0; k < sides; k++) {
-            Vec3 pA = rings[j][k];
-            Vec3 pC = rings[j + 1][k];
-            Vec3 pD = rings[j + 1][k + 1];
-            Vec3 pE = rings[j][k + 1];
-            Vec3 normal = pC.subtract(pA).cross(pE.subtract(pA));
-            Vec3 center = pA.add(pC).add(pD).add(pE).scale(0.25);
-            Vec3 rel = center.subtract(anchor);
-            Vec3 radVec = rel.subtract(axis.scale(rel.dot(axis)));
-            if (normal.dot(radVec) < 0.0) {
-               normal = normal.scale(-1.0);
-            }
-            if (normal.dot(camera.subtract(center)) <= 0.0) {
-               continue;
-            }
-            float y0 = 2.0F + (float) k / sides;
-            float y1 = 2.0F + (float) (k + 1) / sides;
-            tex(b, m, pA, xs[j], y0, ageNorm, spanNorm, widthNorm, energy);
-            tex(b, m, pC, xs[j + 1], y0, ageNorm, spanNorm, widthNorm, energy);
-            tex(b, m, pD, xs[j + 1], y1, ageNorm, spanNorm, widthNorm, energy);
-            tex(b, m, pE, xs[j], y1, ageNorm, spanNorm, widthNorm, energy);
-         }
-      }
-   }
-
-   private static void arc(
-      VertexConsumer b, Matrix4f m, Vec3 center, Vec3 u, Vec3 v, double r, float width, float alpha, float red, float green, float blue, double sweep
-   ) {
-      for (int i = 0; i < 96; i++) {
-         double a = i * sweep / 96.0;
-         double c = (i + 1) * sweep / 96.0;
-         Vec3 p = center.add(ring(u, v, a, r));
-         Vec3 q = center.add(ring(u, v, c, r));
-         ribbon(b, m, p, q, ring(u, v, (a + c) / 2.0, 1.0), width, alpha, red, green, blue);
+         b.addVertex(m, p0ix, p0iy, p0iz).setColor(rc, gc, bc, ac);
+         b.addVertex(m, p0ox, p0oy, p0oz).setColor(rc, gc, bc, ac);
+         b.addVertex(m, p1ox, p1oy, p1oz).setColor(rc, gc, bc, ac);
+         b.addVertex(m, p0ix, p0iy, p0iz).setColor(rc, gc, bc, ac);
+         b.addVertex(m, p1ox, p1oy, p1oz).setColor(rc, gc, bc, ac);
+         b.addVertex(m, p1ix, p1iy, p1iz).setColor(rc, gc, bc, ac);
       }
    }
 
@@ -364,9 +352,9 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       float gc = Mth.clamp(g, 0.0F, 1.0F);
       float bc = Mth.clamp(blue, 0.0F, 1.0F);
       float ac = Mth.clamp(alpha, 0.0F, 1.0F);
-      b.addVertex(m, (float)a.x, (float)a.y, (float)a.z).setColor(rc, gc, bc, ac);
-      b.addVertex(m, (float)c.x, (float)c.y, (float)c.z).setColor(rc, gc, bc, ac);
-      b.addVertex(m, (float)d.x, (float)d.y, (float)d.z).setColor(rc, gc, bc, ac);
+      b.addVertex(m, (float) a.x, (float) a.y, (float) a.z).setColor(rc, gc, bc, ac);
+      b.addVertex(m, (float) c.x, (float) c.y, (float) c.z).setColor(rc, gc, bc, ac);
+      b.addVertex(m, (float) d.x, (float) d.y, (float) d.z).setColor(rc, gc, bc, ac);
    }
 
    private static void quad(VertexConsumer b, Matrix4f m, Vec3 c, Vec3 u, Vec3 v, float r, float g, float blue, float a) {
@@ -376,25 +364,13 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       tex(b, m, c.subtract(u).add(v), 0.0F, 0.0F, r, g, blue, a);
    }
 
-   private static void beamQuad(VertexConsumer b, Matrix4f m, Vec3 a, Vec3 c, Vec3 w, float age, float alpha, float halfWidth, float vOffset) {
-      float actualLen = (float) Math.max(0.05, a.distanceTo(c));
-      float ageNorm = Mth.clamp(age, 0.0F, 1.0F);
-      float spanNorm = Mth.clamp((float) Math.sqrt(actualLen / 256.0F) + (0.5F / 255.0F), 1.0F / 255.0F, 1.0F);
-      float widthNorm = Mth.clamp(halfWidth / 16.0F, 0.0F, 1.0F);
-      tex(b, m, a.subtract(w), 0.0F, vOffset, ageNorm, spanNorm, widthNorm, alpha);
-      tex(b, m, c.subtract(w), 1.0F, vOffset, ageNorm, spanNorm, widthNorm, alpha);
-      tex(b, m, c.add(w), 1.0F, vOffset + 1.0F, ageNorm, spanNorm, widthNorm, alpha);
-      tex(b, m, a.add(w), 0.0F, vOffset + 1.0F, ageNorm, spanNorm, widthNorm, alpha);
-   }
-
    private static void tex(VertexConsumer b, Matrix4f m, Vec3 p, float u, float v, float r, float g, float blue, float a) {
-      b.addVertex(m, (float)p.x, (float)p.y, (float)p.z)
+      b.addVertex(m, (float) p.x, (float) p.y, (float) p.z)
          .setUv(u, v)
          .setColor(Mth.clamp(r, 0.0F, 1.0F), Mth.clamp(g, 0.0F, 1.0F), Mth.clamp(blue, 0.0F, 1.0F), Mth.clamp(a, 0.0F, 1.0F));
    }
 
    private static void flush(MultiBufferSource b, RenderType t) {
-      ZoltraakRenderPass.endBatchWithBloom(b, t,
-         com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getZoltraakGlow());
+      ZoltraakRenderPass.endBatchWithBloom(b, t, ZoltraakCinematicClientConfig.getZoltraakGlow());
    }
 }

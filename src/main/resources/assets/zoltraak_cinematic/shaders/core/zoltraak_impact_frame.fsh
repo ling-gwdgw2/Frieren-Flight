@@ -206,13 +206,13 @@ vec3 computeZoltraakTerrainLight(
 
     // A. Primary Zoltraak / Black Zoltraak / Great Zoltraak Beam, Circle & Impact Lighting
     if (primaryDistFactor > 0.005 && (circlePow + beamPow + impactPow) > 0.01) {
-        vec3 humanCircleCol = vec3(0.320, 0.760, 1.220);
-        vec3 humanBeamCol   = vec3(0.300, 0.560, 1.280);
-        vec3 humanBlastCol  = vec3(0.760, 0.920, 1.380);
+        vec3 humanCircleCol = vec3(0.360, 0.820, 1.240);
+        vec3 humanBeamCol   = vec3(0.300, 0.620, 1.280);
+        vec3 humanBlastCol  = vec3(0.720, 0.940, 1.380);
 
-        vec3 demonCircleCol = vec3(0.780, 0.220, 1.240);
-        vec3 demonBeamCol   = vec3(0.720, 0.160, 1.220);
-        vec3 demonBlastCol  = vec3(1.040, 0.260, 1.180);
+        vec3 demonCircleCol = vec3(0.520, 0.520, 1.260);
+        vec3 demonBeamCol   = vec3(0.460, 0.500, 1.260);
+        vec3 demonBlastCol  = vec3(0.580, 0.680, 1.320);
 
         vec3 circleTint = mix(humanCircleCol, demonCircleCol, isBlack);
         vec3 beamTint   = mix(humanBeamCol, demonBeamCol, isBlack);
@@ -266,7 +266,7 @@ vec3 computeZoltraakTerrainLight(
                 float rNorm = distBeam / max(4.4 * scale, 2.0);
                 float atten = (1.0 / (1.0 + pow(max(rNorm, 1.0e-5), 1.48) * 0.78)) * rangeMask;
                 float nearCore = 1.0 - smoothstep(1.2 * scale, 7.5 * scale, distBeam);
-                vec3 coreShiftCol = mix(beamTint, mix(vec3(0.76, 0.90, 1.32), vec3(0.96, 0.44, 1.24), isBlack), nearCore * 0.42);
+                vec3 coreShiftCol = mix(beamTint, mix(vec3(0.72, 0.92, 1.32), vec3(0.66, 0.86, 1.30), isBlack), nearCore * 0.42);
                 primaryGlow += coreShiftCol * ((lambert + spec) * atten * beamPow * 1.18);
             }
         }
@@ -321,10 +321,10 @@ vec3 computeVolumetricAnimeBloom(
 
     // A. Primary Zoltraak / Black Zoltraak / Great Zoltraak Volumetric Bloom
     if (bloomScale > 0.02 && primaryDistFactor > 0.005 && (circlePow + beamPow + impactPow) > 0.01) {
-        vec3 humanHaloCol   = vec3(0.240, 0.440, 1.000);
-        vec3 humanCoreHalo  = vec3(0.580, 0.840, 1.000);
-        vec3 demonHaloCol   = vec3(0.520, 0.110, 0.880);
-        vec3 demonCoreHalo  = vec3(0.840, 0.320, 0.920);
+        vec3 humanHaloCol   = vec3(0.220, 0.440, 0.960);
+        vec3 humanCoreHalo  = vec3(0.660, 0.900, 1.000);
+        vec3 demonHaloCol   = vec3(0.300, 0.400, 0.880);
+        vec3 demonCoreHalo  = vec3(0.640, 0.840, 1.000);
 
         vec3 outerTint = mix(humanHaloCol, demonHaloCol, isBlack);
         vec3 innerTint = mix(humanCoreHalo, demonCoreHalo, isBlack);
@@ -358,7 +358,7 @@ vec3 computeVolumetricAnimeBloom(
             float fpFade = mix(1.0, smoothstep(0.6, 2.4, sCirc) * 0.55, fpReduce);
             float cHaloR = 2.65 * scale;
             float cGlow = exp(-dCirc / max(cHaloR, 0.35)) * 0.24;
-            vec3 circCol = mix(vec3(0.260, 0.720, 1.000), vec3(0.660, 0.200, 0.960), isBlack);
+            vec3 circCol = mix(vec3(0.360, 0.820, 1.000), vec3(0.502, 0.560, 0.960), isBlack);
             primaryBloom += circCol * (cGlow * circlePow * fpFade);
         }
 
@@ -488,9 +488,9 @@ void main() {
         float demonField = (1.0 - luma) + speedLines * 0.30 - coreBlast * 0.72 + edge * 0.32;
         float bwDemon1 = smoothstep(0.36, 0.50, demonField);
         float rimDemon1 = clamp(bwDemon1 * (1.0 - bwDemon1) * 4.0 + edge * 0.55, 0.0, 1.0);
-        vec3 demonInk = vec3(0.012, 0.004, 0.024);
-        vec3 demonFlash = vec3(0.980, 0.955, 1.000);
-        vec3 demonAccent = vec3(0.680, 0.220, 1.000);
+        vec3 demonInk = vec3(0.012, 0.010, 0.028);
+        vec3 demonFlash = vec3(0.945, 0.975, 1.000);
+        vec3 demonAccent = vec3(0.502, 0.520, 0.960);
         vec3 frame1Demon = mix(demonInk, demonFlash, bwDemon1) + demonAccent * (rimDemon1 * 0.38);
 
         vec3 beat1Col = mix(frame1Human, frame1Demon, isBlackImpact);
@@ -498,7 +498,7 @@ void main() {
         float bw2Human = smoothstep(0.42, 0.58, (1.0 - luma) * 0.55 + coreBlast * 0.85 + speedLines * 0.24);
         vec3 beat2Human = mix(humanInk, vec3(0.92, 0.97, 1.00), bw2Human);
         float bw2Demon = smoothstep(0.38, 0.54, luma * 0.75 + coreBlast * 0.65 + speedLines * 0.28);
-        vec3 beat2Demon = mix(demonInk, vec3(0.94, 0.80, 1.00), bw2Demon);
+        vec3 beat2Demon = mix(demonInk, vec3(0.82, 0.92, 1.00), bw2Demon);
         vec3 beat2Col = mix(beat2Human, beat2Demon, isBlackImpact);
 
         float env1 = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.46, 0.56, phase));

@@ -287,9 +287,13 @@ void evalLayer0(
                     + strokeHalo(r - 0.834, 0.012) * 0.52 + strokeHalo(r - 0.814, 0.010) * 0.34) * frameMask;
 
     float layerLines = max(max(outerRings, outerRunes), vernier);
+    float fireT = clamp((stageT - 0.75) / 0.11, 0.0, 1.0);
+    float fireEnv = sin(fireT * PI) * step(0.75, stageT) * (1.0 - step(0.865, stageT));
+    float pulseR = mix(0.14, 0.98, fireT);
+    float circuitWave = exp(-sq((r - pulseR) / max(0.055, pxW * 2.4))) * fireEnv;
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
     glowHalo += (ringAura + outerRings * 0.48 + outerRunes * 0.62) * (1.0 - dissolve * 0.5);
-    sparkEnergy += sweepSpark;
+    sparkEnergy += sweepSpark + circuitWave * layerLines * 1.15;
 }
 
 // Layer 1 (Mid Core): Phase-locked central diamond hub, 6 curved-waist spokes, 6 self-spinning medallions,
@@ -446,8 +450,13 @@ void evalLayer1(
     mistEnergy += 0.0;
 
     float layerLines = max(max(hubLines, spokeLines), max(medLines, max(starFrame, innerPockets)));
+    float fireT = clamp((stageT - 0.75) / 0.11, 0.0, 1.0);
+    float fireEnv = sin(fireT * PI) * step(0.75, stageT) * (1.0 - step(0.865, stageT));
+    float pulseR = mix(0.14, 0.98, fireT);
+    float circuitWave = exp(-sq((r - pulseR) / max(0.055, pxW * 2.4))) * fireEnv;
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
     glowHalo += (hubGlow + medGlow + spokeGlow + spokeLines * 0.42 + starHalo + starFrame * 0.44 + innerPockets * 0.58) * (1.0 - dissolve * 0.5);
+    sparkEnergy += circuitWave * layerLines * 1.25;
 }
 
 // Layer 2 (Front Lock): Bold 2 Trapezoids + 4 Triangles snapping into place early (0.12..0.30),
