@@ -59,6 +59,11 @@ public class GargantuaSpell extends AbstractSpell {
     }
 
     @Override
+    public boolean allowLooting() {
+        return false;
+    }
+
+    @Override
     public CastType getCastType() {
         return CastType.LONG;
     }

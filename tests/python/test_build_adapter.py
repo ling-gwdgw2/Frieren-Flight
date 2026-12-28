@@ -892,5 +892,99 @@ class TestDedicatedServerDistLeakVerifier(unittest.TestCase):
         self.assertIn("LeakyCommonMixin", res_bad.stdout)
 
 
+class TestProgressionRecipesAndFocusTags(unittest.TestCase):
+    def test_all_13_recipes_adapt_cleanly_and_drop_legacy_bottlenecks(self):
+        recipe_dir = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID, 'recipe')
+        actual = sorted(f[:-5] for f in os.listdir(recipe_dir) if f.endswith('.json'))
+        self.assertEqual(actual, sorted(bm.EXPECTED_RECIPES))
+        self.assertEqual(len(actual), 13)
+
+        forbidden_ingredients = {
+            'irons_spellbooks:silver_ring',
+            'irons_spellbooks:frosted_helve',
+            'minecraft:dragon_egg',
+        }
+        for name in actual:
+            rpath = os.path.join(recipe_dir, f'{name}.json')
+            with open(rpath, 'rb') as rf:
+                raw = rf.read()
+            neo_data = json.loads(raw.decode('utf-8'))
+            self.assertIn('id', neo_data.get('result', {}), f"{name}: missing result.id")
+            for k, entry in neo_data.get('key', {}).items():
+                item_id = entry.get('item', '')
+                self.assertNotIn(item_id, forbidden_ingredients, f"{name}: key {k} uses forbidden ingredient {item_id}")
+            forge_data = json.loads(bm.adapt_recipe_for_forge(raw).decode('utf-8'))
+            self.assertIn('item', forge_data.get('result', {}), f"{name}: Forge adaptation missing result.item")
+            self.assertNotIn('id', forge_data.get('result', {}), f"{name}: Forge adaptation left result.id")
+
+    def test_focus_tags_match_across_neoforge_and_forge(self):
+        pairs = [
+            ('ordinary_magic_focus.json', 'zoltraak_cinematic:arcane_mana_crystal', 'minecraft:nether_star'),
+            ('black_hole_focus.json', 'zoltraak_cinematic:singularity_shard', 'minecraft:dragon_egg'),
+        ]
+        for fname, expected_item, legacy_item in pairs:
+            neo_path = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID, 'tags', 'item', fname)
+            fg_path = os.path.join(bm.BASE_DIR, 'forge', 'src', 'main', 'resources', 'data', bm.MOD_ID, 'tags', 'items', fname)
+            for label, path in (('neoforge', neo_path), ('forge', fg_path)):
+                with open(path, 'r', encoding='utf-8') as f:
+                    vals = set(json.load(f).get('values', []))
+                self.assertIn(expected_item, vals, f"{label} {fname} missing {expected_item}")
+                self.assertNotIn(legacy_item, vals, f"{label} {fname} still contains legacy {legacy_item}")
+
+    def test_on_datapack_sync_event_adapts_for_forge(self):
+        adapted = bm.adapt_common_source_for_forge(
+            'ZoltraakServerSelfTest.java',
+            'import net.neoforged.neoforge.event.OnDatapackSyncEvent;',
+        )
+        self.assertEqual(adapted, 'import net.minecraftforge.event.OnDatapackSyncEvent;')
+        self.assertNotIn('neoforged', adapted)
+
+    def test_hud_and_tooltip_renderers_adapt_cleanly_for_forge_and_atlases_pass_alpha(self):
+        hud_path = os.path.join(
+            bm.BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic',
+            'client', 'gui', 'ZoltraakHudRenderer.java',
+        )
+        with open(hud_path, 'r', encoding='utf-8') as f:
+            hud_adapted = bm.adapt_common_source_for_forge('ZoltraakHudRenderer.java', f.read())
+        self.assertNotIn('net.neoforged', hud_adapted)
+        self.assertIn('import net.minecraftforge.client.event.CustomizeGuiOverlayEvent;', hud_adapted)
+        self.assertIn('import net.minecraftforge.client.event.RenderGuiEvent;', hud_adapted)
+        self.assertIn('ModCinematicMobEffects.FLIGHT.get()', hud_adapted)
+        self.assertIn('getAttributeValue(AttributeRegistry.MAX_MANA.get())', hud_adapted)
+
+        tt_path = os.path.join(
+            bm.BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic',
+            'client', 'gui', 'ZoltraakTooltipRenderer.java',
+        )
+        with open(tt_path, 'r', encoding='utf-8') as f:
+            tt_adapted = bm.adapt_common_source_for_forge('ZoltraakTooltipRenderer.java', f.read())
+        self.assertNotIn('net.neoforged', tt_adapted)
+        self.assertIn('import net.minecraftforge.client.event.RenderTooltipEvent;', tt_adapted)
+
+        from PIL import Image
+        specs = [
+            (os.path.join('textures', 'gui', 'zoltraak_hud.png'), (256, 256), None),
+            (os.path.join('textures', 'gui', 'tooltip_frames.png'), (128, 128), None),
+            (os.path.join('textures', 'mob_effect', 'flight.png'), (32, 32), 24),
+        ]
+        tex_root = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'assets', bm.MOD_ID)
+        for rel, expected_size, max_colors in specs:
+            full = os.path.join(tex_root, rel)
+            with Image.open(full) as im:
+                rgba = im.convert('RGBA')
+                self.assertEqual(rgba.size, expected_size, f"{rel} size mismatch")
+                colors = set()
+                semi_alpha = 0
+                for r, g, b, a in rgba.getdata():
+                    if a == 0:
+                        continue
+                    if a < 255:
+                        semi_alpha += 1
+                    colors.add((r, g, b))
+                self.assertEqual(semi_alpha, 0, f"{rel} must use strict binary alpha")
+                if max_colors is not None:
+                    self.assertLessEqual(len(colors), max_colors, f"{rel} exceeded color budget")
+
+
 if __name__ == '__main__':
     unittest.main()

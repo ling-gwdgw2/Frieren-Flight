@@ -2,26 +2,26 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "key": {
-    "B": {
-      "item": "irons_spellbooks:diamond_spell_book"
+    "A": {
+      "item": "zoltraak_cinematic:arcane_mana_crystal"
     },
     "R": {
       "item": "irons_spellbooks:arcane_rune"
     },
-    "I": {
-      "item": "irons_spellbooks:arcane_ingot"
-    },
-    "A": {
-      "item": "minecraft:amethyst_shard"
-    },
     "C": {
       "item": "irons_spellbooks:magic_cloth"
+    },
+    "B": {
+      "item": "irons_spellbooks:diamond_spell_book"
+    },
+    "I": {
+      "item": "irons_spellbooks:arcane_ingot"
     }
   },
   "pattern": [
     "ARA",
-    "IBI",
-    "ACA"
+    "CBC",
+    "AIA"
   ],
   "result": {
     "count": 1,

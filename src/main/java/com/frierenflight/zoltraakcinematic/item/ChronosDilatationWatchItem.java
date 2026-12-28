@@ -19,7 +19,7 @@ import java.util.List;
 /**
  * ⏳ Chronos Dilatation Watch (นาฬิกาพกยืดเวลาสัมพัทธภาพ).
  * An ancient pocket watch whose ticks dilate near intense gravitational fields.
- * Curios Charm slot item: +10% Cooldown Reduction, +25% Black Hole Spell Power.
+ * Curios Charm slot item: +10% Cooldown Reduction, +15% Black Hole Spell Power.
  */
 public class ChronosDilatationWatchItem extends CurioBaseItem {
     public static final String CHARM_SLOT = "charm";
@@ -31,7 +31,7 @@ public class ChronosDilatationWatchItem extends CurioBaseItem {
                 .fireResistant());
         withAttributes(CHARM_SLOT,
                 new AttributeContainer(AttributeRegistry.COOLDOWN_REDUCTION, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(ModCinematicAttributes.BLACK_HOLE_SPELL_POWER, 0.25, AttributeModifier.Operation.ADD_MULTIPLIED_BASE)
+                new AttributeContainer(ModCinematicAttributes.BLACK_HOLE_SPELL_POWER, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE)
         );
     }
 
@@ -93,6 +93,8 @@ public class ChronosDilatationWatchItem extends CurioBaseItem {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
         tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.chronos_dilatation_watch.desc")
-                .withStyle(ChatFormatting.DARK_PURPLE));
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.chronos_dilatation_watch.usage")
+                .withStyle(ChatFormatting.GOLD));
     }
 }

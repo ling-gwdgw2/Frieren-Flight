@@ -52,6 +52,7 @@ public class ExplosionSpell extends AbstractSpell {
             .setSchoolResource(SchoolRegistry.FIRE_RESOURCE)
             .setMaxLevel(1)
             .setCooldownSeconds(120.0)
+            .setAllowCrafting(false)
             .build();
 
     public ExplosionSpell() {
@@ -75,6 +76,11 @@ public class ExplosionSpell extends AbstractSpell {
     @Override
     public DefaultConfig getDefaultConfig() {
         return defaultConfig;
+    }
+
+    @Override
+    public boolean allowLooting() {
+        return false;
     }
 
     @Override

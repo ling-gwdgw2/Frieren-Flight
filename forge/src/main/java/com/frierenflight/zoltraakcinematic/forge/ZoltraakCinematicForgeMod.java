@@ -100,6 +100,11 @@ public class ZoltraakCinematicForgeMod {
             if (ModCinematicItems.HORN_OF_CORRUPTION != null) event.accept(ModCinematicItems.HORN_OF_CORRUPTION.get());
             if (ModCinematicItems.CORRUPTION_CORE != null) event.accept(ModCinematicItems.CORRUPTION_CORE.get());
             if (ModCinematicItems.CHRONOS_DILATATION_WATCH != null) event.accept(ModCinematicItems.CHRONOS_DILATATION_WATCH.get());
+            if (ModCinematicItems.ARCANE_MANA_CRYSTAL != null) event.accept(ModCinematicItems.ARCANE_MANA_CRYSTAL.get());
+            if (ModCinematicItems.SINGULARITY_SHARD != null) event.accept(ModCinematicItems.SINGULARITY_SHARD.get());
+            if (ModCinematicItems.CORRUPTED_ZOLTRAAK_SCROLL != null) event.accept(ModCinematicItems.CORRUPTED_ZOLTRAAK_SCROLL.get().getDefaultInstance());
+            if (ModCinematicItems.CORRUPTED_BARRAGE_SCROLL != null) event.accept(ModCinematicItems.CORRUPTED_BARRAGE_SCROLL.get().getDefaultInstance());
+            if (ModCinematicItems.EXPLOSION_SCROLL != null) event.accept(ModCinematicItems.EXPLOSION_SCROLL.get().getDefaultInstance());
             if (ModCinematicItems.GARGANTUA_SCROLL != null) event.accept(ModCinematicItems.GARGANTUA_SCROLL.get().getDefaultInstance());
             if (ModCinematicItems.QUAL_SEALING_STONE != null) event.accept(ModCinematicItems.QUAL_SEALING_STONE.get());
             if (ModCinematicItems.QUAL_SPAWN_EGG != null) event.accept(ModCinematicItems.QUAL_SPAWN_EGG.get());

@@ -1,10 +1,10 @@
 #version 150
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
-// 100% Procedural FRICKE-style 3-Beat Barrage Circle FX:
-// Beat 1 [0.00..0.36]: Tight outer charge ring + anamorphic vertical/cross lens flare
-// Beat 2 [0.34..0.72]: Blinding dual inner muzzle ring + outer rim eruption halo
-// Beat 3 [0.64..1.00]: Razor-thin expanding circular aftershock ring + pinpoint flying sparks
-// vertexColor channels: R = phase progress [0..1], G = isDark [0|1], B = per-circle seed, A = alpha
+// 100% Procedural Studio MADHOUSE Instant 2-Beat Rapid Barrage Discharge FX (Zero Compression Phase, O(1) Analytic Sparks):
+//   Beat 1 [0.00..0.46]: Instant Muzzle Flash + Crisp Launch Ring + Razor Cross Glint
+//   Beat 2 [0.24..1.00]: Razor-Thin Expanding Micro-Aftershock Ring + O(1) Analytic Polar Sector Sparks
+//   Unified MADHOUSE Palette: Human (#3DC3F5/#B7EBF9/#FFFFFF) & Corrupted (#1E417D/#6175CC/#7463D5/#B7EBF9/#E0E7FF)
+//   vertexColor channels: R = discharge progress [0..1], G = isDark [0|1], B = per-circle seed, A = alpha
 
 uniform sampler2D Sampler0;
 uniform vec4 ColorModulator;
@@ -15,10 +15,18 @@ in vec4 vertexColor;
 
 out vec4 fragColor;
 
+const float PI  = 3.14159265;
 const float TAU = 6.28318530;
 
 float sq(float x) {
     return x * x;
+}
+
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
 }
 
 void main() {
@@ -32,99 +40,93 @@ void main() {
     bool isDark = (vertexColor.g > 0.5);
     float seed = vertexColor.b * TAU;
 
-    // Beat 1 [0.00..0.36]: Pre-Fire Telegraph (tight outer charge ring + razor anamorphic cross flare)
-    float t1 = clamp(prog / 0.36, 0.0, 1.0);
-    float env1 = smoothstep(0.0, 0.22, t1) * (1.0 - smoothstep(0.34, 0.44, prog));
-    float chargeR = mix(0.76, 0.70, t1);
-    float chargeSigma = max(0.022, fwR * 1.4);
-    float chargeRing = exp(-sq((r - chargeR) / chargeSigma)) * (0.45 + 0.85 * t1) * env1;
+    float ang = 0.0;
+    if (dot(p, p) > 1.0e-8) {
+        ang = atan(p.y, p.x);
+    }
 
-    float flarePeak = exp(-sq((prog - 0.33) / 0.095));
-    float vTaper = 1.0 - smoothstep(0.30, 0.96, abs(p.y));
-    float hTaper = 1.0 - smoothstep(0.26, 0.90, abs(p.x));
-    float vBlade = exp(-abs(p.x) / max(0.0055, fwR * 0.75)) * exp(-abs(p.y) * 0.80) * vTaper;
-    float hBlade = exp(-abs(p.y) / max(0.0085, fwR * 0.90)) * exp(-abs(p.x) * 2.2) * hTaper * 0.52;
-    float crossFlare = (vBlade + hBlade) * flarePeak * 1.30;
-    float hubCharge = exp(-r * 16.0) * smoothstep(0.0, 0.28, prog) * (1.0 - smoothstep(0.36, 0.52, prog)) * 1.15;
+    // Beat 1 [0.00..0.46]: Instant Muzzle Discharge Ring + Crisp Cross Glint (Zero Pre-Fire Compression)
+    float t1 = clamp(prog / 0.46, 0.0, 1.0);
+    float env1 = (1.0 - smoothstep(0.28, 0.54, prog));
+    float innerR = mix(0.16, 0.58, t1);
+    float innerW = max(mix(0.030, 0.010, t1), fwR * 1.1);
+    float innerMuzzleRing = exp(-sq((r - innerR) / innerW)) * env1 * 1.38;
 
-    // Beat 2 [0.34..0.72]: Dual Muzzle & Outer Rim Eruption
-    float t2 = clamp((prog - 0.34) / 0.36, 0.0, 1.0);
-    float env2 = smoothstep(0.32, 0.38, prog) * (1.0 - smoothstep(0.64, 0.76, prog));
-    float innerR = mix(0.14, 0.44, t2);
-    float innerW = max(mix(0.028, 0.011, t2), fwR * 1.1);
-    float innerMuzzleRing = exp(-sq((r - innerR) / innerW)) * env2 * 1.45;
+    float muzzlePop = exp(-r * 10.5) * exp(-t1 * 4.2) * 1.25;
+    float glintPeak = exp(-prog * 7.5);
+    float vTaper = 1.0 - smoothstep(0.26, 0.90, abs(p.y));
+    float hTaper = 1.0 - smoothstep(0.24, 0.88, abs(p.x));
+    float vBlade = exp(-abs(p.x) / max(0.0055, fwR * 0.78)) * exp(-abs(p.y) * 1.25) * vTaper;
+    float hBlade = exp(-abs(p.y) / max(0.0070, fwR * 0.86)) * exp(-abs(p.x) * 1.85) * hTaper * 0.72;
+    float crossGlint = (vBlade + hBlade) * glintPeak * 1.15;
 
-    float outerR = mix(0.70, 0.83, t2);
-    float outerW = max(mix(0.036, 0.015, t2), fwR * 1.2);
-    float outerRimRing = exp(-sq((r - outerR) / outerW)) * env2 * 1.65;
-    float muzzlePop = exp(-r * 9.5) * exp(-t2 * 3.8) * smoothstep(0.32, 0.38, prog) * 1.35;
-
-    // Beat 3 [0.64..1.00]: Razor-Thin Expanding Circular Aftershock Ring
-    float t3 = clamp((prog - 0.64) / 0.36, 0.0, 1.0);
-    float env3 = smoothstep(0.62, 0.70, prog) * (1.0 - smoothstep(0.84, 1.00, prog));
-    float afterR = mix(0.83, 0.97, t3);
+    // Beat 2 [0.24..1.00]: Razor-Thin Expanding Micro-Aftershock Ring
+    float t2 = clamp((prog - 0.16) / 0.84, 0.0, 1.0);
+    float env2 = smoothstep(0.05, 0.22, prog) * (1.0 - smoothstep(0.68, 1.00, prog));
+    float afterR = mix(0.68, 0.97, t2);
     float halfW = max(0.0045, fwR * 0.75);
     float aa = max(fwR * 0.95, 0.0025);
-    float razorRing = (1.0 - smoothstep(max(0.0, halfW - aa * 0.4), halfW + aa, abs(r - afterR))) * env3 * 1.35;
-    float razorHalo = exp(-abs(r - afterR) * 52.0) * env3 * 0.42;
+    float razorRing = (1.0 - smoothstep(max(0.0, halfW - aa * 0.4), halfW + aa, abs(r - afterR))) * env2 * 1.25;
+    float razorHalo = exp(-abs(r - afterR) * 54.0) * env2 * 0.36;
 
-    // Pinpoint flying spark motes radiating off firing circle during Beats 2-3
-    float sparkEnv = smoothstep(0.36, 0.44, prog) * (1.0 - smoothstep(0.78, 1.00, prog));
+    // O(1) Analytic Polar-Sector Flying Spark Streaks (0 loops! 8 crisp radiating micro-needles)
+    float sparkEnv = smoothstep(0.04, 0.18, prog) * (1.0 - smoothstep(0.62, 1.00, prog));
     float sparks = 0.0;
-    if (sparkEnv > 0.01 && r > 0.25 && r < 0.98) {
-        float tSpark = clamp((prog - 0.36) / 0.64, 0.0, 1.0);
-        float dotSigma = max(0.0095, fwR * 1.05);
-        for (int k = 0; k < 10; k++) {
-            float fk = float(k);
-            float ang = seed + fk * 2.399963 + tSpark * 0.18;
-            float radial = 0.44 + 0.50 * fract(tSpark * 0.85 + fk * 0.17);
-            vec2 sp = vec2(cos(ang), sin(ang)) * radial;
-            sparks += exp(-sq(length(p - sp) / dotSigma)) * 0.85;
-        }
-        sparks *= sparkEnv;
+    if (sparkEnv > 0.01 && r > 0.22 && r < 0.98) {
+        float sectorCount = 8.0;
+        float normAng = fract((ang + seed + PI) / TAU) * sectorCount;
+        float secId = floor(normAng);
+        float secLocal = (fract(normAng) - 0.5) * (TAU / sectorCount);
+        float jitterA = (hash11(secId * 13.7 + vertexColor.b * 41.3) - 0.5) * 0.34;
+        float dAng = abs(secLocal - jitterA);
+        float tangDist = dAng * r;
+
+        float speedMul = 0.78 + 0.36 * hash11(secId * 29.1 + vertexColor.b * 17.9);
+        float headR = 0.34 + prog * 0.62 * speedMul;
+        float streakLen = mix(0.16, 0.06, prog);
+        float radialAlong = clamp((headR - r) / max(streakLen, 0.01), 0.0, 1.0);
+        float inRadial = step(r, headR) * (1.0 - smoothstep(0.75, 1.0, radialAlong));
+        float widthSigma = max(0.0065, fwR * 0.95) * (1.0 - 0.55 * radialAlong);
+        float needle = exp(-sq(tangDist / widthSigma)) * inRadial * (1.0 - radialAlong * 0.65);
+        sparks = needle * sparkEnv * 1.10;
     }
 
     // Keep Sampler0 referenced cleanly for pipeline validation without muddying procedural crispness
     float samplerKeep = texture(Sampler0, uv).a * 0.0;
 
-    // Quad boundary fade (preserve cross-flare cleanly inside [-1, 1]^2)
-    float edgeFade = 1.0 - smoothstep(0.95, 1.00, max(abs(p.x), abs(p.y)));
-    float ringEnergy = (chargeRing + innerMuzzleRing + outerRimRing + razorRing + razorHalo + muzzlePop + hubCharge) * (1.0 - smoothstep(0.95, 1.00, r));
-    float flareEnergy = (crossFlare + sparks) * edgeFade;
+    float edgeFade = 1.0 - smoothstep(0.94, 1.00, max(abs(p.x), abs(p.y)));
+    float ringEnergy = (innerMuzzleRing + razorRing + razorHalo + muzzlePop) * (1.0 - smoothstep(0.95, 1.00, r));
+    float flareEnergy = (crossGlint + sparks) * edgeFade;
     float density = (ringEnergy + flareEnergy) * shimmer;
 
-    // Studio MADHOUSE Palette + Grayscale Color Ramp:
-    //   Human: #4DA6FF Soft Azure -> #AEE2FF/#D6F0FF Ice Cyan -> #FFFFFF HDR Core + #FFFDF0/#B8E8FF sparks
-    //   Demon: #2E0854/#5C164E Deep Indigo/Magenta -> #8A2BE2/#C86DD7 Electric Violet + #E0A3FF/#99004D sparks
-    float grayLum = clamp(density * 0.72, 0.0, 1.0);
+    // Unified Studio MADHOUSE Palette (Zero Magenta):
+    //   Human:     #3DC3F5 Electric Cyan -> #B7EBF9 Ice-Cyan -> #FFFFFF HDR Core + #FFFDF0 glints
+    //   Corrupted: #1E417D Deep Cobalt -> #6175CC/#7463D5 Cold Indigo-Periwinkle -> #B7EBF9/#E0E7FF Ice-Cyan & Crystal Sparks
+    float grayLum = clamp(density * 0.74, 0.0, 1.0);
     vec3 color;
     if (isDark) {
-        vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
-        vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
-        vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
-        vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
-        vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
-        vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
+        vec3 deepCobalt   = vec3(0.118, 0.255, 0.490); // #1E417D
+        vec3 periwinkle   = vec3(0.380, 0.460, 0.800); // #6175CC
+        vec3 indigoViolet = vec3(0.455, 0.390, 0.835); // #7463D5
+        vec3 iceCyan      = vec3(0.718, 0.922, 0.976); // #B7EBF9
+        vec3 sparkLav     = vec3(0.880, 0.905, 1.000); // #E0E7FF
 
-        vec3 baseAura = mix(deepIndigo, deepMagenta, smoothstep(0.20, 0.75, r));
-        color = mix(baseAura, elecViolet, smoothstep(0.24, 0.56, grayLum));
-        color = mix(color, brightOrchid, smoothstep(0.54, 0.80, grayLum));
-        color = mix(color, sparkViolet, smoothstep(0.78, 0.96, grayLum));
-        color += mix(sparkCrimson * 1.40, sparkViolet, smoothstep(0.35, 0.85, sparks)) * sparks * 0.65;
+        vec3 baseAura = mix(deepCobalt, indigoViolet, smoothstep(0.18, 0.72, r));
+        color = mix(baseAura, periwinkle, smoothstep(0.22, 0.54, grayLum));
+        color = mix(color, iceCyan, smoothstep(0.52, 0.82, grayLum));
+        color = mix(color, sparkLav, smoothstep(0.80, 0.96, grayLum));
+        color += mix(indigoViolet, iceCyan, smoothstep(0.30, 0.80, sparks + crossGlint)) * (sparks * 0.52 + crossGlint * 0.28);
     } else {
-        vec3 outerAzure = vec3(0.302, 0.651, 1.000); // #4DA6FF
-        vec3 innerIce   = vec3(0.682, 0.886, 1.000); // #AEE2FF
-        vec3 innerSky   = vec3(0.839, 0.941, 1.000); // #D6F0FF
-        vec3 pureWhite  = vec3(1.000, 1.000, 1.000); // #FFFFFF
-        vec3 sparkGold  = vec3(1.000, 0.992, 0.941); // #FFFDF0
-        vec3 sparkSky   = vec3(0.722, 0.910, 1.000); // #B8E8FF
+        vec3 outerCyan = vec3(0.240, 0.765, 0.960); // #3DC3F5
+        vec3 iceCyan   = vec3(0.718, 0.922, 0.976); // #B7EBF9
+        vec3 pureWhite = vec3(1.000, 1.000, 1.000); // #FFFFFF
+        vec3 sparkGold = vec3(1.000, 0.992, 0.941); // #FFFDF0
 
-        color = mix(outerAzure, innerIce, smoothstep(0.28, 0.56, grayLum));
-        color = mix(color, innerSky, smoothstep(0.56, 0.78, grayLum));
-        color = mix(color, pureWhite, smoothstep(0.76, 0.90, grayLum));
-        color += mix(sparkSky, sparkGold, smoothstep(0.30, 0.80, sparks + crossFlare)) * (sparks * 0.55 + crossFlare * 0.25);
+        color = mix(outerCyan, iceCyan, smoothstep(0.24, 0.58, grayLum));
+        color = mix(color, pureWhite, smoothstep(0.60, 0.86, grayLum));
+        color += mix(iceCyan, sparkGold, smoothstep(0.30, 0.80, sparks + crossGlint)) * (sparks * 0.50 + crossGlint * 0.24);
     }
-    color *= (1.0 + 0.32 * smoothstep(0.76, 0.98, grayLum)) * ColorModulator.rgb;
+    color *= (1.0 + 0.26 * smoothstep(0.76, 0.98, grayLum)) * ColorModulator.rgb;
 
     float alpha = clamp(density * vertexColor.a * ColorModulator.a + samplerKeep, 0.0, 1.0);
     if (alpha <= 0.003) {

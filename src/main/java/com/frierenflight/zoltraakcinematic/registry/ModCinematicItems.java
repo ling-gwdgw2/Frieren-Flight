@@ -30,8 +30,8 @@ public class ModCinematicItems {
                     ModCinematicEntities.QUAL_BOSS, 0x1A0926, 0x8A1FB5, new Item.Properties()));
 
     public static final DeferredItem<Item> QUAL_SEALING_STONE =
-            ITEMS.register("qual_sealing_stone", () -> new net.minecraft.world.item.BlockItem(
-                    ModCinematicBlocks.QUAL_SEALING_STONE.get(), new Item.Properties().rarity(net.minecraft.world.item.Rarity.EPIC).fireResistant()));
+            ITEMS.register("qual_sealing_stone", () -> new com.frierenflight.zoltraakcinematic.item.QualSealingStoneBlockItem(
+                    ModCinematicBlocks.QUAL_SEALING_STONE.get()));
 
     public static final DeferredItem<Item> ELDER_SAGE_GRIMOIRE =
             ITEMS.register("elder_sage_grimoire", com.frierenflight.zoltraakcinematic.item.ElderSageGrimoireItem::new);
@@ -47,6 +47,39 @@ public class ModCinematicItems {
 
     public static final DeferredItem<Item> CHRONOS_DILATATION_WATCH =
             ITEMS.register("chronos_dilatation_watch", com.frierenflight.zoltraakcinematic.item.ChronosDilatationWatchItem::new);
+
+    public static final DeferredItem<Item> ARCANE_MANA_CRYSTAL =
+            ITEMS.register("arcane_mana_crystal", com.frierenflight.zoltraakcinematic.item.ArcaneManaCrystalItem::new);
+
+    public static final DeferredItem<Item> SINGULARITY_SHARD =
+            ITEMS.register("singularity_shard", com.frierenflight.zoltraakcinematic.item.SingularityShardItem::new);
+
+    public static final DeferredItem<Item> CORRUPTED_ZOLTRAAK_SCROLL =
+            ITEMS.register("corrupted_zoltraak_scroll", () -> new com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem(
+                    ModCinematicSpells.CORRUPTED_ZOLTRAAK,
+                    1,
+                    net.minecraft.world.item.Rarity.EPIC,
+                    "item.zoltraak_cinematic.corrupted_zoltraak_scroll.desc",
+                    net.minecraft.ChatFormatting.LIGHT_PURPLE
+            ));
+
+    public static final DeferredItem<Item> CORRUPTED_BARRAGE_SCROLL =
+            ITEMS.register("corrupted_barrage_scroll", () -> new com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem(
+                    ModCinematicSpells.CORRUPTED_BARRAGE,
+                    1,
+                    net.minecraft.world.item.Rarity.EPIC,
+                    "item.zoltraak_cinematic.corrupted_barrage_scroll.desc",
+                    net.minecraft.ChatFormatting.LIGHT_PURPLE
+            ));
+
+    public static final DeferredItem<Item> EXPLOSION_SCROLL =
+            ITEMS.register("explosion_scroll", () -> new com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem(
+                    ModCinematicSpells.EXPLOSION,
+                    1,
+                    net.minecraft.world.item.Rarity.EPIC,
+                    "item.zoltraak_cinematic.explosion_scroll.desc",
+                    net.minecraft.ChatFormatting.RED
+            ));
 
     public static void register(IEventBus eventBus) {
         ITEMS.register(eventBus);

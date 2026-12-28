@@ -165,7 +165,15 @@ public final class ZoltraakScrollModelHandler {
             } catch (Throwable ignored) {
                 // Fall back seamlessly to Iron's Spells 'n Spellbooks default scroll rendering on malformed stacks.
             }
-            return this.delegateModel.getOverrides().resolve(this.delegateModel, stack, level, entity, seed);
+            try {
+                ItemOverrides delegateOverrides = this.delegateModel.getOverrides();
+                if (delegateOverrides != null) {
+                    return delegateOverrides.resolve(this.delegateModel, stack, level, entity, seed);
+                }
+            } catch (Throwable ignored) {
+                // Fall back to the wrapped base model if a third-party delegate wrapper misbehaves.
+            }
+            return this.delegateModel;
         }
     }
 }

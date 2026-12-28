@@ -536,14 +536,15 @@ public final class ZoltraakClientLightCollector {
                 if (seg != null) {
                     float peak = ZoltraakLightBufferPacker.linearizeHuePreserving(seg.r(), seg.g(), seg.b(), SCRATCH_LIN_RGB);
                     if (peak > 1.0e-4f) {
-                        float fade = proj.guidedFade(partialTick);
+                        float impactDt = proj.impact() ? Math.max(0.0f, proj.rawAge(partialTick) - proj.impactAge()) : -1.0f;
+                        float visualFade = SpellMath.computeBarrageVisualFade(proj.impact(), impactDt, proj.guidedFade(partialTick));
                         emitter.emitCapsule(
                                 seg.startWorld().x, seg.startWorld().y, seg.startWorld().z,
                                 seg.endWorld().x, seg.endWorld().y, seg.endWorld().z,
-                                seg.radius(), 0.22f,
+                                seg.radius(), 0.18f,
                                 SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], peak,
                                 seg.dark(), false, seg.bloomWeight(),
-                                (ZoltraakLightBridge.PRIORITY_EFFECT + 15.0) * Mth.clamp(fade, 0.5f, 1.2f)
+                                (ZoltraakLightBridge.PRIORITY_EFFECT + 15.0) * Mth.clamp(visualFade, 0.5f, 1.2f)
                         );
                     }
                 }
@@ -1557,36 +1558,39 @@ public final class ZoltraakClientLightCollector {
         float fade = proj.guidedFade(partial);
         if (fade <= 0.02f) return null;
         float dt = proj.rawAge(partial) - proj.impactAge();
-        if (dt < 0.0f || dt >= 7.0f) return null;
+        if (dt < 0.0f || dt >= SpellMath.BARRAGE_MICRO_IMPACT_DURATION) return null;
         Vec3 hitPos = proj.end();
         double dist = camPos.distanceTo(hitPos);
         if (dist >= 110.0) return null;
 
         boolean dark = proj.black();
         float distFactor = distanceFade(dist, 110.0, 0.75, worldSpace);
-        float impPow = (float) Math.exp(-dt * 0.42) * fade * 1.15f;
+        float microEnv = 1.0f - Mth.clamp(dt / SpellMath.BARRAGE_MICRO_IMPACT_DURATION, 0.0f, 1.0f);
+        float impPow = (float) Math.exp(-dt * 0.62) * microEnv * fade * 1.05f;
         float glowMult = impPow * distFactor * Mth.clamp(barrageGlow, 0.0f, 2.0f);
-        float r = (dark ? 0.96f : 0.62f) * glowMult;
-        float g = (dark ? 0.26f : 0.88f) * glowMult;
-        float b = (dark ? 1.22f : 1.34f) * glowMult;
-        double score = (impPow * 1.15 * barrageGlow * distFactor) / Math.max(3.5, dist);
-        return new AuxPointLight(hitPos, 11.0f, r, g, b, 0.78f * distFactor, score);
+        // Unified MADHOUSE Palette: Cold Periwinkle/Ice-Cyan for Corrupted, Ice-Cyan/White for Human
+        float r = (dark ? 0.58f : 0.68f) * glowMult;
+        float g = (dark ? 0.68f : 0.92f) * glowMult;
+        float b = (dark ? 1.32f : 1.34f) * glowMult;
+        double score = (impPow * 1.10 * barrageGlow * distFactor) / Math.max(3.5, dist);
+        return new AuxPointLight(hitPos, 7.5f, r, g, b, 0.68f * distFactor, score);
     }
 
     private static AuxSegLight evalBarrageSegmentLight(
             ZoltraakBarrageProjectileEntity proj, Vec3 camPos, float partial, float barrageGlow, boolean worldSpace
     ) {
         if (barrageGlow <= 0.005f) return null;
-        float fade = proj.guidedFade(partial);
+        boolean impacted = proj.impact();
+        float impactDt = impacted ? Math.max(0.0f, proj.rawAge(partial) - proj.impactAge()) : -1.0f;
+        float fade = SpellMath.computeBarrageVisualFade(impacted, impactDt, proj.guidedFade(partial));
         if (fade <= 0.02f) return null;
         List<Vec3> path = proj.guidedPath(partial);
         if (path == null || path.size() < 2) return null;
 
-        float targetLen = 28.0f * (proj.scale() / 0.6f);
-        if (proj.impact()) {
-            float dt = Math.max(0.0f, proj.rawAge(partial) - proj.impactAge());
-            float collapse = Mth.clamp(1.0f - (dt / 11.0f) * 0.65f, 0.35f, 1.0f);
-            targetLen = Math.max(1.20f, targetLen * collapse);
+        float targetLen = SpellMath.BARRAGE_LANCE_LENGTH * (proj.scale() / 0.6f);
+        if (impacted) {
+            float collapse = Mth.clamp(1.0f - (impactDt / SpellMath.BARRAGE_IMPACT_VISUAL_TICKS) * 0.82f, 0.18f, 1.0f);
+            targetLen = Math.max(0.85f, targetLen * collapse);
         }
         Vec3 tip = path.get(path.size() - 1);
         Vec3 tail = path.get(0);
@@ -1606,14 +1610,14 @@ public final class ZoltraakClientLightCollector {
 
         boolean dark = proj.black();
         float distFactor = distanceFade(segDist, 120.0, 0.75, worldSpace);
-        double segScore = (fade * 1.10 * barrageGlow * distFactor) / Math.max(4.0, segDist);
-        float glowMult = fade * 0.85f * distFactor * Mth.clamp(barrageGlow, 0.0f, 2.0f);
+        double segScore = (fade * 1.05 * barrageGlow * distFactor) / Math.max(4.0, segDist);
+        float glowMult = fade * 0.82f * distFactor * Mth.clamp(barrageGlow, 0.0f, 2.0f);
         return new AuxSegLight(
-                tail, tip, 12.5f,
-                (dark ? 0.82f : 0.34f) * glowMult,
-                (dark ? 0.20f : 0.72f) * glowMult,
-                (dark ? 1.24f : 1.32f) * glowMult,
-                0.68f * distFactor,
+                tail, tip, 9.5f,
+                (dark ? 0.46f : 0.32f) * glowMult,
+                (dark ? 0.50f : 0.66f) * glowMult,
+                (dark ? 1.26f : 1.30f) * glowMult,
+                0.62f * distFactor,
                 dark,
                 segScore
         );
@@ -1625,13 +1629,13 @@ public final class ZoltraakClientLightCollector {
         double dist = camPos.distanceTo(arr.centerWorld());
         if (dist >= 135.0) return null;
         float distFactor = distanceFade(dist, 135.0, 0.75, worldSpace);
-        float glowMult = arr.power() * 0.92f * distFactor * Mth.clamp(barrageGlow, 0.0f, 2.0f);
+        float glowMult = arr.power() * 0.88f * distFactor * Mth.clamp(barrageGlow, 0.0f, 2.0f);
         boolean dark = arr.dark();
-        float r = (dark ? 0.84f : 0.36f) * glowMult;
-        float g = (dark ? 0.22f : 0.76f) * glowMult;
-        float b = (dark ? 1.24f : 1.28f) * glowMult;
-        double score = (arr.power() * 1.45 * barrageGlow * distFactor) / Math.max(4.0, dist);
-        return new AuxPointLight(arr.centerWorld(), arr.radius(), r, g, b, 0.62f * distFactor, score);
+        float r = (dark ? 0.52f : 0.36f) * glowMult;
+        float g = (dark ? 0.56f : 0.80f) * glowMult;
+        float b = (dark ? 1.28f : 1.28f) * glowMult;
+        double score = (arr.power() * 1.40 * barrageGlow * distFactor) / Math.max(4.0, dist);
+        return new AuxPointLight(arr.centerWorld(), arr.radius(), r, g, b, 0.58f * distFactor, score);
     }
 
     private static AuxPointLight evalSealGroundLight(

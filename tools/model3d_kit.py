@@ -133,14 +133,17 @@ class Model3DBuilder:
         uv_cap: Optional[Sequence[float]] = None,
         uv_mode: str = "shared",
     ) -> "Model3DBuilder":
-        """Build a sleek 8-sided vertical cylinder using 2 intersecting cubes rotated 0 deg & 45 deg around Y."""
+        """Build a sleek 8-sided vertical cylinder using 4 intersecting cubes (2 at 0 deg & 2 at 45 deg around Y).
+
+        Note: ``uv_mode`` is retained for API compatibility and currently unused.
+        """
         # For a regular octagon of circumradius R, flat-to-flat width = 2*R*cos(22.5 deg), face width = 2*R*tan(22.5 deg)
-        # Intersecting two boxes of width (2*r_flat) x (2*r_face) produces a crisp true octagon with zero Z-fighting!
+        # Intersecting two orthogonal boxes at 0 deg and 45 deg produces a crisp true octagon with zero Z-fighting.
         half_w = radius * 0.9239
         half_t = radius * 0.3827
         cap = uv_cap if uv_cap is not None else uv_side
         uv_map_a = {"north": uv_side, "south": uv_side, "east": uv_side, "west": uv_side, "up": cap, "down": cap}
-        # Slight 0.008 vertical/radial epsilon prevents coplanar cap Z-fighting across the 4 overlapping boxes
+        # Stepped 0.006 vertical epsilon prevents coplanar cap Z-fighting across the 4 overlapping boxes.
         self.add_box(f"{prefix}_a", [cx - half_w, y0, cz - half_t], [cx + half_w, y1, cz + half_t], uv_map_a)
         self.add_box(f"{prefix}_b", [cx - half_t, y0 + 0.006, cz - half_w], [cx + half_t, y1 - 0.006, cz + half_w], uv_map_a)
         self.add_box(
@@ -194,8 +197,24 @@ def validate_model(model_path: Path) -> Dict[str, object]:
     data = json.loads(model_path.read_text(encoding="utf-8"))
     errors: List[str] = []
     warnings: List[str] = []
+    info: List[str] = []
     elements = data.get("elements", [])
+    parent = data.get("parent")
+    display = data.get("display", {})
     if not elements:
+        if isinstance(parent, str) and parent.strip():
+            info.append(f"Parent-only model inheriting from '{parent}'")
+            return {
+                "model": str(model_path),
+                "status": "PASS",
+                "elements": 0,
+                "bounds_min": None,
+                "bounds_max": None,
+                "display_slots": list(display.keys()),
+                "errors": errors,
+                "warnings": warnings,
+                "info": info,
+            }
         errors.append("Model contains zero elements")
 
     mn = [999.0, 999.0, 999.0]
@@ -207,7 +226,9 @@ def validate_model(model_path: Path) -> Dict[str, object]:
         for i in range(3):
             mn[i] = min(mn[i], f[i], t[i])
             mx[i] = max(mx[i], f[i], t[i])
-            if min(f[i], t[i]) < -16.001 or max(f[i], t[i]) > 32.001:
+            if f[i] > t[i]:
+                warnings.append(f"Element '{name}' axis {i} inverted (from > to): {f[i]} > {t[i]}")
+            if min(f[i], t[i]) < -16.0 or max(f[i], t[i]) > 32.0:
                 errors.append(f"Element '{name}' axis {i} out of [-16, 32]: {f[i]}..{t[i]}")
         rot = elem.get("rotation")
         if rot:
@@ -217,13 +238,48 @@ def validate_model(model_path: Path) -> Dict[str, object]:
                 errors.append(f"Element '{name}' invalid rotation axis: {ax}")
             if ang not in VALID_ANGLES:
                 errors.append(f"Element '{name}' invalid rotation angle: {ang} (allowed: {VALID_ANGLES})")
+            orig = rot.get("origin")
+            if not isinstance(orig, list) or len(orig) != 3 or not all(isinstance(v, (int, float)) for v in orig):
+                errors.append(f"Element '{name}' invalid rotation origin: {orig}")
+            if "rescale" in rot and not isinstance(rot["rescale"], bool):
+                errors.append(f"Element '{name}' rotation rescale must be a boolean: {rot['rescale']}")
         for face_name, face in elem.get("faces", {}).items():
             uv = face.get("uv")
-            if uv and len(uv) == 4:
-                if min(uv) < -0.01 or max(uv) > 16.01:
+            if uv is not None:
+                if not isinstance(uv, list) or len(uv) != 4:
+                    errors.append(f"Element '{name}' face '{face_name}' invalid UV array: {uv}")
+                elif min(uv) < 0.0 or max(uv) > 16.0:
                     errors.append(f"Element '{name}' face '{face_name}' UV out of [0, 16]: {uv}")
+            if "rotation" in face and face["rotation"] not in (0, 90, 180, 270):
+                errors.append(f"Element '{name}' face '{face_name}' invalid face rotation: {face['rotation']}")
+            if "cullface" in face and face["cullface"] not in FACES:
+                errors.append(f"Element '{name}' face '{face_name}' invalid cullface: {face['cullface']}")
 
-    display = data.get("display", {})
+    for slot, tr in display.items():
+        if not isinstance(tr, dict):
+            errors.append(f"Display slot '{slot}' must be an object")
+            continue
+        trn = tr.get("translation", [0.0, 0.0, 0.0])
+        if len(trn) == 3 and any(abs(float(v)) > 80.0 for v in trn):
+            warnings.append(f"Display slot '{slot}' translation exceeds vanilla clamp [-80, 80]: {trn}")
+        scl = tr.get("scale", [1.0, 1.0, 1.0])
+        if len(scl) == 3 and any(abs(float(v)) > 4.0 for v in scl):
+            warnings.append(f"Display slot '{slot}' scale exceeds vanilla clamp [-4, 4]: {scl}")
+
+    parts = list(model_path.parts)
+    assets_root = Path(*parts[: parts.index("assets") + 1]) if "assets" in parts else None
+    tex_decl = data.get("textures", {})
+    if assets_root is not None and isinstance(tex_decl, dict):
+        for tkey, tval in tex_decl.items():
+            if not isinstance(tval, str) or tval.startswith("#") or ":" not in tval:
+                continue
+            ns, sub = tval.split(":", 1)
+            if ns == "minecraft":
+                continue
+            tex_file = assets_root / ns / "textures" / f"{sub}.png"
+            if not tex_file.is_file():
+                warnings.append(f"Texture '#{tkey}' not found on disk: {tex_file}")
+
     is_item = "models/item/" in model_path.as_posix().lower() or "\\models\\item\\" in str(model_path).lower()
     if is_item:
         required_slots = ["thirdperson_righthand", "firstperson_righthand", "gui", "ground", "fixed"]
@@ -235,11 +291,12 @@ def validate_model(model_path: Path) -> Dict[str, object]:
         "model": str(model_path),
         "status": "FAIL" if errors else ("WARN" if warnings else "PASS"),
         "elements": len(elements),
-        "bounds_min": [round(v, 2) for v in mn],
-        "bounds_max": [round(v, 2) for v in mx],
+        "bounds_min": [round(v, 2) for v in mn] if elements else None,
+        "bounds_max": [round(v, 2) for v in mx] if elements else None,
         "display_slots": list(display.keys()),
         "errors": errors,
         "warnings": warnings,
+        "info": info,
     }
 
 
@@ -322,10 +379,15 @@ def _rot_xyz(p: Vec3, rx_deg: float, ry_deg: float, rz_deg: float) -> Vec3:
 
 
 def _rot_mc_display(p: Vec3, rot: Sequence[float]) -> Vec3:
-    """Apply Minecraft ItemTransform rotation (X, Y, Z) around [8, 8, 8]."""
+    """Apply Minecraft ItemTransform rotation around [8, 8, 8] matching Quaternionf().rotationXYZ(rx, ry, rz) (Rx * Ry * Rz)."""
     x, y, z = p[0] - 8.0, p[1] - 8.0, p[2] - 8.0
-    # Minecraft applies Y, then X, then Z on item display transforms
+    # Vanilla ItemTransform#apply uses Quaternionf().rotationXYZ(rx, ry, rz) = Rx * Ry * Rz,
+    # so a vertex is rotated around Z first, then Y, then X.
     rx, ry, rz = rot[0], rot[1], rot[2]
+    if abs(rz) > 1e-6:
+        r = math.radians(rz)
+        c, s = math.cos(r), math.sin(r)
+        x, y = x * c - y * s, x * s + y * c
     if abs(ry) > 1e-6:
         r = math.radians(ry)
         c, s = math.cos(r), math.sin(r)
@@ -334,10 +396,6 @@ def _rot_mc_display(p: Vec3, rot: Sequence[float]) -> Vec3:
         r = math.radians(rx)
         c, s = math.cos(r), math.sin(r)
         y, z = y * c - z * s, y * s + z * c
-    if abs(rz) > 1e-6:
-        r = math.radians(rz)
-        c, s = math.cos(r), math.sin(r)
-        x, y = x * c - y * s, x * s + y * c
     return (x, y, z)
 
 
@@ -699,6 +757,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print("       ERROR:", e)
             for w in rep["warnings"]:
                 print("       WARN :", w)
+            for msg in rep.get("info", []):
+                print("       INFO :", msg)
         return 1 if fail else 0
     if args.cmd == "render":
         out = render_turntable(Path(args.model), Path(args.output), panel_size=args.size, texture_override=Path(args.texture) if args.texture else None)

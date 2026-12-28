@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "A": {
+      "item": "zoltraak_cinematic:arcane_mana_crystal"
+    },
+    "I": {
+      "item": "irons_spellbooks:epic_ink"
+    },
+    "H": {
+      "item": "zoltraak_cinematic:horn_of_corruption"
+    },
+    "R": {
+      "item": "irons_spellbooks:arcane_rune"
+    },
+    "P": {
+      "item": "minecraft:paper"
+    }
+  },
+  "pattern": [
+    "AIA",
+    "HRH",
+    "APA"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:corrupted_barrage_scroll"
+  }
+}

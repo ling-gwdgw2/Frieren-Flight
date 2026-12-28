@@ -45,10 +45,13 @@ public class QualBossModel extends GeoModel<QualBossEntity> {
                     animationState.getData(software.bernie.geckolib.constant.DataTickets.ENTITY_MODEL_DATA);
             if (modelData != null) {
                 float pitch = net.minecraft.util.Mth.clamp(modelData.headPitch(), -45.0f, 45.0f);
-                head.setRotX(pitch * (float) (Math.PI / 180.0));
+                head.setRotX(head.getRotX() + pitch * (float) (Math.PI / 180.0));
 
                 float netYaw = net.minecraft.util.Mth.clamp(modelData.netHeadYaw(), -30.0f, 30.0f);
-                head.setRotY(netYaw * (float) (Math.PI / 180.0));
+                head.setRotY(head.getRotY() + netYaw * (float) (Math.PI / 180.0));
+
+                // Clear dirty flags so non-keyframed clips (e.g. cast_barrage) still reset head next frame instead of accumulating
+                head.resetStateChanges();
             }
         }
     }

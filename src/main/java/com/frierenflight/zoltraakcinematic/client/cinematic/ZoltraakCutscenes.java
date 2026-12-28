@@ -12,8 +12,72 @@ import net.minecraft.world.phys.Vec3;
 public final class ZoltraakCutscenes {
 
     public static final int OVER_SHOULDER_PRIORITY = 8;
+    public static final int BARRAGE_OVER_SHOULDER_PRIORITY = 9;
 
     private ZoltraakCutscenes() {}
+
+    /**
+     * Drives the smooth continuous-channel OVER_SHOULDER camera glide for Rapid/Corrupted Barrage.
+     * Glides smoothly from 1st-person eye to right-shoulder framing via {@code Camera.detached} (zero F5 jump),
+     * holds cleanly while channeling, glides back on release, and leaves existing F5 cameras untouched.
+     */
+    public static void updateBarrageOverShoulder(LivingEntity caster, boolean casting) {
+        if (!casting || caster == null || !caster.isAlive()) {
+            CinematicRigController.releaseSustained(BARRAGE_OVER_SHOULDER_PRIORITY);
+            return;
+        }
+        if (CinematicRigController.resumeSustainedIfActive(BARRAGE_OVER_SHOULDER_PRIORITY)) {
+            return;
+        }
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc != null && mc.options != null && !mc.options.getCameraType().isFirstPerson()) {
+            return;
+        }
+        CameraRigFrame rig = CameraRigFrame.custom(
+                pt -> caster.isAlive() ? caster.getEyePosition(pt) : Vec3.ZERO,
+                pt -> caster.isAlive() ? caster.getPosition(pt) : Vec3.ZERO,
+                pt -> {
+                    Vec3 look = caster.getViewVector(pt);
+                    Vec3 flat = new Vec3(look.x, 0.0, look.z);
+                    return flat.lengthSqr() < 1.0E-4 ? new Vec3(0.0, 0.0, 1.0) : flat.normalize();
+                },
+                pt -> {
+                    Vec3 eye = caster.getEyePosition(pt);
+                    Vec3 look = caster.getViewVector(pt);
+                    Vec3 safeDir = look.lengthSqr() > 1.0E-4 ? look.normalize() : new Vec3(0.0, 0.0, 1.0);
+                    return eye.add(safeDir.scale(42.0));
+                }
+        );
+        CinematicRigController.submitOrReplaceSamePriority(barrageOverShoulderTrack(rig));
+    }
+
+    /**
+     * Continuous sustained over-the-shoulder track for Rapid/Corrupted Barrage:
+     * glides from 1st-person eye to (-3.45 back, +0.95 right, +0.62 up) over 6 ticks, holds steadily
+     * framing the Halo Arc of Pop-In Mini Sigils while preserving player FOV, and glides back over 7 ticks on release.
+     */
+    public static CameraTrack barrageOverShoulderTrack(CameraRigFrame rig) {
+        return CameraTrack.builder(rig, BARRAGE_OVER_SHOULDER_PRIORITY)
+                .fadeEnvelope(6, 7)
+                .sustainedHold(true)
+                .bypassCutsceneToggle(true)
+                .addCutPhase(12, (r, pt, k) -> {
+                    float e = CameraRigFrame.smoothHermite(k);
+                    Vec3 eye = r.eye(pt);
+                    Vec3 lookTarget = r.target(pt);
+                    Vec3 toTarget = lookTarget.subtract(eye);
+                    Vec3 aimDir = toTarget.lengthSqr() > 1.0E-4 ? toTarget.normalize() : r.flatForward(pt);
+                    Vec3 right = aimDir.cross(new Vec3(0.0, 1.0, 0.0));
+                    right = right.lengthSqr() < 0.01 ? r.flatRight(pt) : right.normalize();
+                    Vec3 up = right.cross(aimDir).normalize();
+                    double back = Mth.lerp(e, -2.95, -3.45);
+                    double side = Mth.lerp(e, 0.85, 0.95);
+                    double lift = Mth.lerp(e, 0.50, 0.62);
+                    Vec3 camPos = eye.add(aimDir.scale(back)).add(right.scale(side)).add(up.scale(lift));
+                    return CameraTransform.aimAt(camPos, lookTarget, 0.0f, 0.0f);
+                })
+                .build();
+    }
 
     /** Builds and submits a snappy over-the-shoulder pullback for Standard/Corrupted Zoltraak when OVER_SHOULDER mode is chosen. */
     public static void playSingleOverShoulder(LivingEntity caster, ZoltraakCinematicBeamEntity beam) {

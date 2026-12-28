@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "F": {
+      "item": "irons_spellbooks:fire_rune"
+    },
+    "I": {
+      "item": "irons_spellbooks:legendary_ink"
+    },
+    "C": {
+      "item": "irons_spellbooks:cinder_essence"
+    },
+    "S": {
+      "item": "minecraft:nether_star"
+    },
+    "P": {
+      "item": "minecraft:paper"
+    }
+  },
+  "pattern": [
+    "FIF",
+    "CSC",
+    "FPF"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:explosion_scroll"
+  }
+}

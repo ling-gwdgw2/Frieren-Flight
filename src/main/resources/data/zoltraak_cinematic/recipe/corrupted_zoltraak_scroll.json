@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "O": {
+      "item": "minecraft:crying_obsidian"
+    },
+    "I": {
+      "item": "irons_spellbooks:epic_ink"
+    },
+    "A": {
+      "item": "zoltraak_cinematic:arcane_mana_crystal"
+    },
+    "H": {
+      "item": "zoltraak_cinematic:horn_of_corruption"
+    },
+    "P": {
+      "item": "minecraft:paper"
+    }
+  },
+  "pattern": [
+    "OIO",
+    "AHA",
+    "OPO"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:corrupted_zoltraak_scroll"
+  }
+}

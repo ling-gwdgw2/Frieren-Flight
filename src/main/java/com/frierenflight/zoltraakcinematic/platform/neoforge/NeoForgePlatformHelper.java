@@ -142,15 +142,15 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
                         EquipmentSlotGroup.MAINHAND)
                 .add(AttributeRegistry.SPELL_POWER,
                         new AttributeModifier(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "staff_spell_power"),
-                                0.20, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                                0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
                         EquipmentSlotGroup.MAINHAND)
                 .add(com.frierenflight.zoltraakcinematic.registry.ModCinematicAttributes.ZOLTRAAK_SPELL_POWER,
                         new AttributeModifier(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "staff_zoltraak_power"),
-                                0.20, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                                0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
                         EquipmentSlotGroup.MAINHAND)
                 .add(AttributeRegistry.MAX_MANA,
                         new AttributeModifier(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "staff_max_mana"),
-                                250.0, AttributeModifier.Operation.ADD_VALUE),
+                                150.0, AttributeModifier.Operation.ADD_VALUE),
                         EquipmentSlotGroup.MAINHAND)
                 .add(AttributeRegistry.COOLDOWN_REDUCTION,
                         new AttributeModifier(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "staff_cooldown_reduction"),

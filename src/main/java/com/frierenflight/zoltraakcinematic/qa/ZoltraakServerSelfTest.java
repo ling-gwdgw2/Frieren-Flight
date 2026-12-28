@@ -25,6 +25,7 @@ import com.frierenflight.zoltraakcinematic.platform.SelfTestPlayerHandle;
 import com.frierenflight.zoltraakcinematic.platform.Services;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicBlocks;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicItems;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
@@ -32,7 +33,11 @@ import com.frierenflight.zoltraakcinematic.registry.ModCinematicTags;
 import com.frierenflight.zoltraakcinematic.spell.ExplosionSpell;
 import com.frierenflight.zoltraakcinematic.spell.GargantuaSpell;
 import com.frierenflight.zoltraakcinematic.spell.ZoltraakCinematicSpell;
+import io.redspace.ironsspellbooks.api.config.SpellConfigManager;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
+import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
+import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
+import io.redspace.ironsspellbooks.api.spells.SpellData;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderSet;
@@ -53,9 +58,13 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -622,6 +631,74 @@ public final class ZoltraakServerSelfTest {
             ResourceLocation qualLoot = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "entities/qual_boss");
             check(Services.PLATFORM.hasLootTable(server, qualLoot),
                     "Missing or empty loot table " + qualLoot);
+
+            // Verify custom Scroll Forge focus tags (Tier 1 Arcane Mana Crystal / Tier 3 Singularity Shard)
+            Registry<Item> itemReg = server.registryAccess().registryOrThrow(Registries.ITEM);
+            Optional<HolderSet.Named<Item>> ordFocus = itemReg.getTag(ModCinematicSchools.ORDINARY_MAGIC_FOCUS);
+            check(ordFocus.isPresent() && tagContainsItem(ordFocus.get(), ModCinematicItems.ARCANE_MANA_CRYSTAL.get()),
+                    "ordinary_magic_focus must contain zoltraak_cinematic:arcane_mana_crystal");
+            check(!tagContainsItem(ordFocus.get(), Items.NETHER_STAR),
+                    "ordinary_magic_focus must not contain minecraft:nether_star");
+
+            Optional<HolderSet.Named<Item>> bhFocus = itemReg.getTag(ModCinematicSchools.BLACK_HOLE_FOCUS);
+            check(bhFocus.isPresent() && tagContainsItem(bhFocus.get(), ModCinematicItems.SINGULARITY_SHARD.get()),
+                    "black_hole_focus must contain zoltraak_cinematic:singularity_shard");
+            check(!tagContainsItem(bhFocus.get(), Items.DRAGON_EGG),
+                    "black_hole_focus must not contain minecraft:dragon_egg");
+
+            // ISS 3.16+ lazily builds SpellConfigManager.config on the first OnDatapackSyncEvent
+            // (first player join or /reload). Trigger it here so headless console selftests observe
+            // real DefaultConfig values (e.g. allowCrafting=false) rather than generic fallbacks.
+            SpellConfigManager.onDatapackSync(new OnDatapackSyncEvent(server.getPlayerList(), null));
+
+            // Verify spell looting & Scroll Forge crafting matrix
+            assertSpellRules(ModCinematicSpells.DEFENSE_MAGIC.get(), true, true);
+            assertSpellRules(ModCinematicSpells.FLIGHT.get(), true, true);
+            assertSpellRules(ModCinematicSpells.ZOLTRAAK.get(), true, true);
+            assertSpellRules(ModCinematicSpells.ZOLTRAAK_BARRAGE.get(), true, true);
+            assertSpellRules(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), false, false);
+            assertSpellRules(ModCinematicSpells.CORRUPTED_BARRAGE.get(), false, false);
+            assertSpellRules(ModCinematicSpells.EXPLOSION.get(), false, false);
+            assertSpellRules(ModCinematicSpells.GARGANTUA.get(), false, true);
+
+            // Verify dedicated bound scroll items initialize cleanly to their exact spell IDs
+            assertBoundScroll(ModCinematicItems.GARGANTUA_SCROLL.get(), ModCinematicSpells.GARGANTUA.get());
+            assertBoundScroll(ModCinematicItems.EXPLOSION_SCROLL.get(), ModCinematicSpells.EXPLOSION.get());
+            assertBoundScroll(ModCinematicItems.CORRUPTED_ZOLTRAAK_SCROLL.get(), ModCinematicSpells.CORRUPTED_ZOLTRAAK.get());
+            assertBoundScroll(ModCinematicItems.CORRUPTED_BARRAGE_SCROLL.get(), ModCinematicSpells.CORRUPTED_BARRAGE.get());
+        }
+
+        private void assertSpellRules(AbstractSpell spell, boolean expectedLooting, boolean expectedCrafting) {
+            boolean actualLooting = spell.allowLooting();
+            boolean actualCrafting = spell.allowCrafting();
+            boolean defaultCrafting = spell.getDefaultConfig().allowCrafting;
+            check(defaultCrafting == expectedCrafting
+                            && actualLooting == expectedLooting
+                            && actualCrafting == expectedCrafting,
+                    spell.getSpellId() + " rule mismatch: expected(looting=" + expectedLooting
+                            + ", crafting=" + expectedCrafting + ") got(looting=" + actualLooting
+                            + ", crafting=" + actualCrafting + ", defaultCrafting=" + defaultCrafting + ")");
+        }
+
+        private static boolean tagContainsItem(HolderSet.Named<Item> tag, Item target) {
+            for (var holder : tag) {
+                if (holder.value() == target) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void assertBoundScroll(Item scrollItem, AbstractSpell expectedSpell) {
+            ItemStack stack = scrollItem.getDefaultInstance();
+            check(ISpellContainer.isSpellContainer(stack),
+                    scrollItem + " default instance must be an ISpellContainer");
+            ISpellContainer container = ISpellContainer.get(stack);
+            check(container != null && !container.isEmpty(),
+                    scrollItem + " default instance must contain a spell");
+            SpellData data = container.getSpellAtIndex(0);
+            check(data != null && expectedSpell.getSpellId().equals(data.getSpell().getSpellId()),
+                    scrollItem + " must bind to " + expectedSpell.getSpellId());
         }
 
         // Case 2: PvP Damage Scaling (Single-spot scaling, no mult^2, zero disables)

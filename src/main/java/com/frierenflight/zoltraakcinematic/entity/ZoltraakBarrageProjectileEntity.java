@@ -78,6 +78,7 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
     private Vec3 spawnOrigin;
     private float clientImpactAge = -1.0f;
     private boolean clientEffectsTriggered = false;
+    private boolean clientImpactShakeTriggered = false;
 
     public boolean isCastByPlayer() {
         return this.castByPlayer;
@@ -106,6 +107,14 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
     public boolean markClientEffectsTriggered() {
         if (!clientEffectsTriggered) {
             clientEffectsTriggered = true;
+            return true;
+        }
+        return false;
+    }
+
+    public boolean markClientImpactShakeTriggered() {
+        if (!clientImpactShakeTriggered) {
+            clientImpactShakeTriggered = true;
             return true;
         }
         return false;
@@ -621,17 +630,17 @@ public class ZoltraakBarrageProjectileEntity extends ThrowableProjectile impleme
                     }
                 }
 
-                // Explosive dielectric sparks & anime dust smoke puff on impact
+                // Crisp non-occluding micro-impact sparks (ELECTRIC_SPARK for both Human & Corrupted; minimal puff)
                 if (isPurple) {
-                    serverLevel.sendParticles(ParticleTypes.WITCH,
-                        hitPos.x, hitPos.y, hitPos.z, 12, 0.18, 0.18, 0.18, 0.18);
+                    serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+                        hitPos.x, hitPos.y, hitPos.z, 10, 0.18, 0.18, 0.18, 0.24);
                     serverLevel.sendParticles(ParticleTypes.SMOKE,
-                        hitPos.x, hitPos.y, hitPos.z, 6, 0.14, 0.14, 0.14, 0.03);
+                        hitPos.x, hitPos.y, hitPos.z, 2, 0.12, 0.12, 0.12, 0.02);
                 } else {
                     serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK,
-                        hitPos.x, hitPos.y, hitPos.z, 14, 0.22, 0.22, 0.22, 0.28);
+                        hitPos.x, hitPos.y, hitPos.z, 12, 0.20, 0.20, 0.20, 0.26);
                     serverLevel.sendParticles(ParticleTypes.POOF,
-                        hitPos.x, hitPos.y, hitPos.z, 4, 0.14, 0.14, 0.14, 0.04);
+                        hitPos.x, hitPos.y, hitPos.z, 2, 0.12, 0.12, 0.12, 0.03);
                 }
 
                 // Splash damage to nearby targets ONLY (excluding the already directly-hit entity)

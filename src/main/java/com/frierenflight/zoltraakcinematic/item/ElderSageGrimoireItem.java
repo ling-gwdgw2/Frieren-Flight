@@ -21,11 +21,11 @@ import java.util.List;
  *
  * Stats:
  * - 12 Spell Inscription Slots
- * - +25% Zoltraak Spell Power
- * - +10% Overall Spell Power
- * - +500 Max Mana
- * - +15% Cooldown Reduction
- * - +15% Cast Time Reduction
+ * - +15% Zoltraak Spell Power
+ * - +5% Overall Spell Power
+ * - +250 Max Mana
+ * - +10% Cooldown Reduction
+ * - +10% Cast Time Reduction
  */
 public class ElderSageGrimoireItem extends SpellBook {
 
@@ -35,11 +35,11 @@ public class ElderSageGrimoireItem extends SpellBook {
                 .rarity(Rarity.EPIC)
                 .fireResistant());
         withSpellbookAttributes(
-                new AttributeContainer(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 0.25, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(AttributeRegistry.SPELL_POWER, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(AttributeRegistry.MAX_MANA, 500.0, AttributeModifier.Operation.ADD_VALUE),
-                new AttributeContainer(AttributeRegistry.COOLDOWN_REDUCTION, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(AttributeRegistry.CAST_TIME_REDUCTION, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE)
+                new AttributeContainer(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                new AttributeContainer(AttributeRegistry.SPELL_POWER, 0.05, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                new AttributeContainer(AttributeRegistry.MAX_MANA, 250.0, AttributeModifier.Operation.ADD_VALUE),
+                new AttributeContainer(AttributeRegistry.COOLDOWN_REDUCTION, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                new AttributeContainer(AttributeRegistry.CAST_TIME_REDUCTION, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE)
         );
     }
 
@@ -47,6 +47,8 @@ public class ElderSageGrimoireItem extends SpellBook {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
         tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.elder_sage_grimoire.desc")
-                .withStyle(ChatFormatting.DARK_PURPLE));
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.elder_sage_grimoire.usage")
+                .withStyle(ChatFormatting.LIGHT_PURPLE));
     }
 }

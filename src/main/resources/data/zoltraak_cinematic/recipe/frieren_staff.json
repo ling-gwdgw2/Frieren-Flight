@@ -14,11 +14,11 @@
     "D": {
       "item": "irons_spellbooks:divine_pearl"
     },
-    "H": {
-      "item": "irons_spellbooks:frosted_helve"
-    },
     "K": {
       "item": "irons_spellbooks:dragonskin"
+    },
+    "A": {
+      "item": "irons_spellbooks:artificer_cane"
     },
     "N": {
       "item": "minecraft:netherite_ingot"
@@ -26,8 +26,8 @@
   },
   "pattern": [
     "CSQ",
-    "DHK",
-    "HN "
+    "DKQ",
+    "AN "
   ],
   "result": {
     "count": 1,

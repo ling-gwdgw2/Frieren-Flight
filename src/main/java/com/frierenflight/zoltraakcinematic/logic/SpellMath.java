@@ -20,6 +20,11 @@ public final class SpellMath {
     public static final int BARRAGE_BLOOM_TICKS = 16;
     public static final float BARRAGE_CIRCLE_BLOOM_DURATION = 5.0f;
     public static final int BARRAGE_INITIAL_DELAY = 5;
+    public static final float BARRAGE_MINI_SIGIL_LIFE_TICKS = 8.0f;
+    public static final float BARRAGE_MINI_SIGIL_SCALE_MULT = 1.0f;
+    public static final float BARRAGE_LANCE_LENGTH = 8.5f;
+    public static final float BARRAGE_IMPACT_VISUAL_TICKS = 4.0f;
+    public static final float BARRAGE_MICRO_IMPACT_DURATION = 4.5f;
     public static final long BARRAGE_AUTO_TARGET_CACHE_TTL_TICKS = 4L;
     public static final double BARRAGE_AUTO_TARGET_CONE_DOT = 0.20d;
 
@@ -259,6 +264,65 @@ public final class SpellMath {
     private static float smooth01(float x) {
         float t = Mth.clamp(x, 0.0F, 1.0F);
         return t * t * (3.0F - 2.0F * t);
+    }
+
+    /**
+     * Studio MADHOUSE Instant Spawn-to-Fire scale curve for Pop-In-On-Fire Mini Sigils:
+     * 0.0..1.0t snaps 0% -> 112% overshoot, 1.0..1.6t settles cleanly to 100%,
+     * 1.6..5.0t holds crisp through launch, 5.0..8.0t gently tightens 100% -> 84% while dissolving.
+     */
+    public static float barrageMiniSigilScale(float ageTicks) {
+        if (ageTicks <= 0.0F || ageTicks >= BARRAGE_MINI_SIGIL_LIFE_TICKS) {
+            return 0.0F;
+        }
+        if (ageTicks < 1.0F) {
+            float inv = 1.0F - Mth.clamp(ageTicks, 0.0F, 1.0F);
+            return 1.12F * (1.0F - inv * inv * inv);
+        }
+        if (ageTicks < 1.6F) {
+            float p = smooth01((ageTicks - 1.0F) / 0.6F);
+            return Mth.lerp(p, 1.12F, 1.00F);
+        }
+        if (ageTicks < 5.0F) {
+            return 1.00F;
+        }
+        float out = smooth01((ageTicks - 5.0F) / Math.max(0.5F, BARRAGE_MINI_SIGIL_LIFE_TICKS - 5.0F));
+        return Mth.lerp(out, 1.00F, 0.84F);
+    }
+
+    /**
+     * Studio MADHOUSE alpha envelope for Pop-In-On-Fire Mini Sigils:
+     * 0.0..0.75t instant flash-in -> 0.75..4.2t crisp sustain -> 4.2..8.0t brisk dissolve.
+     */
+    public static float barrageMiniSigilAlpha(float ageTicks) {
+        if (ageTicks <= 0.0F || ageTicks >= BARRAGE_MINI_SIGIL_LIFE_TICKS) {
+            return 0.0F;
+        }
+        float in = smooth01(ageTicks / 0.75F);
+        if (ageTicks <= 4.2F) {
+            return in;
+        }
+        float out = 1.0F - smooth01((ageTicks - 4.2F) / Math.max(0.5F, BARRAGE_MINI_SIGIL_LIFE_TICKS - 4.2F));
+        return in * out;
+    }
+
+    /**
+     * Fast 0.20s (4.0-tick) post-impact visual fade for rapid barrage lances so overlapping trails
+     * clear immediately without whiteout overexposure while leaving server entity lifetime untouched.
+     */
+    public static float computeBarrageVisualFade(boolean impacted, float impactDt, float entityGuidedFade) {
+        if (!impacted) {
+            return Mth.clamp(entityGuidedFade, 0.0F, 1.0F);
+        }
+        if (impactDt < 0.0F) {
+            return Mth.clamp(entityGuidedFade, 0.0F, 1.0F);
+        }
+        if (impactDt >= BARRAGE_IMPACT_VISUAL_TICKS) {
+            return 0.0F;
+        }
+        float t = Mth.clamp(impactDt / BARRAGE_IMPACT_VISUAL_TICKS, 0.0F, 1.0F);
+        float fastFade = 1.0F - smooth01(t);
+        return Mth.clamp(Math.min(entityGuidedFade, fastFade), 0.0F, 1.0F);
     }
 
     /**
@@ -897,5 +961,130 @@ public final class SpellMath {
         }
         float t = Mth.clamp((float) ((beamReach - 1.2d) / 3.0d), 0.0f, 1.0f);
         return (double) smooth01(t);
+    }
+
+    // =========================================================================
+    // 16-Bit Pixel-Art HUD Helpers (Qual Boss Bar & Flight Magic Status HUD)
+    // =========================================================================
+
+    private static final float BOSS_TRAIL_DECAY_PER_SEC = 0.36f;
+
+    /**
+     * Advances a boss bar delayed damage trail cleanly toward {@code currentProgress}
+     * (NaN-safe, instant catch-up on heal, clamped delta time up to 0.5s).
+     */
+    public static float advanceBossDamageTrail(float prevTrail, float currentProgress, float dtSeconds, boolean holdActive) {
+        float clampedTarget = Float.isFinite(currentProgress) ? Mth.clamp(currentProgress, 0.0f, 1.0f) : 0.0f;
+        float clampedPrev = Float.isFinite(prevTrail) ? Mth.clamp(prevTrail, 0.0f, 1.0f) : clampedTarget;
+        if (clampedTarget >= clampedPrev) {
+            return clampedTarget;
+        }
+        if (holdActive || !Float.isFinite(dtSeconds) || dtSeconds <= 0.0f) {
+            return clampedPrev;
+        }
+        return Math.max(clampedTarget, clampedPrev - BOSS_TRAIL_DECAY_PER_SEC * Math.min(dtSeconds, 0.5f));
+    }
+
+    /**
+     * Resolves the Qual Boss Bar phase label for the obsidian Phase Pill badge.
+     */
+    public static String resolveQualPhaseLabel(int phase, boolean cataclysmicCharging) {
+        if (cataclysmicCharging) {
+            return "CATACLYSM";
+        }
+        if (phase <= 1) {
+            return "PHASE I";
+        }
+        if (phase == 2) {
+            return "PHASE II";
+        }
+        if (phase == 3) {
+            return "PHASE III";
+        }
+        return "OVERDRIVE";
+    }
+
+    /**
+     * Selects the Flight HUD mana state tier: 0 = healthy cyan, 1 = warning amber, 2 = critical crimson.
+     */
+    public static int resolveFlightManaTier(float manaRatio, boolean creative) {
+        if (creative) {
+            return 0;
+        }
+        if (!Float.isFinite(manaRatio) || manaRatio < 0.16f) {
+            return 2;
+        }
+        if (manaRatio < 0.36f) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * Computes the vertical screen anchor for the Flight Magic Status HUD so it never collides
+     * with Vanilla Hotbar/Hearts/Armor/Hunger/Air or Iron's Spellbooks Mana Bar.
+     */
+    public static int computeFlightHudY(int guiHeight, boolean creativeOrSpectator, boolean extraStatusRows) {
+        if (creativeOrSpectator) {
+            return Math.max(8, guiHeight - 52);
+        }
+        int baseOffset = extraStatusRows ? 102 : 92;
+        return Math.max(8, guiHeight - baseOffset);
+    }
+
+    /**
+     * Resolves the 16-bit custom tooltip frame theme band index for an item or spell scroll:
+     * {@code 0 = FRIEREN}, {@code 1 = QUAL}, {@code 2 = GARGANTUA}, {@code 3 = EXPLOSION},
+     * or {@code -1} for non-mod items (which must retain default tooltips untouched).
+     */
+    public static int resolveTooltipThemeBand(
+            String modId,
+            String itemNamespace,
+            String itemPath,
+            boolean isScrollItem,
+            String boundSpellId
+    ) {
+        if (modId == null || modId.isEmpty()) {
+            return -1;
+        }
+        if (modId.equals(itemNamespace)) {
+            if (itemPath == null) {
+                return 0;
+            }
+            if ("explosion_scroll".equals(itemPath)) {
+                return 3;
+            }
+            if ("gargantua_scroll".equals(itemPath)
+                    || "chronos_dilatation_watch".equals(itemPath)
+                    || "singularity_shard".equals(itemPath)
+                    || "affinity_ring_black_hole".equals(itemPath)) {
+                return 2;
+            }
+            if ("elder_sage_grimoire".equals(itemPath)
+                    || "horn_of_corruption".equals(itemPath)
+                    || "corruption_core".equals(itemPath)
+                    || "qual_sealing_stone".equals(itemPath)
+                    || "qual_spawn_egg".equals(itemPath)
+                    || "corrupted_zoltraak_scroll".equals(itemPath)
+                    || "corrupted_barrage_scroll".equals(itemPath)) {
+                return 1;
+            }
+            return 0;
+        }
+        String prefix = modId + ":";
+        if (isScrollItem && boundSpellId != null && boundSpellId.startsWith(prefix)) {
+            String spellPath = boundSpellId.substring(prefix.length());
+            if ("explosion".equals(spellPath)) {
+                return 3;
+            }
+            if ("gargantua".equals(spellPath)) {
+                return 2;
+            }
+            if ("corrupted_zoltraak".equals(spellPath) || "corrupted_barrage".equals(spellPath)) {
+                return 1;
+            }
+            return 0;
+        }
+        return -1;
     }
 }

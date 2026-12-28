@@ -27,10 +27,9 @@ public class OrdinaryGrimoireItem extends SpellBook {
                 .rarity(Rarity.RARE)
                 .fireResistant());
         withSpellbookAttributes(
-                new AttributeContainer(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(AttributeRegistry.SPELL_POWER, 0.05, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(AttributeRegistry.MAX_MANA, 200.0, AttributeModifier.Operation.ADD_VALUE),
-                new AttributeContainer(AttributeRegistry.COOLDOWN_REDUCTION, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE)
+                new AttributeContainer(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                new AttributeContainer(AttributeRegistry.MAX_MANA, 150.0, AttributeModifier.Operation.ADD_VALUE),
+                new AttributeContainer(AttributeRegistry.COOLDOWN_REDUCTION, 0.05, AttributeModifier.Operation.ADD_MULTIPLIED_BASE)
         );
     }
 
@@ -38,6 +37,8 @@ public class OrdinaryGrimoireItem extends SpellBook {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
         tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.ordinary_grimoire.desc")
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.ordinary_grimoire.usage")
                 .withStyle(ChatFormatting.AQUA));
     }
 }

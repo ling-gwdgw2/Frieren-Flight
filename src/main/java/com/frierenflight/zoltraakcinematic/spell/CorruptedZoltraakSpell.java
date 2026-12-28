@@ -37,6 +37,7 @@ public class CorruptedZoltraakSpell extends AbstractSpell {
             .setSchoolResource(com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(10)
             .setCooldownSeconds(7.5)
+            .setAllowCrafting(false)
             .build();
 
     public CorruptedZoltraakSpell() {
@@ -55,6 +56,11 @@ public class CorruptedZoltraakSpell extends AbstractSpell {
     @Override
     public DefaultConfig getDefaultConfig() {
         return defaultConfig;
+    }
+
+    @Override
+    public boolean allowLooting() {
+        return false;
     }
 
     @Override

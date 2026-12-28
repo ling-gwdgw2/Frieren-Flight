@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "S": {
+      "item": "minecraft:nether_star"
+    },
+    "D": {
+      "item": "irons_spellbooks:dragonskin"
+    },
+    "Q": {
+      "item": "zoltraak_cinematic:horn_of_corruption"
+    },
+    "E": {
+      "item": "minecraft:echo_shard"
+    },
+    "R": {
+      "item": "irons_spellbooks:ender_rune"
+    }
+  },
+  "pattern": [
+    "QEQ",
+    "DSD",
+    "RER"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:singularity_shard"
+  }
+}

@@ -2,26 +2,29 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "key": {
-    "R": {
-      "item": "irons_spellbooks:ender_rune"
-    },
     "E": {
       "item": "minecraft:echo_shard"
     },
-    "Q": {
-      "item": "zoltraak_cinematic:horn_of_corruption"
+    "S": {
+      "item": "zoltraak_cinematic:singularity_shard"
+    },
+    "G": {
+      "item": "minecraft:gold_ingot"
     },
     "C": {
       "item": "minecraft:clock"
+    },
+    "R": {
+      "item": "irons_spellbooks:ender_rune"
     },
     "N": {
       "item": "minecraft:netherite_ingot"
     }
   },
   "pattern": [
-    "RER",
-    "QCQ",
-    "ENE"
+    "ESE",
+    "GCG",
+    "RNR"
   ],
   "result": {
     "count": 1,

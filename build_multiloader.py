@@ -51,14 +51,19 @@ CORE_SHADER_NAMES = [
 ]
 
 EXPECTED_RECIPES = [
+    'arcane_mana_crystal',
     'chronos_dilatation_watch',
+    'corrupted_barrage_scroll',
+    'corrupted_zoltraak_scroll',
     'elder_sage_grimoire',
+    'explosion_scroll',
     'frieren_staff',
     'gargantua_scroll',
     'mana_concealment_pendant',
     'mirror_lotus_ring',
     'ordinary_grimoire',
     'qual_sealing_stone',
+    'singularity_shard',
 ]
 
 CURIOS_SLOTS = ['charm', 'necklace', 'ring', 'spellbook']
@@ -80,6 +85,17 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/lang/th_th.json',
     'assets/zoltraak_cinematic/sounds.json',
     'assets/zoltraak_cinematic/textures/gui/logo.png',
+    'assets/zoltraak_cinematic/textures/gui/tooltip_frames.png',
+    'assets/zoltraak_cinematic/textures/gui/zoltraak_hud.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/zoltraak.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/zoltraak_barrage.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/corrupted_zoltraak.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/corrupted_barrage.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/defense.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/flight.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/gargantua.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/explosion.png',
+    'assets/zoltraak_cinematic/textures/mob_effect/flight.png',
     'logo.png',
     'assets/zoltraak_cinematic/geo/entity/qual_boss.geo.json',
     'assets/zoltraak_cinematic/animations/entity/qual_boss.animation.json',
@@ -94,6 +110,8 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/models/item/scroll_flight.json',
     'assets/zoltraak_cinematic/models/item/scroll_gargantua.json',
     'assets/zoltraak_cinematic/models/item/scroll_explosion.json',
+    'assets/zoltraak_cinematic/models/item/scroll_ordinary_magic.json',
+    'assets/zoltraak_cinematic/models/item/scroll_black_hole.json',
     'assets/zoltraak_cinematic/textures/item/scroll_zoltraak.png',
     'assets/zoltraak_cinematic/textures/item/scroll_zoltraak.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_zoltraak_barrage.png',
@@ -112,6 +130,20 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/textures/item/scroll_explosion.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_ordinary_magic.png',
     'assets/zoltraak_cinematic/textures/item/scroll_ordinary_magic.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/arcane_mana_crystal.png',
+    'assets/zoltraak_cinematic/textures/item/singularity_shard.png',
+    'assets/zoltraak_cinematic/models/item/arcane_mana_crystal.json',
+    'assets/zoltraak_cinematic/models/item/singularity_shard.json',
+    'assets/zoltraak_cinematic/models/item/gargantua_scroll.json',
+    'assets/zoltraak_cinematic/models/item/corrupted_zoltraak_scroll.json',
+    'assets/zoltraak_cinematic/models/item/corrupted_barrage_scroll.json',
+    'assets/zoltraak_cinematic/models/item/explosion_scroll.json',
+    'assets/zoltraak_cinematic/models/item/frieren_staff.json',
+    'assets/zoltraak_cinematic/textures/item/frieren_staff.png',
+    'assets/zoltraak_cinematic/models/block/qual_sealing_stone.json',
+    'assets/zoltraak_cinematic/models/item/qual_sealing_stone.json',
+    'assets/zoltraak_cinematic/blockstates/qual_sealing_stone.json',
+    'assets/zoltraak_cinematic/textures/block/qual_sealing_stone.png',
 ]
 
 NEOFORGE_ONLY_FILES = {
@@ -361,6 +393,7 @@ def adapt_common_source_for_forge(filename, code):
     code = code.replace('net.neoforged.neoforge.event.entity.', 'net.minecraftforge.event.entity.')
     code = code.replace('net.neoforged.neoforge.event.level.', 'net.minecraftforge.event.level.')
     code = code.replace('net.neoforged.neoforge.event.RegisterCommandsEvent', 'net.minecraftforge.event.RegisterCommandsEvent')
+    code = code.replace('net.neoforged.neoforge.event.OnDatapackSyncEvent', 'net.minecraftforge.event.OnDatapackSyncEvent')
     code = code.replace(
         'public static void onClientTick(ClientTickEvent.Post event) {',
         'public static void onClientTick(ClientTickEvent event) {\n        if (event.phase != TickEvent.Phase.END) return;',
@@ -370,6 +403,12 @@ def adapt_common_source_for_forge(filename, code):
     code = code.replace('import com.mojang.blaze3d.vertex.ByteBufferBuilder;\n', '')
     code = code.replace('new ByteBufferBuilder(262144)', 'new com.mojang.blaze3d.vertex.BufferBuilder(262144)')
     code = code.replace('org.joml.Matrix4fStack', 'com.mojang.blaze3d.vertex.PoseStack')
+    # Avoid duplicate PoseStack import when a file already imports both PoseStack and Matrix4fStack.
+    ps_imp = 'import com.mojang.blaze3d.vertex.PoseStack;\n'
+    first_ps = code.find(ps_imp)
+    if first_ps != -1:
+        after_first = first_ps + len(ps_imp)
+        code = code[:after_first] + code[after_first:].replace(ps_imp, '')
     code = code.replace('Matrix4fStack', 'PoseStack')
     code = code.replace('modelViewStack.set(draw.modelView);', 'modelViewStack.last().pose().set(draw.modelView);')
     code = re.sub(r'modelView\.set\(([^)]+)\);', r'modelView.last().pose().set(\1);', code)
@@ -393,9 +432,10 @@ def adapt_common_source_for_forge(filename, code):
     code = code.replace('.getPartialTick().getGameTimeDeltaPartialTick(false)', '.getPartialTick()')
     code = code.replace('mc.getTimer().getGameTimeDeltaPartialTick(false)', 'mc.getFrameTime()')
 
-    # 10. MobEffects Holder -> .get()
+    # 10. MobEffects & AttributeRegistry Holder -> .get()
     if 'ModCinematicMobEffects.java' not in filename:
         code = re.sub(r'ModCinematicMobEffects\.(\w+)\b(?!\.get\(\))', r'ModCinematicMobEffects.\1.get()', code)
+    code = re.sub(r'getAttributeValue\(AttributeRegistry\.(\w+)\)', r'getAttributeValue(AttributeRegistry.\1.get())', code)
 
     # 11. Vertex transformation
     code = transform_vertex(code)
@@ -1754,10 +1794,20 @@ def _verify_data_and_recipes(rep, z, names, target_key, spec):
             '#zoltraak_cinematic:ordinary_magic_focus' in removed
             and '#zoltraak_cinematic:black_hole_focus' in removed
         )
+    ord_focus_path = f'data/{MOD_ID}/tags/{focus_tag_sub}/ordinary_magic_focus.json'
+    bh_focus_path = f'data/{MOD_ID}/tags/{focus_tag_sub}/black_hole_focus.json'
+    ord_vals = set(json.loads(z.read(ord_focus_path).decode('utf-8')).get('values', [])) if ord_focus_path in names else set()
+    bh_vals = set(json.loads(z.read(bh_focus_path).decode('utf-8')).get('values', [])) if bh_focus_path in names else set()
+    focus_items_ok = (
+        'zoltraak_cinematic:arcane_mana_crystal' in ord_vals
+        and 'minecraft:nether_star' not in ord_vals
+        and 'zoltraak_cinematic:singularity_shard' in bh_vals
+        and 'minecraft:dragon_egg' not in bh_vals
+    )
     rep.check(
-        lootable_ok,
-        f"Focus loot protection ({lootable_path}): Excludes Nether Star & Dragon Egg focuses from dungeon chests",
-        f"Missing or incomplete lootable_focus exclusion at {lootable_path}!",
+        lootable_ok and focus_items_ok,
+        f"Focus loot protection ({lootable_path}): Excludes custom Ordinary Magic & Black Hole focuses from dungeon chests (arcane_mana_crystal / singularity_shard)",
+        f"Focus tag issue: lootable_ok={lootable_ok}, ord_focus={sorted(ord_vals)}, bh_focus={sorted(bh_vals)}",
     )
 
     # Verify custom damage types never hijack vanilla death message IDs and have localized death messages

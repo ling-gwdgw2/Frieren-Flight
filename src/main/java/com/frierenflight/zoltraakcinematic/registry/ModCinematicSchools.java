@@ -55,7 +55,9 @@ public class ModCinematicSchools {
                     ModCinematicAttributes.BLACK_HOLE_SPELL_POWER,
                     ModCinematicAttributes.BLACK_HOLE_MAGIC_RESIST,
                     ModCinematicSounds.SINGULARITY_ACTIVE,
-                    DamageTypes.MAGIC
+                    DamageTypes.MAGIC,
+                    false,
+                    false
             )
     );
 

@@ -182,7 +182,7 @@ public class ZoltraakCinematicConfig {
                 .comment("Automatically start flying in midair while the Flight effect is active.")
                 .define("autoFlyInAir", true);
         SHOW_FLIGHT_HUD = builder
-                .comment("Show flight mana drain, altitude, and speed on the action bar.")
+                .comment("Show the live 16-bit Winged Frieren Flight Magic Status HUD (mana gauge, drain/s, altitude, and speed).")
                 .define("showFlightHud", true);
         builder.pop();
 
@@ -304,11 +304,11 @@ public class ZoltraakCinematicConfig {
         // 7. Items & Relics
         builder.comment("Staff & Relic Settings").push("items");
         STAFF_CAST_SPEED_BONUS = builder
-                .comment("Cast speed bonus from Frieren's Staff (0.15 = +15% cast time reduction).")
-                .defineInRange("staffCastSpeedBonus", 0.15d, 0.0d, 1.0d);
+                .comment("Cast speed bonus from Frieren's Staff (0.10 = +10% cast time reduction).")
+                .defineInRange("staffCastSpeedBonus", 0.10d, 0.0d, 1.0d);
         STAFF_MANA_REGEN_BONUS = builder
-                .comment("Mana regen multiplier bonus from Frieren's Staff (0.25 = +25% mana regen).")
-                .defineInRange("staffManaRegenBonus", 0.25d, 0.0d, 2.0d);
+                .comment("Mana regen multiplier bonus from Frieren's Staff (0.15 = +15% mana regen).")
+                .defineInRange("staffManaRegenBonus", 0.15d, 0.0d, 2.0d);
         CHRONOS_WATCH_RADIUS = builder
                 .comment("Bubble radius in blocks for the Chronos Time Watch.")
                 .defineInRange("watchRadius", 16.0d, 4.0d, 64.0d);
@@ -743,13 +743,13 @@ public class ZoltraakCinematicConfig {
     public static double getStaffCastSpeedBonus() {
         ServerBalanceSnapshot snap = remoteServerSnapshot;
         if (snap != null) return snap.staffCastSpeedBonus();
-        return SPEC.isLoaded() ? STAFF_CAST_SPEED_BONUS.get() : 0.15d;
+        return SPEC.isLoaded() ? STAFF_CAST_SPEED_BONUS.get() : 0.10d;
     }
 
     public static double getStaffManaRegenBonus() {
         ServerBalanceSnapshot snap = remoteServerSnapshot;
         if (snap != null) return snap.staffManaRegenBonus();
-        return SPEC.isLoaded() ? STAFF_MANA_REGEN_BONUS.get() : 0.25d;
+        return SPEC.isLoaded() ? STAFF_MANA_REGEN_BONUS.get() : 0.15d;
     }
 
     public static double getChronosWatchRadius() {

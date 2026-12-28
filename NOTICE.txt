@@ -52,15 +52,25 @@ GLSL 150 core shaders (covering all 8 registered spells):
     volumetric layering and screen-space HDR post-processing.
   - client/cinematic/ was rewritten from scratch around an original keyframe
     timeline and camera obstacle solver architecture.
-  - qual_boss (.geo.json, .animation.json, .png, _glowmask.png) is a clean-room
-    original creation with zero third-party skins or character models.
+  - qual_boss (.geo.json, .animation.json, .png, _glowmask.png, .bbmodel — 94
+    integer-UV cubes across 27 articulated bones, 16-bit 256x256 texture &
+    restrained glowmask, and 6 GeckoLib 4 animations generated via
+    tools/generate_qual_assets.py) is a clean-room original creation with zero
+    third-party skins or character models.
   - All 8 32x32 16-bit dark-fantasy spell icons under
     assets/zoltraak_cinematic/textures/gui/spell_icons/, all 8 bespoke
     32x32 12-frame animated per-spell scrolls (plus scroll_ordinary_magic) under
-    assets/zoltraak_cinematic/textures/item/scroll_*.png, and remodeled 3D
-    java_block assets (frieren_staff, qual_sealing_stone) are original
-    clean-room creations authored via tools/generate_spell_icons.py,
-    tools/generate_spell_scrolls.py, tools/pixel_art_kit.py, and
+    assets/zoltraak_cinematic/textures/item/scroll_*.png, the 4-theme 128x128
+    16-bit pixel-art tooltip frame atlas (textures/gui/tooltip_frames.png),
+    the 256x256 16-bit Qual Boss Health Bar & Flight Magic Status HUD atlas
+    (textures/gui/zoltraak_hud.png), the remastered 32x32 16-bit Frieren Wings
+    Flight mob effect icon (textures/mob_effect/flight.png),
+    remodeled 3D java_block assets (frieren_staff, qual_sealing_stone), and
+    32x32 16-bit focus catalysts (arcane_mana_crystal.png,
+    singularity_shard.png) are original clean-room creations authored via
+    tools/generate_spell_icons.py, tools/generate_spell_scrolls.py,
+    tools/generate_tooltip_frames.py, tools/generate_hud_assets.py,
+    tools/generate_focus_items.py, tools/pixel_art_kit.py, and
     tools/model3d_kit.py.
 
 Protected Code & GLSL 150 Core Shaders (29 Programs — All Rights Reserved):
@@ -96,7 +106,9 @@ Original Image & Audio Assets (Freely Permitted for Use As Desired):
   - Image / Texture Assets (*.png, logo.png):
     * Entity, block, item, spell icon, GUI, and effect textures under
       assets/zoltraak_cinematic/textures/
-    * qual_boss.png, qual_boss_glowmask.png, qual_sealing_stone.png
+    * qual_boss.png, qual_boss_glowmask.png, qual_sealing_stone.png,
+      frieren_staff.png, zoltraak_hud.png, tooltip_frames.png, flight.png,
+      scroll_*.png
     * zoltraak_glow.png, zoltraak_magic_circle.png, zoltraak_white.png,
       noise_tile.png, defense.png, and all spell/item icons
   - Custom Beam, Singularity & Explosion Audio (11 OGG Files under sounds/):

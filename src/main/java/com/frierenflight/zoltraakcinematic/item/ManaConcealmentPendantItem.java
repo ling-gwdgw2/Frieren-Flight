@@ -28,10 +28,10 @@ public class ManaConcealmentPendantItem extends CurioBaseItem {
                 .rarity(Rarity.RARE)
                 .fireResistant());
         withAttributes(Curios.NECKLACE_SLOT,
-                new AttributeContainer(ModCinematicAttributes.ZOLTRAAK_MAGIC_RESIST, 0.25, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                new AttributeContainer(ModCinematicAttributes.ZOLTRAAK_MAGIC_RESIST, 0.20, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
                 new AttributeContainer(AttributeRegistry.SPELL_RESIST, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(AttributeRegistry.CAST_TIME_REDUCTION, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(AttributeRegistry.MAX_MANA, 150.0, AttributeModifier.Operation.ADD_VALUE)
+                new AttributeContainer(AttributeRegistry.CAST_TIME_REDUCTION, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                new AttributeContainer(AttributeRegistry.MAX_MANA, 75.0, AttributeModifier.Operation.ADD_VALUE)
         );
     }
 
@@ -39,6 +39,8 @@ public class ManaConcealmentPendantItem extends CurioBaseItem {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
         tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.mana_concealment_pendant.desc")
-                .withStyle(ChatFormatting.DARK_AQUA));
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.mana_concealment_pendant.usage")
+                .withStyle(ChatFormatting.AQUA));
     }
 }

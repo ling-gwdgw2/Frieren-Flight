@@ -529,4 +529,36 @@ public final class SpellMathAndDamageTest {
         assertNear(0.95f, SpellMath.animeCircleSnapScale(19.999f, 20.0f), 1.0e-3f, "Great circle squeezes to 95% right before fire");
         assertTrue(SpellMath.animeCircleSnapScale(21.1f, 20.0f) > 1.04f, "Great circle rebounds with recoil kick on discharge");
     }
+
+    @UnitTest
+    public void barrageMiniSigilAndFastVisualFadeFollowRapidFireContract() {
+        assertNear(8.5f, SpellMath.BARRAGE_LANCE_LENGTH, 1.0e-5f, "Rapid barrage lance length is compact 8.5m");
+        assertNear(8.0f, SpellMath.BARRAGE_MINI_SIGIL_LIFE_TICKS, 1.0e-5f, "Pop-In Mini Sigil lifetime is 8.0 ticks");
+        assertNear(4.0f, SpellMath.BARRAGE_IMPACT_VISUAL_TICKS, 1.0e-5f, "Rapid barrage visual fade completes in 4.0 ticks (0.20s)");
+        assertNear(4.5f, SpellMath.BARRAGE_MICRO_IMPACT_DURATION, 1.0e-5f, "Micro-impact sparks/scorch last 4.5 ticks");
+
+        // Pop-In-On-Fire Mini Sigil scale: 0% -> 112% snap at 1.0t -> 100% hold -> 84% dissolve -> 0% at 8.0t
+        assertNear(0.0f, SpellMath.barrageMiniSigilScale(0.0f), 1.0e-5f, "Mini Sigil starts at 0%");
+        assertNear(1.12f, SpellMath.barrageMiniSigilScale(1.0f), 1.0e-4f, "Mini Sigil hits 112% pop-in overshoot at 1.0t");
+        assertNear(1.00f, SpellMath.barrageMiniSigilScale(1.6f), 1.0e-4f, "Mini Sigil settles cleanly at 100% by 1.6t");
+        assertNear(1.00f, SpellMath.barrageMiniSigilScale(4.0f), 1.0e-4f, "Mini Sigil holds crisp 100% through discharge");
+        float lateScale = SpellMath.barrageMiniSigilScale(7.9f);
+        assertTrue(lateScale >= 0.83f && lateScale <= 0.86f, "Mini Sigil gently tightens toward 84% as it dissolves");
+        assertNear(0.0f, SpellMath.barrageMiniSigilScale(8.0f), 1.0e-5f, "Mini Sigil vanishes at 8.0t");
+
+        // Mini Sigil alpha envelope
+        assertNear(0.0f, SpellMath.barrageMiniSigilAlpha(0.0f), 1.0e-5f, "Mini Sigil alpha starts at 0");
+        assertNear(1.0f, SpellMath.barrageMiniSigilAlpha(0.75f), 1.0e-4f, "Mini Sigil reaches full opacity in 0.75t");
+        assertNear(1.0f, SpellMath.barrageMiniSigilAlpha(4.2f), 1.0e-4f, "Mini Sigil stays full opacity through 4.2t");
+        float midDissolve = SpellMath.barrageMiniSigilAlpha(6.1f);
+        assertTrue(midDissolve > 0.35f && midDissolve < 0.65f, "Mini Sigil dissolves smoothly across 4.2..8.0t");
+        assertNear(0.0f, SpellMath.barrageMiniSigilAlpha(8.0f), 1.0e-5f, "Mini Sigil alpha reaches 0 at 8.0t");
+
+        // Fast 4.0-tick post-impact visual fade (leaves non-impacted entityGuidedFade untouched)
+        assertNear(0.85f, SpellMath.computeBarrageVisualFade(false, 5.0f, 0.85f), 1.0e-5f, "In-flight bolt keeps guided fade");
+        assertNear(1.00f, SpellMath.computeBarrageVisualFade(true, 0.0f, 1.00f), 1.0e-5f, "Impact dt=0 starts at full visibility");
+        assertNear(0.50f, SpellMath.computeBarrageVisualFade(true, 2.0f, 0.90f), 1.0e-4f, "Impact dt=2.0t fades halfway via smoothstep");
+        assertNear(0.00f, SpellMath.computeBarrageVisualFade(true, 4.0f, 0.70f), 1.0e-5f, "Impact dt=4.0t clears visually despite 12t server life");
+        assertNear(0.00f, SpellMath.computeBarrageVisualFade(true, 6.0f, 0.50f), 1.0e-5f, "Impact dt>4.0t stays 0");
+    }
 }

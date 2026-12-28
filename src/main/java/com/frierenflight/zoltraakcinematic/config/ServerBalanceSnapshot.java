@@ -49,7 +49,7 @@ public record ServerBalanceSnapshot(
                 30.0d, 3.0d, true,
                 100.0d, 800.0d, 56.0d,
                 1.0d, 22.0d, 110, 72.0d,
-                0.15d, 0.25d
+                0.10d, 0.15d
         );
     }
 
@@ -106,8 +106,8 @@ public record ServerBalanceSnapshot(
                 clampDouble(explosionRadius, 8.0d, 48.0d, 22.0d),
                 clampInt(explosionCastTimeTicks, 40, 240),
                 clampDouble(explosionCastRange, 16.0d, 160.0d, 72.0d),
-                clampDouble(staffCastSpeedBonus, 0.0d, 1.0d, 0.15d),
-                clampDouble(staffManaRegenBonus, 0.0d, 2.0d, 0.25d)
+                clampDouble(staffCastSpeedBonus, 0.0d, 1.0d, 0.10d),
+                clampDouble(staffManaRegenBonus, 0.0d, 2.0d, 0.15d)
         );
     }
 

@@ -2,23 +2,26 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "S": {
-      "item": "minecraft:nether_star"
+    "A": {
+      "item": "zoltraak_cinematic:arcane_mana_crystal"
     },
     "O": {
       "item": "minecraft:crying_obsidian"
     },
-    "D": {
-      "item": "minecraft:deepslate"
+    "S": {
+      "item": "minecraft:nether_star"
     },
-    "A": {
-      "item": "minecraft:amethyst_shard"
+    "D": {
+      "item": "minecraft:polished_deepslate"
+    },
+    "R": {
+      "item": "irons_spellbooks:arcane_rune"
     }
   },
   "pattern": [
     "AOA",
     "OSO",
-    "DOD"
+    "DRD"
   ],
   "result": {
     "count": 1,

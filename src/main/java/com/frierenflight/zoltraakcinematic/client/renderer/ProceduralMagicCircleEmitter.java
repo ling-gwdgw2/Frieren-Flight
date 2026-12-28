@@ -92,6 +92,27 @@ public final class ProceduralMagicCircleEmitter {
       return 0.86F + Mth.clamp((rawAgeTicks - 13.0F) / 10.0F, 0.0F, 1.0F) * 0.14F;
    }
 
+   /**
+    * Maps Pop-In-On-Fire Barrage circle age [0..8t] + instant discharge progress into master stageT [0..1]
+    * for the full original {@link #LAYER_UNIFIED} SDF magic circle:
+    *   - Pop-in (0..1.2t): starts fully inscribed (0.50..0.72) so every rune/medallion snaps in crisply
+    *   - Firing (fireProg >= 0): drives the 0.75..0.86 radial circuitWave & recoil pulse
+    *   - Dissolve (4.2..8.0t): drives organic per-rune 0.86..1.00 dissipation
+    */
+   public static float barragePopInStageT(float ageTicks, float fireProg) {
+      if (fireProg >= 0.0F) {
+         return 0.75F + Mth.clamp(fireProg, 0.0F, 1.0F) * 0.11F;
+      }
+      if (ageTicks < 1.2F) {
+         return 0.50F + Mth.clamp(ageTicks / 1.2F, 0.0F, 1.0F) * 0.22F;
+      }
+      if (ageTicks <= 4.2F) {
+         return 0.72F;
+      }
+      float dissolveSpan = Math.max(0.5F, com.frierenflight.zoltraakcinematic.logic.SpellMath.BARRAGE_MINI_SIGIL_LIFE_TICKS - 4.2F);
+      return 0.86F + Mth.clamp((ageTicks - 4.2F) / dissolveSpan, 0.0F, 1.0F) * 0.14F;
+   }
+
    /** Maps Fern / Corrupted Barrage individual circle bloom, muzzle fire recoil, and closing dissolve to stageT [0..1]. */
    public static float barrageStageT(float circleBloom, float muzzleFrac, boolean closing) {
       if (muzzleFrac > 0.001F) {

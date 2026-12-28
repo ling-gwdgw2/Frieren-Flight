@@ -41,6 +41,7 @@ import org.lwjgl.opengl.GL30;
 public final class ZoltraakRenderPass {
    public static final ResourceLocation PROXY_TEX = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "textures/spell/zoltraak_glow.png");
    private static final Map<Integer, ZoltraakRenderPass.Draw> DRAWS = new LinkedHashMap<>();
+   private static final List<ZoltraakRenderPass.Draw> BARRAGE_BATCH = new ArrayList<>(32);
    private static final BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(262144));
    private static boolean replaying;
    private static boolean inLevelRender;
@@ -130,6 +131,7 @@ public final class ZoltraakRenderPass {
    public static void begin() {
       inLevelRender = false;
       DRAWS.clear();
+      BARRAGE_BATCH.clear();
       ZoltraakBarrageArrayRenderer.clearDeferred();
       QualSealingStoneRenderer.clearDeferred();
       GargantuaPreviewRenderer.clearDeferred();
@@ -695,9 +697,13 @@ public final class ZoltraakRenderPass {
          }
       }
 
-      float fade = entity.guidedFade(partial);
+      boolean impacted = entity.impact();
+      float impactDt = impacted ? Math.max(0.0F, raw - entity.impactAge()) : -1.0F;
+      float entityGuidedFade = entity.guidedFade(partial);
+      float visualFade = SpellMath.computeBarrageVisualFade(impacted, impactDt, entityGuidedFade);
+      boolean hasMicroImpact = impacted && impactDt >= 0.0F && impactDt < SpellMath.BARRAGE_MICRO_IMPACT_DURATION && entityGuidedFade > 0.015F;
       List<Vec3> path = entity.guidedPath(partial);
-      if (fade <= 0.015F || path == null || path.size() < 2) return;
+      if ((visualFade <= 0.015F && !hasMicroImpact) || path == null || path.size() < 2) return;
 
       int n = path.size();
       Vec3[] rawPoints = new Vec3[n];
@@ -712,116 +718,122 @@ public final class ZoltraakRenderPass {
       float totalPathLen = cumDist[n - 1];
       if (totalPathLen <= 0.001F) return;
 
-      float targetNeedleLen = 28.0F * (entity.scale() / 0.6F);
-      if (entity.impact()) {
-         float dt = Math.max(0.0F, raw - entity.impactAge());
-         float collapse = Mth.clamp(1.0F - (dt / 11.0F) * 0.65F, 0.35F, 1.0F);
-         targetNeedleLen = Math.max(1.20F, targetNeedleLen * collapse);
-      }
-
-      float effectiveNeedleLen = Math.min(totalPathLen, targetNeedleLen);
-      float startDist = Math.max(0.0F, totalPathLen - effectiveNeedleLen);
-
-      List<Vec3> needlePts = new ArrayList<>();
-      List<Float> needleDistances = new ArrayList<>();
-      int startIdx = 0;
-      while (startIdx < n - 1 && cumDist[startIdx + 1] <= startDist) {
-         startIdx++;
-      }
-      if (startIdx < n - 1 && cumDist[startIdx + 1] > startDist) {
-         float segLen = cumDist[startIdx + 1] - cumDist[startIdx];
-         float frac = segLen > 0.0001F ? (startDist - cumDist[startIdx]) / segLen : 0.0F;
-         needlePts.add(rawPoints[startIdx].lerp(rawPoints[startIdx + 1], frac));
-         needleDistances.add(0.0F);
-      } else {
-         needlePts.add(rawPoints[0]);
-         needleDistances.add(0.0F);
-      }
-      for (int i = startIdx + 1; i < n; i++) {
-         needlePts.add(rawPoints[i]);
-         needleDistances.add(cumDist[i] - startDist);
-      }
-
-      if (needlePts.size() < 2) return;
-
-      Vec3[] rawArr = needlePts.toArray(new Vec3[0]);
-      float[] rawDists = new float[needlePts.size()];
-      for (int i = 0; i < rawArr.length; i++) rawDists[i] = needleDistances.get(i);
-      float actualNeedleLen = Math.max(0.001F, rawDists[rawArr.length - 1]);
-
-      int samples = 12;
-      Vec3[] pts = new Vec3[samples];
-      for (int s = 0; s < samples; s++) {
-         pts[s] = samplePathAtDistance(rawArr, rawDists, (actualNeedleLen * s) / (float) (samples - 1));
-      }
-
-      Vec3 relCam = camPos.subtract(origin);
-      float launchSmear = 1.0F + 0.35F * (float) Math.exp(-raw * 2.2F);
-      float decayPinch = entity.impact()
-         ? (float) Math.exp(-Math.max(0.0F, raw - entity.impactAge()) * 0.28F)
-         : (float) Math.sqrt(fade);
-      double baseWidth = (black ? 0.22 : 0.20) * launchSmear * Mth.clamp(decayPinch, 0.12F, 1.0F) * (entity.scale() / 0.6F);
-      float rg = irisFadeGuard(fade);
-      float coreA = Mth.clamp(fade * 0.78F, 0.0F, 0.82F);
-      float haloA = Mth.clamp(fade * 0.48F, 0.0F, 0.54F);
-
-      // Continuous mitered side vectors matching RapidZoltraakRenderer (zero curved-joint twists or notches)
-      Vec3[] sideUnits = new Vec3[samples];
-      for (int i = 0; i < samples; i++) {
-         Vec3 tangent;
-         if (i == 0) {
-            tangent = pts[1].subtract(pts[0]);
-         } else if (i == samples - 1) {
-            tangent = pts[samples - 1].subtract(pts[samples - 2]);
-         } else {
-            tangent = pts[i + 1].subtract(pts[i - 1]);
-         }
-         tangent = tangent.lengthSqr() < 1.0E-5 ? dir : tangent.normalize();
-         Vec3 side = tangent.cross(relCam.subtract(pts[i]));
-         side = side.lengthSqr() < 1.0E-5 ? u : side.normalize();
-         if (i > 0 && side.dot(sideUnits[i - 1]) < 0.0) {
-            side = side.scale(-1.0);
-         }
-         sideUnits[i] = side;
-      }
-
       VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
-      for (int i = 0; i < samples - 1; i++) {
-         if (pts[i + 1].subtract(pts[i]).lengthSqr() < 1.0E-6) continue;
-         if (black) {
-            // Hollow Void Black center (#050208) flanked by Electric Violet (#8A2BE2) & Deep Magenta (#5C164E) bloom
-            emitMiteredFeatheredBeamSegment(
-               quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
-               baseWidth * 0.55, baseWidth * 2.85,
-               0.020F * rg, 0.008F * rg, 0.031F * rg, coreA * 0.08F,
-               0.541F * rg, 0.169F * rg, 0.886F * rg, haloA * 1.15F
-            );
+
+      if (visualFade > 0.015F) {
+         float targetNeedleLen = SpellMath.BARRAGE_LANCE_LENGTH * (entity.scale() / 0.6F);
+         if (impacted) {
+            float collapse = Mth.clamp(1.0F - (impactDt / SpellMath.BARRAGE_IMPACT_VISUAL_TICKS) * 0.82F, 0.18F, 1.0F);
+            targetNeedleLen = Math.max(0.85F, targetNeedleLen * collapse);
+         }
+
+         float effectiveNeedleLen = Math.min(totalPathLen, targetNeedleLen);
+         float startDist = Math.max(0.0F, totalPathLen - effectiveNeedleLen);
+
+         List<Vec3> needlePts = new ArrayList<>();
+         List<Float> needleDistances = new ArrayList<>();
+         int startIdx = 0;
+         while (startIdx < n - 1 && cumDist[startIdx + 1] <= startDist) {
+            startIdx++;
+         }
+         if (startIdx < n - 1 && cumDist[startIdx + 1] > startDist) {
+            float segLen = cumDist[startIdx + 1] - cumDist[startIdx];
+            float frac = segLen > 0.0001F ? (startDist - cumDist[startIdx]) / segLen : 0.0F;
+            needlePts.add(rawPoints[startIdx].lerp(rawPoints[startIdx + 1], frac));
+            needleDistances.add(0.0F);
          } else {
-            // Pure White Core (#FFFFFF) + Periwinkle-Cobalt (#6376C5) -> Deep Ultramarine-Indigo (#414CA5)
-            emitMiteredFeatheredBeamSegment(
-               quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
-               0.0, baseWidth * 2.90,
-               0.255F * rg, 0.298F * rg, 0.647F * rg, haloA * 0.82F,
-               0.192F * rg, 0.224F * rg, 0.518F * rg, 0.0F
-            );
-            emitMiteredFeatheredBeamSegment(
-               quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
-               baseWidth * 0.65, baseWidth * 1.65,
-               1.000F * rg, 1.000F * rg, 1.000F * rg, coreA,
-               0.388F * rg, 0.463F * rg, 0.773F * rg, haloA
-            );
+            needlePts.add(rawPoints[0]);
+            needleDistances.add(0.0F);
+         }
+         for (int i = startIdx + 1; i < n; i++) {
+            needlePts.add(rawPoints[i]);
+            needleDistances.add(cumDist[i] - startDist);
+         }
+
+         if (needlePts.size() >= 2) {
+            Vec3[] rawArr = needlePts.toArray(new Vec3[0]);
+            float[] rawDists = new float[needlePts.size()];
+            for (int i = 0; i < rawArr.length; i++) rawDists[i] = needleDistances.get(i);
+            float actualNeedleLen = Math.max(0.001F, rawDists[rawArr.length - 1]);
+
+            int samples = 10;
+            Vec3[] pts = new Vec3[samples];
+            for (int s = 0; s < samples; s++) {
+               pts[s] = samplePathAtDistance(rawArr, rawDists, (actualNeedleLen * s) / (float) (samples - 1));
+            }
+
+            Vec3 relCam = camPos.subtract(origin);
+            float launchSmear = 1.0F + 0.30F * (float) Math.exp(-raw * 2.6F);
+            float decayPinch = impacted
+               ? (float) Math.exp(-impactDt * 0.55F)
+               : (float) Math.sqrt(visualFade);
+            double baseWidth = (black ? 0.165 : 0.145) * launchSmear * Mth.clamp(decayPinch, 0.14F, 1.0F) * (entity.scale() / 0.6F);
+            float rg = irisFadeGuard(visualFade);
+            float coreA = Mth.clamp(visualFade * 0.78F, 0.0F, 0.84F);
+            float haloA = Mth.clamp(visualFade * 0.50F, 0.0F, 0.56F);
+
+            Vec3[] sideUnits = new Vec3[samples];
+            for (int i = 0; i < samples; i++) {
+               Vec3 tangent;
+               if (i == 0) {
+                  tangent = pts[1].subtract(pts[0]);
+               } else if (i == samples - 1) {
+                  tangent = pts[samples - 1].subtract(pts[samples - 2]);
+               } else {
+                  tangent = pts[i + 1].subtract(pts[i - 1]);
+               }
+               tangent = tangent.lengthSqr() < 1.0E-5 ? dir : tangent.normalize();
+               Vec3 side = tangent.cross(relCam.subtract(pts[i]));
+               side = side.lengthSqr() < 1.0E-5 ? u : side.normalize();
+               if (i > 0 && side.dot(sideUnits[i - 1]) < 0.0) {
+                  side = side.scale(-1.0);
+               }
+               sideUnits[i] = side;
+            }
+
+            for (int i = 0; i < samples - 1; i++) {
+               if (pts[i + 1].subtract(pts[i]).lengthSqr() < 1.0E-6) continue;
+               if (black) {
+                  // Unified MADHOUSE Corrupted Reversed Border: Void Black Core (#05030A) + Cold Indigo-Periwinkle (#4D62D6) & Ice-Cyan (#ADECFC)
+                  emitMiteredFeatheredBeamSegment(
+                     quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
+                     baseWidth * 0.48, baseWidth * 2.45,
+                     0.020F * rg, 0.012F * rg, 0.039F * rg, coreA * 0.06F,
+                     0.380F * rg, 0.460F * rg, 0.840F * rg, haloA * 0.96F
+                  );
+                  emitMiteredFeatheredBeamSegment(
+                     quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
+                     baseWidth * 0.44, baseWidth * 1.48,
+                     0.020F * rg, 0.012F * rg, 0.039F * rg, coreA * 0.05F,
+                     0.678F * rg, 0.925F * rg, 0.990F * rg, haloA * 1.08F
+                  );
+               } else {
+                  // Unified MADHOUSE Human: Pure White Core (#FFFFFF) + Ice-Cyan (#B7EBF9) + Royal Periwinkle-Cobalt (#4762C9 -> #26368B)
+                  emitMiteredFeatheredBeamSegment(
+                     quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
+                     0.0, baseWidth * 2.55,
+                     0.278F * rg, 0.384F * rg, 0.788F * rg, haloA * 0.78F,
+                     0.149F * rg, 0.212F * rg, 0.545F * rg, 0.0F
+                  );
+                  emitMiteredFeatheredBeamSegment(
+                     quadVc, mat, pts[i], pts[i + 1], sideUnits[i], sideUnits[i + 1],
+                     baseWidth * 0.56, baseWidth * 1.50,
+                     1.000F * rg, 1.000F * rg, 1.000F * rg, coreA,
+                     0.718F * rg, 0.922F * rg, 0.976F * rg, haloA * 0.95F
+                  );
+               }
+            }
          }
       }
 
-      if (entity.impact()) {
-         float dt = Math.max(0.0F, raw - entity.impactAge());
-         float flash = (float) Math.exp(-dt * 0.32) * fade;
+      if (hasMicroImpact) {
+         float flash = (float) Math.exp(-impactDt * 0.58) * (1.0F - impactDt / SpellMath.BARRAGE_MICRO_IMPACT_DURATION) * entityGuidedFade;
          if (flash > 0.02F) {
             Vec3 endRel = entity.end().subtract(origin);
             float fg = irisFadeGuard(flash);
             emitFeatheredStarBurst(
-               quadVc, mat, endRel, camRight, camUp, 2.15 * entity.scale(),
-               cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.74F, 0.0F, 0.78F)
+               quadVc, mat, endRel, camRight, camUp, 0.95 * entity.scale(),
+               cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.68F, 0.0F, 0.72F)
             );
          }
       }
@@ -1447,9 +1459,9 @@ public final class ZoltraakRenderPass {
       if (rad > 0.01 && haloAlpha > 0.004F) {
          Vec3 uUnit = ru.scale(1.0 / rad);
          Vec3 vUnit = rv.lengthSqr() > 1.0E-8 ? rv.normalize() : uUnit;
-         float haloR = (black ? 0.541F : 0.302F) * guard;
-         float haloG = (black ? 0.169F : 0.651F) * guard;
-         float haloB = (black ? 0.886F : 1.000F) * guard;
+         float haloR = (black ? 0.460F : 0.302F) * guard;
+         float haloG = (black ? 0.480F : 0.651F) * guard;
+         float haloB = (black ? 0.860F : 1.000F) * guard;
          double innerFactor = fpCircle.reduceVisuals() ? 0.88 : 0.84;
          double outerFactor = fpCircle.reduceVisuals() ? 1.12 : 1.18;
          VertexConsumer quadVc = buffers.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
@@ -1532,13 +1544,35 @@ public final class ZoltraakRenderPass {
                   RenderSystem.depthMask(false);
                   RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
+                  BARRAGE_BATCH.clear();
                   for (ZoltraakRenderPass.Draw draw : DRAWS.values()) {
                      if (!draw.entity.isRemoved()) {
+                        if (draw.entity instanceof ZoltraakBarrageProjectileEntity) {
+                           BARRAGE_BATCH.add(draw);
+                           continue;
+                        }
                         modelView.set(draw.modelView);
                         RenderSystem.applyModelViewMatrix();
                         RenderSystem.setProjectionMatrix(draw.projection, VertexSorting.DISTANCE_TO_ORIGIN);
                         draw.renderer.render(draw.entity, draw.yaw, draw.partial, draw.pose, BUFFERS, draw.light);
                      }
+                  }
+
+                  if (!BARRAGE_BATCH.isEmpty()) {
+                     ZoltraakRenderPass.Draw firstBarrage = BARRAGE_BATCH.get(0);
+                     modelView.set(firstBarrage.modelView);
+                     RenderSystem.applyModelViewMatrix();
+                     RenderSystem.setProjectionMatrix(firstBarrage.projection, VertexSorting.DISTANCE_TO_ORIGIN);
+                     Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
+                     Vec3 camRight = new Vec3(new Vector3f(1.0F, 0.0F, 0.0F).rotate(mc.getEntityRenderDispatcher().cameraOrientation()));
+                     Vec3 camUp = new Vec3(new Vector3f(0.0F, 1.0F, 0.0F).rotate(mc.getEntityRenderDispatcher().cameraOrientation()));
+                     RapidZoltraakRenderer.beginBatch();
+                     for (int bi = 0; bi < BARRAGE_BATCH.size(); bi++) {
+                        ZoltraakRenderPass.Draw bDraw = BARRAGE_BATCH.get(bi);
+                        RapidZoltraakRenderer.addToBatch((ZoltraakBarrageProjectileEntity) bDraw.entity, bDraw.partial, bDraw.pose, camPos);
+                     }
+                     RapidZoltraakRenderer.flushBatch(BUFFERS, camRight, camUp);
+                     BARRAGE_BATCH.clear();
                   }
 
                   if (hasBarrageDeferred) {
@@ -1573,6 +1607,7 @@ public final class ZoltraakRenderPass {
                } finally {
                   replaying = false;
                   DRAWS.clear();
+                  BARRAGE_BATCH.clear();
                   ZoltraakBarrageArrayRenderer.clearDeferred();
                   QualSealingStoneRenderer.clearDeferred();
                   GargantuaPreviewRenderer.clearDeferred();

@@ -873,8 +873,21 @@ def inspect_texture(png_path: Path, category: str = "auto") -> Dict[str, object]
                 anim = meta.get("animation", {})
                 if anim.get("interpolate", False):
                     warnings.append(".mcmeta uses interpolate=true (causes soft blur between crisp pixel art frames)")
+                if "frametime" in anim:
+                    ft = anim["frametime"]
+                    if isinstance(ft, bool) or not isinstance(ft, int) or ft <= 0:
+                        errors.append(f".mcmeta invalid frametime={ft!r} (must be positive integer >= 1)")
                 for f_entry in anim.get("frames", []):
-                    f_idx = f_entry["index"] if isinstance(f_entry, dict) else int(f_entry)
+                    if isinstance(f_entry, dict):
+                        f_idx = f_entry["index"]
+                        if "time" in f_entry:
+                            f_time = f_entry["time"]
+                            if isinstance(f_time, bool) or not isinstance(f_time, int) or f_time <= 0:
+                                errors.append(
+                                    f".mcmeta invalid frame time={f_time!r} for index {f_idx} (must be positive integer >= 1)"
+                                )
+                    else:
+                        f_idx = int(f_entry)
                     if f_idx < 0 or f_idx >= frame_count:
                         errors.append(f".mcmeta references out-of-range frame index {f_idx} (valid: 0..{frame_count - 1})")
             except Exception as exc:
@@ -929,9 +942,23 @@ def inspect_texture(png_path: Path, category: str = "auto") -> Dict[str, object]
 
     orphans = 0
     if resolved_cat in ("item", "animated"):
-        orphans = count_orphans_on_frame(sample_frame, logical_scale=logical_scale)
-        if orphans > 0:
-            warnings.append(f"Detected {orphans} isolated 1px orphan pixel(s) on logical {logical_w}x{logical_h} grid")
+        if is_strip and frame_count > 1:
+            frames_with_orphans: List[str] = []
+            for fi in range(frame_count):
+                fr = im.crop((0, fi * w, w, (fi + 1) * w))
+                f_scale = detect_logical_scale(fr) if fr.width <= 128 and fr.height <= 128 else 1
+                f_orph = count_orphans_on_frame(fr, logical_scale=f_scale)
+                if f_orph > 0:
+                    orphans += f_orph
+                    frames_with_orphans.append(f"f{fi}:{f_orph}")
+            if orphans > 0:
+                warnings.append(
+                    f"Detected {orphans} isolated 1px orphan pixel(s) across animated strip frames ({', '.join(frames_with_orphans)})"
+                )
+        else:
+            orphans = count_orphans_on_frame(sample_frame, logical_scale=logical_scale)
+            if orphans > 0:
+                warnings.append(f"Detected {orphans} isolated 1px orphan pixel(s) on logical {logical_w}x{logical_h} grid")
 
     # Authentic 32x32 16-bit / 16x16 palette discipline & anti-compression checks
     num_colors = len(unique_rgb)
@@ -1242,7 +1269,7 @@ def generate_comparison_sheet(
     draw.rectangle([0, 0, total_w, top_banner_h - 2], fill=(28, 32, 48, 255))
     draw.text(
         (pad, 8),
-        "ZOLTRAAK 16x16 AUTHENTIC PIXEL ART REMASTER - BEFORE vs AFTER QA BOARD",
+        "ZOLTRAAK AUTHENTIC PIXEL ART REMASTER - BEFORE vs AFTER QA BOARD",
         fill=(240, 248, 255, 255),
     )
     draw.text(
@@ -1285,11 +1312,12 @@ def generate_comparison_sheet(
         old_alpha = _make_alpha_heatmap(old_im).resize((panel_size, panel_size), Image.Resampling.NEAREST)
         new_zoom = new_im.resize((panel_size, panel_size), Image.Resampling.NEAREST)
 
+        new_dim = f"{new_im.width}x{new_im.height}"
         row_panels = [
             ("BEFORE: Old on MC Grey", (139, 139, 139, 255), old_zoom, False),
             ("BEFORE: Alpha Leaks (Pink)", (16, 16, 24, 255), old_alpha, False),
-            ("AFTER: New 16x16 on MC Grey", (139, 139, 139, 255), new_zoom, show_grid),
-            ("AFTER: New 16x16 on Dark Void", (22, 22, 34, 255), new_zoom, show_grid),
+            (f"AFTER: New {new_dim} on MC Grey", (139, 139, 139, 255), new_zoom, show_grid),
+            (f"AFTER: New {new_dim} on Dark Void", (22, 22, 34, 255), new_zoom, show_grid),
         ]
 
         y_lbl = y_cursor + row_header_h

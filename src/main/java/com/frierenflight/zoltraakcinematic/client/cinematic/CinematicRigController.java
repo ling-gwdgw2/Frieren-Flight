@@ -45,13 +45,18 @@ public final class CinematicRigController {
         return isPlaying() ? activeTrack.priority() : -1;
     }
 
+    public static boolean isOverShoulderPriority(int priority) {
+        return priority == ZoltraakCutscenes.OVER_SHOULDER_PRIORITY
+                || priority == ZoltraakCutscenes.BARRAGE_OVER_SHOULDER_PRIORITY;
+    }
+
     /**
      * Returns true when the active cutscene track requires Minecraft's {@code THIRD_PERSON_BACK} camera type.
-     * Over-the-shoulder tracks glide directly from first-person eye position using {@code Camera.detached}
-     * so they never double-jump through vanilla's 4m third-person offset.
+     * Over-the-shoulder tracks (Single & Barrage) glide directly from first-person eye position using
+     * {@code Camera.detached} so they never double-jump through vanilla's 4m third-person offset.
      */
     public static boolean requiresThirdPersonCamera() {
-        return isPlaying() && activePriority() != ZoltraakCutscenes.OVER_SHOULDER_PRIORITY;
+        return isPlaying() && !isOverShoulderPriority(activePriority());
     }
 
     /**
@@ -62,7 +67,7 @@ public final class CinematicRigController {
         if (!isPlaying()) {
             return false;
         }
-        if (activePriority() != ZoltraakCutscenes.OVER_SHOULDER_PRIORITY) {
+        if (!isOverShoulderPriority(activePriority())) {
             return true;
         }
         if (baseCamPos == null || blendedCamPos == null) {
@@ -117,6 +122,28 @@ public final class CinematicRigController {
     /** Submits a track, seamlessly refreshing an active track of identical priority without interrupting higher priorities. */
     public static void submitOrReplaceSamePriority(CameraTrack track) {
         submitInternal(track, true);
+    }
+
+    /** Resumes an already-active sustained track matching {@code priority} (including mid-release), returning true if handled. */
+    public static boolean resumeSustainedIfActive(int priority) {
+        if (activeTrack != null && !activeTrack.isComplete()
+                && activeTrack.priority() == priority && activeTrack.isSustained()) {
+            if (!activeTrack.isHolding()) {
+                activeTrack.resumeHold();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Releases a sustained continuous-channel camera track matching {@code priority} into smooth fade-out. */
+    public static void releaseSustained(int priority) {
+        if (activeTrack != null && activeTrack.priority() == priority && activeTrack.isSustained()) {
+            activeTrack.releaseHold();
+        }
+        if (queuedTrack != null && queuedTrack.priority() == priority && queuedTrack.isSustained()) {
+            queuedTrack = null;
+        }
     }
 
     private static void submitInternal(CameraTrack track, boolean replaceSamePriority) {

@@ -33,8 +33,10 @@ import org.jetbrains.annotations.Nullable;
 public class QualSealingStoneBlock extends Block implements EntityBlock {
 
     protected static final VoxelShape SHAPE = Shapes.or(
-            Block.box(0.0D, 0.0D, 0.0D, 16.0D, 7.2D, 16.0D),
-            Block.box(3.0D, 7.2D, 3.0D, 13.0D, 24.0D, 13.0D)
+            Block.box(0.0D, 0.0D, 0.0D, 16.0D, 1.4D, 16.0D),
+            Block.box(0.2D, 1.4D, 1.4D, 15.8D, 16.0D, 13.7D),
+            Block.box(0.4D, 16.0D, 1.8D, 15.6D, 22.6D, 12.7D),
+            Block.box(2.1D, 22.6D, 4.0D, 13.9D, 24.0D, 11.8D)
     );
 
     public QualSealingStoneBlock() {

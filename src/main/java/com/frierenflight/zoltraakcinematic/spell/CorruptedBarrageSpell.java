@@ -27,6 +27,7 @@ public class CorruptedBarrageSpell extends FernBarrageSpell {
             .setSchoolResource(com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(1)
             .setCooldownSeconds(16.0)
+            .setAllowCrafting(false)
             .build();
 
     public CorruptedBarrageSpell() {
@@ -48,6 +49,11 @@ public class CorruptedBarrageSpell extends FernBarrageSpell {
     @Override
     public DefaultConfig getDefaultConfig() {
         return defaultConfig;
+    }
+
+    @Override
+    public boolean allowLooting() {
+        return false;
     }
 
     @Override

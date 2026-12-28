@@ -2,20 +2,23 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "key": {
-    "N": {
-      "item": "minecraft:iron_nugget"
+    "C": {
+      "item": "minecraft:chain"
+    },
+    "A": {
+      "item": "zoltraak_cinematic:arcane_mana_crystal"
     },
     "S": {
       "item": "irons_spellbooks:shriving_stone"
     },
-    "Q": {
-      "item": "zoltraak_cinematic:horn_of_corruption"
+    "M": {
+      "item": "irons_spellbooks:mithril_scrap"
     }
   },
   "pattern": [
-    " N ",
-    "NSN",
-    " Q "
+    " C ",
+    "ASA",
+    " M "
   ],
   "result": {
     "count": 1,

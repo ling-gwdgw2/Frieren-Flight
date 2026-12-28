@@ -2,26 +2,29 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "key": {
+    "Q": {
+      "item": "zoltraak_cinematic:horn_of_corruption"
+    },
     "M": {
       "item": "irons_spellbooks:mana_ring"
     },
     "E": {
       "item": "irons_spellbooks:cast_time_ring"
     },
-    "S": {
-      "item": "irons_spellbooks:silver_ring"
+    "I": {
+      "item": "irons_spellbooks:mithril_ingot"
     },
     "R": {
       "item": "irons_spellbooks:cooldown_ring"
     },
-    "Q": {
-      "item": "zoltraak_cinematic:horn_of_corruption"
+    "A": {
+      "item": "zoltraak_cinematic:arcane_mana_crystal"
     }
   },
   "pattern": [
-    " M ",
-    "EQS",
-    " R "
+    "QMQ",
+    "EIR",
+    " A "
   ],
   "result": {
     "count": 1,

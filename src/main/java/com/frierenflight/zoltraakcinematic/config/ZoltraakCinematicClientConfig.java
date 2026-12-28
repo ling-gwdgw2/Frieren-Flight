@@ -124,8 +124,8 @@ public class ZoltraakCinematicClientConfig {
         builder.comment("Shader & Effect Settings").push("shaders");
 
         HOLE_QUALITY = builder
-                .comment("Gargantua black hole ray quality.",
-                         "Values: LOW (32 steps), MEDIUM (72 steps), HIGH (96 steps), ULTRA (128 steps).")
+                .comment("Gargantua black hole ray quality (adaptive geodesic integration in gargantua.fsh).",
+                         "Values: LOW (56 adaptive steps), MEDIUM (81 adaptive steps), HIGH (96 adaptive steps), ULTRA (116 adaptive steps).")
                 .define("blackHoleQuality", "MEDIUM");
 
         DISK_SIZE = builder
@@ -333,6 +333,10 @@ public class ZoltraakCinematicClientConfig {
         };
     }
 
+    /**
+     * Returns the raw quality tier parameter (32/72/96/128) sent via {@code DiskShape.z};
+     * {@code gargantua.fsh} maps this range linearly onto 56/81/96/116 adaptive geodesic steps.
+     */
     public static int holeStepsForQuality(String quality) {
         return switch (normalizeHoleQuality(quality)) {
             case "LOW" -> 32;

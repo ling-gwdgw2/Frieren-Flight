@@ -56,11 +56,11 @@ public class FrierenStaffItem extends StaffItem {
         ImmutableMultimap.Builder<Attribute, AttributeModifier> builder = ImmutableMultimap.builder();
         builder.putAll(super.getDefaultAttributeModifiers(slot));
         builder.put(AttributeRegistry.SPELL_POWER.get(),
-                new AttributeModifier(SPELL_POWER_UUID, "Frieren Staff Spell Power", 0.20, AttributeModifier.Operation.MULTIPLY_BASE));
+                new AttributeModifier(SPELL_POWER_UUID, "Frieren Staff Spell Power", 0.10, AttributeModifier.Operation.MULTIPLY_BASE));
         builder.put(com.frierenflight.zoltraakcinematic.registry.ModCinematicAttributes.ZOLTRAAK_SPELL_POWER.get(),
-                new AttributeModifier(ZOLTRAAK_POWER_UUID, "Frieren Staff Zoltraak Power", 0.20, AttributeModifier.Operation.MULTIPLY_BASE));
+                new AttributeModifier(ZOLTRAAK_POWER_UUID, "Frieren Staff Zoltraak Power", 0.15, AttributeModifier.Operation.MULTIPLY_BASE));
         builder.put(AttributeRegistry.MAX_MANA.get(),
-                new AttributeModifier(MAX_MANA_UUID, "Frieren Staff Max Mana", 250.0, AttributeModifier.Operation.ADDITION));
+                new AttributeModifier(MAX_MANA_UUID, "Frieren Staff Max Mana", 150.0, AttributeModifier.Operation.ADDITION));
         builder.put(AttributeRegistry.COOLDOWN_REDUCTION.get(),
                 new AttributeModifier(COOLDOWN_REDUCTION_UUID, "Frieren Staff Cooldown Reduction", 0.10, AttributeModifier.Operation.MULTIPLY_BASE));
         builder.put(AttributeRegistry.CAST_TIME_REDUCTION.get(),
@@ -75,7 +75,9 @@ public class FrierenStaffItem extends StaffItem {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
         tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.frieren_staff.desc")
-                .withStyle(net.minecraft.ChatFormatting.GRAY));
+                .withStyle(net.minecraft.ChatFormatting.GRAY, net.minecraft.ChatFormatting.ITALIC));
+        tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.frieren_staff.usage")
+                .withStyle(net.minecraft.ChatFormatting.AQUA));
         super.appendHoverText(stack, level, tooltipComponents, tooltipFlag);
     }
 }

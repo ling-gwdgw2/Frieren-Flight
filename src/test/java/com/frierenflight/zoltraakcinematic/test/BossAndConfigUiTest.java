@@ -128,6 +128,10 @@ public final class BossAndConfigUiTest {
         assertNear(0.34, def.barrageHoming(), 1.0e-6, "Default barrageHoming included in 24-field snapshot");
         assertNear(72.0, def.explosionCastRange(), 1.0e-6, "Default explosionCastRange");
         assertNear(56.0, def.gargantuaCastRange(), 1.0e-6, "Default gargantuaCastRange");
+        assertNear(0.10, def.staffCastSpeedBonus(), 1.0e-6, "Default staffCastSpeedBonus is 0.10");
+        assertNear(0.15, def.staffManaRegenBonus(), 1.0e-6, "Default staffManaRegenBonus is 0.15");
+        assertNear(0.10, ZoltraakCinematicConfig.getStaffCastSpeedBonus(), 1.0e-6, "Config fallback staffCastSpeedBonus is 0.10");
+        assertNear(0.15, ZoltraakCinematicConfig.getStaffManaRegenBonus(), 1.0e-6, "Config fallback staffManaRegenBonus is 0.15");
 
         // Sanitizer must clamp out-of-range, negative, and NaN/Infinity inputs
         ServerBalanceSnapshot clamped = ServerBalanceSnapshot.sanitized(
@@ -368,5 +372,96 @@ public final class BossAndConfigUiTest {
         assertNear(GargantuaDetonateEvent.MAX_BLAST_RADIUS, gargEv.getBlastRadius(), 1.0e-6d, "GargantuaDetonateEvent constructor clamps blastRadius <= 256");
         gargEv.setBlastRadius(1000.0d);
         assertNear(GargantuaDetonateEvent.MAX_BLAST_RADIUS, gargEv.getBlastRadius(), 1.0e-6d, "GargantuaDetonateEvent setBlastRadius clamps blastRadius <= 256");
+    }
+
+    @UnitTest
+    public void hudHelpersComputeQualTrailPhasesAndFlightAnchorSafely() {
+        // Delayed damage trail: instant catch-up on heal, hold freeze, clamped linear decay, NaN/negative guards
+        assertNear(0.80f, SpellMath.advanceBossDamageTrail(0.50f, 0.80f, 0.1f, false), 1.0e-5f,
+                "Trail catches up immediately when boss heals");
+        assertNear(0.80f, SpellMath.advanceBossDamageTrail(0.80f, 0.40f, 0.25f, true), 1.0e-5f,
+                "Trail holds steady while holdActive is true");
+        assertNear(0.62f, SpellMath.advanceBossDamageTrail(0.80f, 0.40f, 0.50f, false), 1.0e-5f,
+                "Trail decays by 0.36/s at dt=0.5s");
+        assertNear(0.62f, SpellMath.advanceBossDamageTrail(0.80f, 0.40f, 5.0f, false), 1.0e-5f,
+                "Trail clamps dtSeconds at 0.5s");
+        assertNear(0.40f, SpellMath.advanceBossDamageTrail(0.45f, 0.40f, 0.50f, false), 1.0e-5f,
+                "Trail clamps down to currentProgress");
+        assertNear(0.0f, SpellMath.advanceBossDamageTrail(Float.NaN, Float.NaN, 0.1f, false), 1.0e-5f,
+                "NaN trail/progress sanitize to 0");
+        assertNear(0.75f, SpellMath.advanceBossDamageTrail(0.75f, 0.25f, -1.0f, false), 1.0e-5f,
+                "Negative dtSeconds keeps trail unchanged");
+
+        // Qual Boss Bar phase labels
+        assertEquals("PHASE I", SpellMath.resolveQualPhaseLabel(1, false), "Phase 1 label");
+        assertEquals("PHASE II", SpellMath.resolveQualPhaseLabel(2, false), "Phase 2 label");
+        assertEquals("PHASE III", SpellMath.resolveQualPhaseLabel(3, false), "Phase 3 label");
+        assertEquals("OVERDRIVE", SpellMath.resolveQualPhaseLabel(4, false), "Phase 4 label");
+        assertEquals("CATACLYSM", SpellMath.resolveQualPhaseLabel(2, true), "Cataclysmic overrides phase label");
+
+        // Flight HUD mana tiers
+        assertEquals(0, SpellMath.resolveFlightManaTier(0.05f, true), "Creative stays cyan tier 0");
+        assertEquals(2, SpellMath.resolveFlightManaTier(0.159f, false), "Below 16% -> critical crimson tier 2");
+        assertEquals(2, SpellMath.resolveFlightManaTier(Float.NaN, false), "NaN mana ratio -> safe critical tier 2");
+        assertEquals(1, SpellMath.resolveFlightManaTier(0.16f, false), "16% -> warning amber tier 1");
+        assertEquals(1, SpellMath.resolveFlightManaTier(0.359f, false), "Below 36% -> warning amber tier 1");
+        assertEquals(0, SpellMath.resolveFlightManaTier(0.36f, false), "36% and above -> healthy cyan tier 0");
+
+        // Flight HUD Y anchor placement
+        assertEquals(188, SpellMath.computeFlightHudY(240, true, false), "Creative uses height - 52");
+        assertEquals(148, SpellMath.computeFlightHudY(240, false, false), "Survival standard uses height - 92");
+        assertEquals(138, SpellMath.computeFlightHudY(240, false, true), "Survival extra rows uses height - 102");
+        assertEquals(8, SpellMath.computeFlightHudY(40, false, true), "Tiny screen clamps safely to y=8");
+    }
+
+    @UnitTest
+    public void tooltipThemeResolverMapsAll16ModItemsAnd8ScrollsWithoutTouchingOtherMods() {
+        String modId = "zoltraak_cinematic";
+
+        // Band 0: FRIEREN
+        for (String item : new String[]{
+                "frieren_staff", "ordinary_grimoire", "mirror_lotus_ring",
+                "mana_concealment_pendant", "arcane_mana_crystal", "affinity_ring_ordinary_magic"
+        }) {
+            assertEquals(0, SpellMath.resolveTooltipThemeBand(modId, modId, item, false, null),
+                    "FRIEREN item " + item + " -> band 0");
+        }
+
+        // Band 1: QUAL
+        for (String item : new String[]{
+                "elder_sage_grimoire", "horn_of_corruption", "corruption_core",
+                "qual_sealing_stone", "qual_spawn_egg", "corrupted_zoltraak_scroll", "corrupted_barrage_scroll"
+        }) {
+            assertEquals(1, SpellMath.resolveTooltipThemeBand(modId, modId, item, false, null),
+                    "QUAL item " + item + " -> band 1");
+        }
+
+        // Band 2: GARGANTUA
+        for (String item : new String[]{
+                "chronos_dilatation_watch", "singularity_shard", "gargantua_scroll", "affinity_ring_black_hole"
+        }) {
+            assertEquals(2, SpellMath.resolveTooltipThemeBand(modId, modId, item, false, null),
+                    "GARGANTUA item " + item + " -> band 2");
+        }
+
+        // Band 3: EXPLOSION
+        assertEquals(3, SpellMath.resolveTooltipThemeBand(modId, modId, "explosion_scroll", true, null),
+                "explosion_scroll -> band 3");
+
+        // Iron's Spells scrolls bound to all 8 mod spells
+        assertEquals(0, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:zoltraak"), "scroll zoltraak -> 0");
+        assertEquals(0, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:zoltraak_barrage"), "scroll zoltraak_barrage -> 0");
+        assertEquals(0, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:defense"), "scroll defense -> 0");
+        assertEquals(0, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:flight"), "scroll flight -> 0");
+        assertEquals(1, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:corrupted_zoltraak"), "scroll corrupted_zoltraak -> 1");
+        assertEquals(1, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:corrupted_barrage"), "scroll corrupted_barrage -> 1");
+        assertEquals(2, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:gargantua"), "scroll gargantua -> 2");
+        assertEquals(3, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:explosion"), "scroll explosion -> 3");
+
+        // Non-mod exclusions stay untouched (-1)
+        assertEquals(-1, SpellMath.resolveTooltipThemeBand(modId, "minecraft", "diamond_sword", false, null), "Vanilla item untouched");
+        assertEquals(-1, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "diamond_spell_book", false, "zoltraak_cinematic:zoltraak"), "Non-scroll ISS item untouched");
+        assertEquals(-1, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "irons_spellbooks:fireball"), "Foreign ISS scroll untouched");
+        assertEquals(-1, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, null), "Empty ISS scroll untouched");
     }
 }

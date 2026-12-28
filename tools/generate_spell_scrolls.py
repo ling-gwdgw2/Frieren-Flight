@@ -614,7 +614,15 @@ def render_defense_frame(f: int) -> PixelCanvas:
     _draw_scroll_base(c, parch, roller, "crystal", accent)
 
     sweep = (f / 7.5) * 22.0 - 11.0 if f < 8 else 99.0
-    flash = 1.0 if f in (9, 10) else (0.5 if f in (8, 11) else 0.0)
+    flash = 0.0
+    if f == 8:
+        flash = 0.5
+    elif f == 9:
+        flash = 1.0
+    elif f == 10:
+        flash = 0.85
+    elif f == 11:
+        flash = 0.5
 
     gx0, gy0 = 9, 10
     for ry, row in enumerate(HEX_SHIELD_GRID):
@@ -631,12 +639,16 @@ def render_defense_frame(f: int) -> PixelCanvas:
             idx = base_idx
             if glint:
                 idx = min(4, base_idx + (2 if base_idx <= 2 else 1))
-            elif in_center_hex and flash > 0.7:
+            elif flash >= 0.95 and in_center_hex:
+                idx = min(4, base_idx + 1)
+            elif flash >= 0.8 and (not in_center_hex) and base_idx == 2:
+                idx = 3
+            elif flash >= 0.45 and in_center_hex and base_idx >= 2:
                 idx = min(4, base_idx + 1)
             c.px(px_i, py_i, glow[idx])
 
     s1 = 2 if f in (1, 2, 3) else 0
-    s2 = 2 if f in (8, 9, 10) else 0
+    s2 = 1 if f == 8 else (2 if f in (9, 10) else 0)
     _draw_sparkle(c, 28, 12, s1, glow[4], glow[2])
     _draw_sparkle(c, 3, 19, s2, glow[4], glow[2])
     return c

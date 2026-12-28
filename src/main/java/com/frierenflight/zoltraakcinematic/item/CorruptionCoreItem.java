@@ -20,9 +20,9 @@ import java.util.List;
  * 📜 Qual's Core of Corruption (แก่นแท้แห่งการเน่าเปื่อย).
  * A pulsating dark core harvested from Qual's chest cavity.
  * Curios Necklace:
- * - +20% Zoltraak Spell Power
- * - +200 Max Mana
- * - +25% Mana Regen
+ * - +15% Zoltraak Spell Power
+ * - +125 Max Mana
+ * - +15% Mana Regen
  */
 public class CorruptionCoreItem extends CurioBaseItem {
 
@@ -32,9 +32,9 @@ public class CorruptionCoreItem extends CurioBaseItem {
                 .rarity(Rarity.EPIC)
                 .fireResistant());
         withAttributes(Curios.NECKLACE_SLOT,
-                new AttributeContainer(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 0.20, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-                new AttributeContainer(AttributeRegistry.MAX_MANA, 200.0, AttributeModifier.Operation.ADD_VALUE),
-                new AttributeContainer(AttributeRegistry.MANA_REGEN, 0.25, AttributeModifier.Operation.ADD_MULTIPLIED_BASE)
+                new AttributeContainer(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+                new AttributeContainer(AttributeRegistry.MAX_MANA, 125.0, AttributeModifier.Operation.ADD_VALUE),
+                new AttributeContainer(AttributeRegistry.MANA_REGEN, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_BASE)
         );
     }
 
@@ -42,6 +42,8 @@ public class CorruptionCoreItem extends CurioBaseItem {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
         tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.corruption_core.desc")
-                .withStyle(ChatFormatting.DARK_PURPLE));
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.corruption_core.usage")
+                .withStyle(ChatFormatting.LIGHT_PURPLE));
     }
 }

@@ -1,17 +1,17 @@
 #version 150
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
-// Studio MADHOUSE Anime-Accurate Rapid Barrage Beam Shader:
-//   Human (Normal Blend): Straight Pure White Core (#FFFFFF) + Stippled Periwinkle-Cobalt & Deep Royal Indigo Halo (#313984 -> #414CA5 -> #6376C5)
-//   Demon Pass 1 (passMode < 0.5, Normal Blend): Smooth Void Black Core (#050208) + Fresnel Electric Violet Rim
-//   Demon Pass 2 (passMode >= 0.5, Additive Blend): Electric Violet Rim (#8A2BE2 -> #C86DD7) + Stippled Indigo/Magenta Aura
+// Unified Studio MADHOUSE Rapid Barrage Lance Shader (World-Meter UV + Analytic Nyquist Low-Pass, Zero Magenta):
+//   modeCode < 0.25 (Human, Normal Blend): Pure White Core (#FFFFFF) + Luminous Ice-Cyan Shoulder (#B7EBF9) + Royal Periwinkle-Cobalt Halo (#4762C9 -> #26368B -> #1B3468)
+//   modeCode in [0.25, 0.75) (Corrupted Pass 1, Normal Blend): Pitch Void Core (#05030A) + Crackling Bite + Saturated Dark Royal Blue Crystal Bed (#15226B) + Tight Cobalt Backdrop (#1E417D)
+//   modeCode >= 0.75 (Corrupted Pass 2, Additive Blend, 1.28x width): Inner Crackling Indigo-Lavender Crust (#3341AD/#7463D5/#E0E7FF) + Outer Aqua/Ice-Cyan Sheath (#73DAFA/#ADECFC) + Tight Cobalt Fringe
 
 uniform vec4 ColorModulator;
 
 in vec2 uv;
 in float age;
 in float energy;
-in float dark;
-in float passMode;
+in float lenMeters;
+in float modeCode;
 
 out vec4 fragColor;
 
@@ -40,153 +40,220 @@ float fbmFast(vec2 p) {
     return v;
 }
 
-vec3 madhouseBeamRamp(float lum) {
-    vec3 outerIndigo     = vec3(0.118, 0.176, 0.400); // #1E2D66
-    vec3 royalIndigo     = vec3(0.192, 0.224, 0.518); // #313984
-    vec3 ultramarine     = vec3(0.255, 0.298, 0.647); // #414CA5
-    vec3 royalPeriwinkle = vec3(0.388, 0.463, 0.773); // #6376C5
-    vec3 icePeriwinkle   = vec3(0.675, 0.784, 0.902); // #ACC8E6
+// Unified Studio MADHOUSE Frieren Ep. 3 Shared Border Ramp (Human Polarity)
+vec3 frierenRapidRamp(float lum) {
+    vec3 deepCobaltNavy  = vec3(0.106, 0.204, 0.408); // #1B3468
+    vec3 deepUltramarine = vec3(0.149, 0.212, 0.545); // #26368B
+    vec3 royalCobalt     = vec3(0.278, 0.384, 0.788); // #4762C9
+    vec3 skyPeriwinkle   = vec3(0.459, 0.659, 0.945); // #75A8F1
+    vec3 iceCyan         = vec3(0.718, 0.922, 0.976); // #B7EBF9
     vec3 pureWhite       = vec3(1.000, 1.000, 1.000); // #FFFFFF
 
-    vec3 col = mix(outerIndigo, royalIndigo, smoothstep(0.08, 0.28, lum));
-    col = mix(col, ultramarine, smoothstep(0.26, 0.48, lum));
-    col = mix(col, royalPeriwinkle, smoothstep(0.46, 0.68, lum));
-    col = mix(col, icePeriwinkle, smoothstep(0.66, 0.82, lum));
+    vec3 col = mix(deepCobaltNavy, deepUltramarine, smoothstep(0.06, 0.24, lum));
+    col = mix(col, royalCobalt, smoothstep(0.22, 0.44, lum));
+    col = mix(col, skyPeriwinkle, smoothstep(0.42, 0.60, lum));
+    col = mix(col, iceCyan, smoothstep(0.58, 0.78, lum));
     col = mix(col, pureWhite, smoothstep(0.80, 0.92, lum));
     return col;
 }
 
-vec3 demonGlowRamp(float lum, float magentaShift) {
-    vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
-    vec3 deepMagenta  = vec3(0.361, 0.086, 0.306); // #5C164E
-    vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
-    vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
-    vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
+vec3 demonOuterFringeRamp(float lum, float violetShift) {
+    vec3 deepCobaltTeal = vec3(0.118, 0.255, 0.490); // #1E417D
+    vec3 royalIndigo    = vec3(0.200, 0.255, 0.680); // #3341AD
+    vec3 periwinkle     = vec3(0.380, 0.460, 0.800); // #6175CC
+    vec3 indigoViolet   = vec3(0.455, 0.390, 0.835); // #7463D5
+    vec3 iceCyan        = vec3(0.678, 0.925, 0.990); // #ADECFC
 
-    vec3 outerCol = mix(deepIndigo, deepMagenta, clamp(magentaShift, 0.0, 1.0));
-    vec3 col = mix(outerCol, elecViolet, smoothstep(0.24, 0.54, lum));
-    col = mix(col, brightOrchid, smoothstep(0.54, 0.80, lum));
-    col = mix(col, sparkViolet, smoothstep(0.80, 0.96, lum));
+    vec3 midCol = mix(periwinkle, indigoViolet, clamp(violetShift, 0.0, 1.0));
+    vec3 col = mix(deepCobaltTeal, royalIndigo, smoothstep(0.14, 0.44, lum));
+    col = mix(col, midCol, smoothstep(0.42, 0.74, lum));
+    col = mix(col, iceCyan, smoothstep(0.74, 0.95, lum));
     return col;
 }
 
 void main() {
+    // Unconditional screen-space derivatives BEFORE any branch or discard (GLSL 1.50 §8.8)
     float x = clamp(uv.x, 0.0, 1.0);
     float y = abs(uv.y * 2.0 - 1.0);
+    float distMeters = x * lenMeters;
+    float metersPerPx = max(fwidth(distMeters), 0.001);
+    float yAA = clamp(fwidth(y), 0.004, 0.10);
 
-    // 1. Needle bolt shape (tapered tail, straight shaft, diamond tip)
-    float tailFade = smoothstep(0.0, 0.08, x);
+    // Analytic Nyquist Low-Pass Filter so distant rapid lances never alias or shimmer
+    float waveKeep = 1.0 - smoothstep(0.08, 0.30, metersPerPx);
+    float fineKeep = 1.0 - smoothstep(0.025, 0.11, metersPerPx);
 
+    // 1. Sleek anime needle profile (clean tapered tail, razor-straight shaft, sharp spearhead tip)
+    float tailFade = smoothstep(0.0, 0.12, x);
     float lanceWidth;
-    if (x < 0.08) {
-        lanceWidth = mix(0.60, 1.0, smoothstep(0.0, 0.08, x));
-    } else if (x < 0.90) {
+    if (x < 0.10) {
+        lanceWidth = mix(0.54, 1.0, smoothstep(0.0, 0.10, x));
+    } else if (x < 0.88) {
         lanceWidth = 1.0;
     } else {
-        float t = (x - 0.90) / 0.10;
-        lanceWidth = (1.0 + 0.12 * sin(t * 3.14159)) * (1.0 - t * 0.95);
+        float t = (x - 0.88) / 0.12;
+        lanceWidth = (1.0 + 0.10 * sin(t * 3.14159265)) * (1.0 - t * 0.94);
     }
 
-    // Beat 4 (FRICKE VFX): As energy fades (< 0.72), pinch into a razor filament & break into luminous plasma beads
-    float decay = clamp((0.72 - energy) / 0.72, 0.0, 1.0);
-    float pinchFactor = mix(1.0, 0.28, smoothstep(0.0, 0.78, decay));
-    float beadWaveA = 0.5 + 0.5 * sin(x * 20.0 - age * (520.0 * TAU_480));
-    float beadWaveB = 0.5 + 0.5 * sin(x * 8.5 - age * (310.0 * TAU_480) + 1.7);
-    float beadField = beadWaveA * 0.68 + beadWaveB * 0.32;
-    float beadThresh = mix(0.0, 0.72, smoothstep(0.10, 0.92, decay));
-    float beadMask = mix(1.0, smoothstep(beadThresh, beadThresh + 0.18, beadField), smoothstep(0.05, 0.25, decay));
-    float beadBoost = 1.0 + 0.45 * decay * beadMask;
+    // Fast post-impact dissolution: pinch into a razor thread and break into crisp world-meter light beads
+    float decay = clamp((0.68 - energy) / 0.68, 0.0, 1.0);
+    float pinchFactor = mix(1.0, 0.30, smoothstep(0.0, 0.80, decay));
+    float beadWaveA = 0.5 + 0.5 * sin(distMeters * 2.40 - age * (520.0 * TAU_480));
+    float beadWaveB = 0.5 + 0.5 * sin(distMeters * 1.15 - age * (310.0 * TAU_480) + 1.7);
+    float beadField = mix(0.50, beadWaveA * 0.68 + beadWaveB * 0.32, waveKeep);
+    float beadThresh = mix(0.0, 0.70, smoothstep(0.10, 0.92, decay));
+    float beadMask = mix(1.0, smoothstep(beadThresh, beadThresh + 0.18, beadField), smoothstep(0.06, 0.28, decay));
+    float beadBoost = 1.0 + 0.42 * decay * beadMask;
 
-    float scrollT = age * 2.2;
-    float flowSoft = fbmFast(vec2(x * 12.0 - scrollT, y * 4.5));
-    float sprayFine = noise2D(vec2(x * 54.0 - scrollT * 2.4, y * 46.0));
+    // World-meter plasma flow and fine crystalline crackle grain (zero length stretching)
+    float scrollM = age * 4.6;
+    float flowSoft = mix(0.50, fbmFast(vec2(distMeters * 1.35 - scrollM, y * 4.2)), waveKeep);
+    float biteWave = mix(0.50, noise2D(vec2(distMeters * 6.5 - scrollM * 1.5, y * 14.0)), fineKeep);
+    float sprayMed = mix(0.50, noise2D(vec2(distMeters * 9.5 - scrollM * 1.8, y * 28.0)), fineKeep);
+    float sprayFine = mix(0.50, noise2D(vec2(distMeters * 24.0 - scrollM * 2.6 + 5.7, y * 68.0)), fineKeep);
 
-    float edgeFade = 1.0 - smoothstep(0.76, 1.0, y);
-    float ripple = 1.0 + 0.025 * (flowSoft - 0.5) + 0.015 * sin(x * 65.0 - age * (649.0 * TAU_480));
-    float beadCapsule = mix(1.0, 0.62 + 0.65 * beadMask, smoothstep(0.08, 0.35, decay));
+    float edgeFade = 1.0 - smoothstep(0.80, 1.0, y);
+    float ripple = 1.0 + 0.018 * (flowSoft - 0.50) + 0.010 * sin(distMeters * 4.2 - age * (649.0 * TAU_480)) * waveKeep;
+    float beadCapsule = mix(1.0, 0.62 + 0.62 * beadMask, smoothstep(0.08, 0.35, decay));
     float effectiveWidth = max(lanceWidth * pinchFactor * beadCapsule * ripple, 0.005);
     float dist = y / effectiveWidth;
-    float distAA = clamp(fwidth(dist), 0.005, 0.12);
+    float distAA = clamp(yAA / max(effectiveWidth, 0.18), 0.004, 0.10);
 
-    float glintScale = 1.0 / (1.0 + distAA * 3.5);
-    float glintX = abs(x - 0.96) * 22.0;
-    float glintY = y * 7.5;
-    float diamondGlint = exp(-glintX - glintY) * 1.45 * glintScale;
-    float tipApex = smoothstep(0.88, 1.0, x) * exp(-y * 6.0) * 1.20;
-    float axialPulse = 0.92 + 0.08 * sin(x * 42.0 - age * (1070.0 * TAU_480));
-    float stippleCentered = mix(0.0, sprayFine - 0.50, glintScale);
+    float grainScale = 1.0 / (1.0 + distAA * 4.2);
+    float crackKeep = grainScale * fineKeep;
+    float crackGrain = clamp(sprayFine * 0.60 + sprayMed * 0.40, 0.0, 1.0);
+    float sparkleSharp = pow(max(crackGrain, 1.0e-5), 3.4);
+    float sparklePin = pow(max(sprayFine, 1.0e-5), 4.8);
+    float stippleCentered = (crackGrain - 0.50) * crackKeep;
+
+    float glintX = abs(x - 0.95) * 24.0;
+    float glintY = y * 8.0;
+    float diamondGlint = exp(-glintX - glintY) * 1.35 * grainScale;
+    float tipApex = smoothstep(0.86, 1.0, x) * exp(-y * 6.5) * 1.15;
+    float axialPulse = 0.94 + 0.06 * sin(distMeters * 3.8 - age * (1070.0 * TAU_480)) * waveKeep;
 
     // =========================================================================
-    // DEMON VERSION (Qual's Corrupted Barrage — 2-Pass Smooth Fresnel + Stippled Glow)
+    // CORRUPTED BARRAGE — 2-PASS UNIFIED STUDIO MADHOUSE REVERSED BORDER
     // =========================================================================
-    if (dark > 0.5) {
-        vec3 voidBlack    = vec3(0.020, 0.008, 0.031); // #050208
-        vec3 deepIndigo   = vec3(0.180, 0.031, 0.329); // #2E0854
-        vec3 elecViolet   = vec3(0.541, 0.169, 0.886); // #8A2BE2
-        vec3 brightOrchid = vec3(0.784, 0.427, 0.843); // #C86DD7
-        vec3 sparkViolet  = vec3(0.878, 0.639, 1.000); // #E0A3FF
-        vec3 sparkCrimson = vec3(0.600, 0.000, 0.302); // #99004D
+    if (modeCode >= 0.25) {
+        vec3 voidBlack      = vec3(0.020, 0.012, 0.039); // #05030A Pitch Void Black
+        vec3 abyssIndigo    = vec3(0.055, 0.067, 0.165); // #0E112A Abyssal Seam
+        vec3 deepBedBlue    = vec3(0.082, 0.133, 0.420); // #15226B Saturated Dark Royal Blue Crystal Bed
+        vec3 deepCobaltTeal = vec3(0.118, 0.255, 0.490); // #1E417D Tight Outer Cobalt Backdrop
+        vec3 royalIndigo    = vec3(0.200, 0.255, 0.680); // #3341AD Electric Royal Indigo
+        vec3 periwinkle     = vec3(0.380, 0.460, 0.800); // #6175CC Periwinkle-Cobalt
+        vec3 indigoViolet   = vec3(0.455, 0.390, 0.835); // #7463D5 Cold Indigo-Violet
+        vec3 aquaIceCyan    = vec3(0.450, 0.855, 0.980); // #73DAFA Saturated Glacial Aqua-Cyan
+        vec3 iceCyan        = vec3(0.678, 0.925, 0.990); // #ADECFC Luminous Ice-Cyan Sheath
+        vec3 sparkLavender  = vec3(0.880, 0.905, 1.000); // #E0E7FF Crisp White-Lavender Crystal Glitter
 
-        float coreRad = 0.54;
-        float rNorm = clamp(dist / coreRad, 0.0, 1.0);
-        float facing = sqrt(max(0.0, 1.0 - rNorm * rNorm));
-        float fresnel = pow(max(1.0 - facing, 1.0e-5), 2.2);
+        // PASS 1 (Normal Blend, modeCode ~ 0.5): Void Black Core + Crackling Bite + Saturated Dark Royal Blue Bed
+        if (modeCode < 0.75) {
+            float coreRad = 0.48;
+            float coreDist = dist / coreRad;
+            float facing = sqrt(max(0.0, 1.0 - min(coreDist * coreDist, 1.0)));
+            float crackTeeth = ((crackGrain - 0.50) * 0.13 + (biteWave - 0.50) * 0.08) * crackKeep;
+            float effFacing = clamp(facing + crackTeeth - decay * 0.12, 0.0, 1.0);
+            float cAA = clamp(distAA * 1.9, 0.020, 0.085);
 
-        if (passMode < 0.5) {
-            float coreMask = 1.0 - smoothstep(coreRad - distAA * 1.2, coreRad + distAA * 1.2, dist);
-            float shadowVeil = exp(-max(dist - coreRad * 0.88, 0.0) * 2.6) * 0.52;
-            vec3 rimCol = mix(deepIndigo, elecViolet, smoothstep(0.25, 0.78, fresnel));
-            rimCol = mix(rimCol, brightOrchid, smoothstep(0.72, 0.98, fresnel));
-            vec3 lanceColor = mix(rimCol, voidBlack, smoothstep(0.28, 0.60, facing));
-            float lanceAlpha = clamp(max(coreMask * 0.995, shadowVeil) * tailFade * edgeFade * beadMask * energy * ColorModulator.a, 0.0, 1.0);
-            if (lanceAlpha <= 0.003) discard;
+            float inCyl = 1.0 - smoothstep(0.95 - cAA * 0.3, 1.03 + cAA * 0.5, coreDist);
+            float voidCore = smoothstep(0.24 - cAA * 0.4, 0.44 + cAA * 0.4, effFacing) * inCyl;
+            float fresnelRim = pow(max(1.0 - effFacing, 1.0e-5), 2.8) * inCyl;
+            float sharpRim = pow(max(1.0 - effFacing, 1.0e-5), 5.0) * inCyl;
+
+            vec3 rimCol = mix(abyssIndigo, deepBedBlue, smoothstep(0.10, 0.48, fresnelRim));
+            rimCol = mix(rimCol, mix(royalIndigo, indigoViolet, smoothstep(0.32, 0.78, sprayMed)), smoothstep(0.42, 0.85, sharpRim));
+            rimCol = mix(rimCol, sparkLavender, clamp(sharpRim * (0.20 + 0.82 * sparkleSharp * crackKeep), 0.0, 0.76));
+
+            float dCrystalBed = max(coreDist - 0.94 - (biteWave - 0.50) * 0.07 * crackKeep, 0.0) / 0.30;
+            float crystalBed = exp(-(dCrystalBed * dCrystalBed)) * (0.88 + 0.12 * flowSoft);
+            float dVeil = max(coreDist - 1.12, 0.0) / 0.42;
+            float shadowVeil = exp(-(dVeil * dVeil)) * 0.58;
+
+            vec3 bedCol = mix(deepBedBlue, mix(royalIndigo, indigoViolet, smoothstep(0.30, 0.80, sprayMed)), smoothstep(0.18, 0.72, crystalBed));
+            bedCol = mix(bedCol, sparkLavender, clamp(sparkleSharp * crystalBed * crackKeep * 0.62, 0.0, 0.65));
+            vec3 veilCol = mix(deepCobaltTeal, bedCol, smoothstep(0.15, 0.75, crystalBed));
+            vec3 cylCol = mix(rimCol, voidBlack, clamp(voidCore, 0.0, 1.0));
+            vec3 lanceColor = mix(veilCol, cylCol, clamp(inCyl, 0.0, 1.0));
+
+            float envAlpha = max(voidCore * 0.995, max(fresnelRim * 0.94, max(crystalBed * 0.80, shadowVeil * 0.50)));
+            float lanceAlpha = clamp(envAlpha * tailFade * edgeFade * beadMask * energy * ColorModulator.a, 0.0, 1.0);
+            if (lanceAlpha <= 0.003) {
+                discard;
+            }
             fragColor = vec4(lanceColor * ColorModulator.rgb, lanceAlpha);
             return;
         }
 
-        float outsideCore = smoothstep(coreRad * 0.76, coreRad * 1.05, dist);
-        float dRim = (dist - coreRad * 1.02 - stippleCentered * 0.08) / 0.22;
-        float rimGlow = exp(-(dRim * dRim)) * axialPulse;
-        float dAura = max(dist - coreRad * 0.96 - stippleCentered * 0.12, 0.0) / 0.60;
-        float outerAura = exp(-(dAura * dAura)) * outsideCore * (0.80 + 0.24 * flowSoft) * 0.44;
-        float fineDot = pow(clamp(sprayFine, 1.0e-5, 1.0), 4.2) * outsideCore * (rimGlow + outerAura) * glintScale;
+        // PASS 2 (Additive Blend, modeCode ~ 1.0, emitted at 1.28x width so coreRad = 0.48 / 1.28 = 0.375 aligns flush!)
+        float coreDist = dist / 0.375;
+        float outsideCore = smoothstep(0.84, 0.98, coreDist);
 
-        float grayAura = clamp(max(rimGlow * 0.90, outerAura * 0.88) + tipApex * 0.40 * outsideCore, 0.0, 1.0);
-        vec3 auraCol = demonGlowRamp(grayAura, smoothstep(0.35, 0.78, flowSoft));
-        auraCol += mix(sparkCrimson * 1.45, sparkViolet, smoothstep(0.35, 0.72, flowSoft)) * (fineDot * 0.85 + tipApex * 0.35 * outsideCore);
+        // Band 1: Inner High-Contrast Crystalline Electric Sparkle Crust hugging the Void Core edge
+        float dCrack = (coreDist - 1.04 - (biteWave - 0.50) * 0.06 * crackKeep - stippleCentered * 0.07) / 0.14;
+        float crackEnv = exp(-(dCrack * dCrack)) * outsideCore;
+        float crackMod = mix(0.68, 0.18 + 1.44 * sparkleSharp + 0.92 * sparklePin, crackKeep);
+        float innerCrackRim = crackEnv * crackMod * axialPulse;
 
-        float auraAlpha = clamp(max(rimGlow * 0.86, outerAura + fineDot * 0.60) * outsideCore * tailFade * edgeFade * beadMask * beadBoost * energy * ColorModulator.a, 0.0, 1.0);
-        if (auraAlpha <= 0.003) discard;
+        vec3 innerBase = mix(royalIndigo, indigoViolet, smoothstep(0.28, 0.78, sprayMed * 0.62 + flowSoft * 0.38));
+        vec3 innerCol = mix(innerBase, periwinkle, smoothstep(0.22, 0.66, crackMod));
+        innerCol = mix(innerCol, sparkLavender, clamp((sparkleSharp * 0.82 + sparklePin * 0.78) * crackKeep, 0.0, 0.94));
 
-        fragColor = vec4(auraCol * (1.0 + 0.30 * rimGlow) * ColorModulator.rgb, auraAlpha);
+        // Band 2: Outer Luminous Aqua/Ice-Cyan Sheath wrapping tightly outside the crystal crust
+        float dIce = (coreDist - 1.26 - stippleCentered * 0.04) / 0.14;
+        float iceBand = exp(-(dIce * dIce)) * smoothstep(1.04, 1.18, coreDist) * 0.92 * axialPulse;
+        vec3 iceCol = mix(aquaIceCyan, iceCyan, smoothstep(0.24, 0.82, iceBand));
+
+        // Band 3: Compact Cobalt-Indigo Fringe hugging outside the Ice-Cyan sheath (zero wide cloud snow)
+        float dAura = max(coreDist - 1.28, 0.0) / 0.40;
+        float outerAura = exp(-(dAura * dAura)) * smoothstep(1.08, 1.26, coreDist) * (0.78 + 0.22 * flowSoft) * 0.36;
+        vec3 auraCol = demonOuterFringeRamp(clamp(outerAura * 0.92 + tipApex * 0.30, 0.0, 1.0), smoothstep(0.32, 0.82, flowSoft));
+
+        float innerZone = outsideCore * (1.0 - smoothstep(1.18, 1.32, coreDist));
+        float fineDot = sparklePin * innerZone * crackKeep;
+
+        float wInner = innerCrackRim * 0.96;
+        float wIce = iceBand * 0.94;
+        float wAura = outerAura * 0.62;
+        float wSum = max(wInner + wIce + wAura, 1.0e-5);
+        vec3 col = (innerCol * wInner + iceCol * wIce + auraCol * wAura) / wSum;
+        col += mix(indigoViolet, sparkLavender, smoothstep(0.35, 0.75, sprayFine)) * (fineDot * 0.58 + tipApex * 0.28 * outsideCore);
+
+        float rawAlpha = max(max(innerCrackRim * 0.86, iceBand * 0.84), outerAura * 0.70 + fineDot * 0.60 + tipApex * 0.30 * outsideCore) * outsideCore;
+        float auraAlpha = clamp(rawAlpha * tailFade * edgeFade * beadMask * beadBoost * energy * ColorModulator.a, 0.0, 1.0);
+        if (auraAlpha <= 0.003) {
+            discard;
+        }
+        fragColor = vec4(col * (1.0 + 0.16 * innerCrackRim + 0.10 * iceBand) * ColorModulator.rgb, auraAlpha);
         return;
     }
 
     // =========================================================================
-    // HUMAN VERSION (Fern's Rapid Barrage — Normal Blend MADHOUSE Indigo Halo + Pure White Core)
+    // HUMAN BARRAGE (Fern's Rapid Zoltraak — Normal Blend Unified MADHOUSE Border)
     // =========================================================================
-    float coreAA = clamp(distAA * 1.35 + 0.03, 0.03, 0.10);
-    float core = 1.0 - smoothstep(0.40 - coreAA * 0.5, 0.40 + coreAA, dist);
+    float coreAA = clamp(distAA * 1.30 + 0.025, 0.025, 0.085);
+    float core = 1.0 - smoothstep(0.38 - coreAA * 0.45, 0.38 + coreAA, dist);
 
-    float dShoulder = max(dist - 0.36 - stippleCentered * 0.08, 0.0) / 0.28;
+    float dShoulder = max(dist - 0.35 - stippleCentered * 0.06, 0.0) / 0.24;
     float shoulder = exp(-(dShoulder * dShoulder)) * axialPulse;
 
-    float dIndigo = max(dist - 0.34 - stippleCentered * 0.12, 0.0) / 0.62;
-    float indigoHalo = exp(-pow(max(dIndigo, 1.0e-5), 1.65));
+    float dCobalt = max(dist - 0.34 - stippleCentered * 0.10, 0.0) / 0.54;
+    float cobaltHalo = exp(-pow(max(dCobalt, 1.0e-5), 1.72));
 
-    float grainBand = smoothstep(0.36, 0.50, dist) * (1.0 - smoothstep(0.75, 1.10, dist));
+    float crackBand = smoothstep(0.34, 0.46, dist) * (1.0 - smoothstep(0.66, 0.92, dist));
     float lum = clamp(
-        max(core * 0.99, max(shoulder * 0.78, indigoHalo * 0.52))
-        + stippleCentered * 0.24 * grainBand + diamondGlint * 0.48 + tipApex * 0.40 + decay * 0.25 * beadMask,
+        max(core * 0.995, max(shoulder * 0.82, cobaltHalo * 0.50))
+        + stippleCentered * 0.18 * crackBand + diamondGlint * 0.44 + tipApex * 0.36 + decay * 0.22 * beadMask,
         0.0, 1.0
     );
-    vec3 holyTheme = madhouseBeamRamp(lum);
+    vec3 holyTheme = frierenRapidRamp(lum);
 
-    float fineDot = pow(clamp(sprayFine, 1.0e-5, 1.0), 4.4) * grainBand * glintScale;
-    holyTheme = mix(holyTheme, vec3(0.88, 0.94, 1.00), clamp(fineDot * 0.55 + diamondGlint * 0.35, 0.0, 0.65));
+    float crackSpark = sparkleSharp * crackBand * crackKeep;
+    vec3 sparkTint = mix(vec3(0.502, 0.447, 0.820), vec3(0.867, 0.957, 1.000), smoothstep(0.36, 0.78, sprayFine));
+    holyTheme = mix(holyTheme, sparkTint, clamp(crackSpark * 0.54 + diamondGlint * 0.32, 0.0, 0.64));
 
-    float density = max(core * 0.995, max(shoulder * 0.90, indigoHalo * 0.80)) + diamondGlint * 0.40 + tipApex * 0.30;
-    float alpha = clamp(density * tailFade * edgeFade * beadMask * beadBoost * max(energy, energy * 1.20 * beadMask) * ColorModulator.a, 0.0, 0.995);
+    float density = max(core * 0.995, max(shoulder * 0.92, cobaltHalo * 0.78)) + crackSpark * 0.20 + diamondGlint * 0.36 + tipApex * 0.26;
+    float alpha = clamp(density * tailFade * edgeFade * beadMask * beadBoost * max(energy, energy * 1.15 * beadMask) * ColorModulator.a, 0.0, 0.995);
 
     if (alpha <= 0.003) {
         discard;

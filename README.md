@@ -28,8 +28,8 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 - **Procedural Vector Geometry (Blaze3D & JOML)**: Real-time dynamic ribbons, tapered cylinders, 6-layer Z-parallax procedural SDF magic circles, wide 24-circle barrage arrays, layered blast debris/embers, and Class-I Frequency-7 geodesic shields (`492` cells / `1,470` edges).
 - **29 Original GLSL 150 Core Shaders (87 files)**: Studio MADHOUSE *Frieren* Ep. 3 **Analytic 3D Volumetric Ray-Capsule** surgical beams (12-triangle bounding boxes clipped flush to the magic circle plane with unified Ice-Cyan `#B7EBF9` / Periwinkle-Cobalt `#697BC1` / Cold Indigo-Violet `#8072D1` crystalline borders across both Pure-White Human and 2-pass Fresnel `#05030A` Void-Black Corrupted cores, plus 3 switchable 1st-person beam views: `STAFF_BEAM` / `WORLD_POV` / `OVER_SHOULDER`), 24 fps 4-stage motion choreography + Sakuga impact frame post-processor (`zoltraak_impact_frame`), 4-pass `GL_RGBA16F` relativistic black hole pipeline (`gargantua`, `gargantua_bloom_down`, `gargantua_bloom_up`, `gargantua_composite`), lensing previews, Adaptive Sphere-Traced flicker-free 3-band cel-shaded pyroclastic impacts & supersonic pressure domes + ground Mach collars (`zoltraak_pyroclast`, `zoltraak_blast_dome`, `zoltraak_impact`, `cinematic_plasma_plume`), stylized Explosion Magic pipelines (`explosion_dome`, `explosion_dust_wave`, `explosion_post`, `explosion_pyroclast`, `explosion_vortex_ring`), prismatic crystal hexagonal barriers, shockwaves, and unsealing rituals.
 - **Universal `AFTER_LEVEL` Rendering, Iris/Oculus & Arcane Light Bridge ABI v2.0**: Universal deferred rendering prevents Vanilla water, ice, clouds, weather, and Fabulous! Graphics from occluding spells; automatic Iris/Oculus Dual-Pass Emissive Bridge (`ShaderCompatibility`, `ZoltraakRenderPass`), native Video Settings integration for **Sodium** (NeoForge 1.21.1) and **Embeddium** (Forge 1.20.1), and optional Zero-GC **Arcane Light Bridge (`1.1.0+`)** soft-depend streaming physically calibrated `POINT` / `CAPSULE` / `SPOT` / `RING` / `DISC` PBR lights, 3D voxel shadows, and water reflections directly to supported shaderpacks.
-- **32×32 16-Bit Animated Per-Spell Scrolls & Dark-Fantasy Spell Icons**: All **8** registered spells feature cohesive hand-crafted `32×32` dark-fantasy spell icons **and** **8** distinct `32×32` 12-frame animated spell scrolls (`ZoltraakScrollModelHandler`, zero mixins across NeoForge 1.21.1 & Forge 1.20.1) so players can distinguish every spell scroll in inventories, chests, and Scroll Forges at a glance without reading tooltips.
-- **Keyframe Camera Rig & Custom Anime Audio Suite**: Smooth cutscene camera control (`CinematicRigController`) and **11** custom Mono 44.1 kHz `.ogg` sound assets covering Zoltraak, Gargantua, and Explosion phases (`17` sound events total, with Qual boss events using vanilla sounds), with full **English (`en_us`) & Thai (`th_th`)** localization (`257` keys).
+- **Signature 16-Bit Pixel-Art HUD, Tooltip Frames, 32×32 Animated Per-Spell Scrolls, 3D Remodels & Dark-Fantasy Spell Icons**: Includes a bespoke zero-mixin **16-bit pixel-art Qual Boss Health Bar (`228×28`)** (curved bone horns, 4-phase Demon-Eye crown, animated Phase 4 void-plasma bar, delayed damage trail, and `75%/40%/20%` rim pips), a **Winged Frieren Flight Magic Status HUD (`176×26`)** (`textures/gui/zoltraak_hud.png` — live mana gauge, 3-state wing medallion, and telemetry tray anchored cleanly above Iron's Spellbooks Mana Bar) + remastered `32×32` Frieren Wings Flight effect icon (`ZoltraakHudRenderer`), **4-theme 16-bit pixel-art tooltip frames** (`ZoltraakTooltipRenderer` — Frieren Gold Crescent, Qual Bone Horns, Gargantua Black Hole Astrolabe, and Crimson Demon Explosion, with Thai-safe title clearance), clean-room **3D `java_block` remodels** for `frieren_staff` (`61` cubes) and `qual_sealing_stone` (`49` cubes, validated & rendered via `tools/model3d_kit.py`), cohesive hand-crafted `32×32` dark-fantasy spell icons, and **8** distinct `32×32` 12-frame animated spell scrolls (`ZoltraakScrollModelHandler`, zero mixins across NeoForge 1.21.1 & Forge 1.20.1) so players can distinguish every spell scroll in inventories, chests, and Scroll Forges at a glance without reading tooltips.
+- **Keyframe Camera Rig & Custom Anime Audio Suite**: Smooth cutscene camera control (`CinematicRigController`) and **11** custom Mono 44.1 kHz `.ogg` sound assets covering Zoltraak, Gargantua, and Explosion phases (`17` sound events total, with Qual boss events using vanilla sounds), with full **English (`en_us`) & Thai (`th_th`)** localization (`280` keys) and 2-line RPG item tooltips (italic lore + clear usage hints).
 
 ---
 
@@ -40,21 +40,22 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 | :--- | :--- | :--- | :--- |
 | `zoltraak` | **Zoltraak: Frieren Blast** | `ordinary_magic` | Surgical ruler-straight 3D photonic beam (and colossal Great Zoltraak variant) with luminous Ice-Cyan & Royal Periwinkle-Cobalt crystalline border, Adaptive Sphere-Traced 3D cel-shaded pyroclast impact, supersonic pressure dome, and ground Mach vapor collar. |
 | `corrupted_zoltraak` | **Corrupted Zoltraak: Qual** | `ordinary_magic` | Qual's forbidden light-devouring void beam (`#05030A` 3D Fresnel core + inner crackling cold indigo-violet sparks + outer luminous Ice-Cyan sheath) with armor-piercing damage, barrier shattering, abyssal cobalt-indigo 3D pyroclast impact, and Wither effect. |
-| `zoltraak_barrage` | **Zoltraak: Rapid Barrage** | `ordinary_magic` | Summons a **24-circle** magic array firing continuous guided light bolts. |
-| `corrupted_barrage` | **Corrupted Zoltraak: Rapid Barrage** | `ordinary_magic` | Dark-matter **24-circle** rapid barrage designed to pressure barriers and wither targets. |
+| `zoltraak_barrage` | **Zoltraak: Rapid Barrage** | `ordinary_magic` | Pop-In-On-Fire Halo Arc of full-detail procedural SDF circles unleashing compact `8.5m` Studio MADHOUSE light lances (zero-alloc batched `4–8` draw calls, `0.20s` fast decay, non-occluding spark Micro-Impacts, `55–85 Hz` impact micro-shake & smooth continuous `OVER_SHOULDER` camera glide). |
+| `corrupted_barrage` | **Corrupted Zoltraak: Rapid Barrage** | `ordinary_magic` | Corrupted 2-Layer Reversed Border rapid barrage (`#05030A` Void Core + `#7463D5`/`#E0E7FF` inner sparks + `#ADECFC` outer Ice-Cyan sheath, `ELECTRIC_SPARK` micro-impacts) designed to pressure barriers and wither targets. |
 | `defense` | **Defensive Magic (防御魔法)** | `ordinary_magic` | Deploys a *Frieren*-style prismatic crystal glass hex shield (`61` cells) or **360° Geodesic Crystal Dome** (`492` cells) with staggered hex-ripple assembly, elastic impact recoil, analytic glass fractures, and 3D tumbling crystal shard shatter, while still allowing offensive casting. |
-| `flight` | **Flight Magic (飛行魔法)** | `ordinary_magic` | Free 3D aerial flight with dynamic mana consumption based on altitude and sprint speed, HUD readout, and camera turn-tilt. |
+| `flight` | **Flight Magic (飛行魔法)** | `ordinary_magic` | Free 3D aerial flight with dynamic mana consumption based on altitude and sprint speed, live 16-bit pixel-art Winged Frieren Flight Status HUD & `32×32` Flight icon, and camera turn-tilt. |
 | `gargantua` | **Gargantua: Event Horizon** | `black_hole` | 4.0-second incantation summoning a supermassive black hole rendered with an **Adaptive Schwarzschild Geodesic** engine (zero grain, seamless edge-on parallax, fixed `8.0°` horizon-level tilt, 2-phase Keplerian flow), entity/projectile/item pull (zero terrain/time mutation), and an **Analytic Relativistic Hypernova** detonation with helical GRB polar jets. |
 | `explosion` | **Explosion Magic** | `irons_spellbooks:fire` | 5.5-second Crimson Demon-style incantation channeling 8 stacked 4-archetype sky vortex circles before unleashing a 3D crossed Heavens Pillar, `"Ma"` Vacuum Implosion, Adaptive Sphere-Traced 3D mushroom cloud with sculpted 3D Wilson Mach condensation toroids, daytime Sky Eclipse & 2-beat Nakamura Sakuga impact frame, optional volcanic crater (`false` by default), full mana drain, and brief exhaustion. |
 
 ### 2. Boss Encounter & Unsealing Ritual
-- **Qual, Elder Sage of Corruption (`qual_boss`)**: Multi-phase aerial boss (`750` base HP + `350` HP per nearby player, Armor `18`, Toughness `6`) featuring 4-tier combat AI (`QualCataclysmicGoal`, `QualAntiBarrierGoal` with anti-shield Shadow Blink, `QualCombatGoal`, `QualFollowPlayerGoal`).
+- **Qual, Elder Sage of Corruption (`qual_boss`)**: Multi-phase aerial boss (`750` base HP + `350` HP per nearby player, Armor `18`, Toughness `6`) with an anime-faithful **94-cube / 27-bone sculpted GeckoLib 4 model** (`qual_boss.bbmodel` source rig), 16-bit `256×256` texture + restrained eye/palm glowmask, 6 fluid combat animations, and 4-tier combat AI (`QualCataclysmicGoal`, `QualAntiBarrierGoal` with anti-shield Shadow Blink, `QualCombatGoal`, `QualFollowPlayerGoal`).
 - **Qual's Sealing Stone (`qual_sealing_stone`)**: Indestructible ritual monolith block that initiates a 5-second unsealing ceremony before awakening Qual.
 
-### 3. Items, Curios & Relics (11 ไอเทม)
+### 3. Items, Curios & Relics (16 ไอเทม, 13 สูตรคราฟต์)
 - **Staff & Spellbooks**: `Frieren's Staff` (`frieren_staff`), `Grimoire of Ordinary Magic` (`ordinary_grimoire`, 10 slots), `Grimoire of the Elder Sage` (`elder_sage_grimoire`, 12 slots)
 - **Curios Relics**: `Ring of the Mirror Lotus` (`mirror_lotus_ring`), `Mana Concealment Pendant` (`mana_concealment_pendant`), `Qual's Core of Corruption` (`corruption_core`), `Chronos Time Watch` (`chronos_dilatation_watch` — activates a Time Dilation Field)
-- **Progression & Utility**: `Horn of Corruption` (`horn_of_corruption`), `Scroll of Black Hole` (`gargantua_scroll`), `Qual's Sealing Stone` (`qual_sealing_stone`), `Qual Spawn Egg` (`qual_spawn_egg`)
+- **Focus Catalysts & Progression**: `Arcane Mana Crystal` (`arcane_mana_crystal`, Tier 1 Ordinary Magic Focus), `Singularity Shard` (`singularity_shard`, Tier 3 SMP-renewable Black Hole Focus), `Horn of Corruption` (`horn_of_corruption`), `Qual's Sealing Stone` (`qual_sealing_stone`), `Qual Spawn Egg` (`qual_spawn_egg`)
+- **Craftable Bound Scrolls**: `Scroll of Corrupted Zoltraak` (`corrupted_zoltraak_scroll`), `Scroll of Corrupted Barrage` (`corrupted_barrage_scroll`), `Scroll of Explosion Magic` (`explosion_scroll`), `Scroll of Black Hole` (`gargantua_scroll`)
 
 ### 4. Visual Settings Studio, SMP Rules, S2C Config Sync & Public Gameplay Events API (`112` Options: `35` Client + `77` Common/Server)
 - **In-Game Client Settings (Real-Time — `zoltraak_cinematic-client.toml`)**: Press `\` (**Backslash**, chosen to avoid colliding with Iris's default `K` key) or open **Mods → Zoltraak → Config** (or **Video Settings → Zoltraak** on **Sodium** / **Embeddium**) to tune first-person barrier/circle visibility (`CENTER_FADE` / `MINIMAL` / `EDGE_ONLY` / `FULL`), first-person Zoltraak beam framing (`STAFF_BEAM` / `WORLD_POV` / `OVER_SHOULDER`), per-spell glow brightness (`0%–200%`), Gargantua raymarch quality (`Low` to `Ultra`, 100% native full-res across all tiers), Explosion particle/flare counts, screen flashes, camera shake, cutscenes, and mod sound volume live without restarting.
@@ -67,20 +68,21 @@ In v3.0.0, all rendering, camera choreography, shaders, lighting, and audio run 
 
 All spells integrate directly with **Iron's Spells 'n Spellbooks** progression (**Scroll Forge**, **Inscription Table**, and **Arcane Anvil**):
 
-### Crafting Scrolls at the Scroll Forge
-| School | Spells | Required Focus Item | Ink Rarity |
+### Crafting Scrolls (3-Tier Progression)
+| Tier / School | Spells | Acquisition Path | Ink / Loot Policy |
 | :--- | :--- | :--- | :--- |
-| **Ordinary Magic** (`ordinary_magic`) | Defensive Magic, Flight, Zoltraak, Corrupted Zoltraak, Rapid Barrage, Corrupted Barrage | **Nether Star** *(intentional endgame focus)* | Uncommon / Rare / Epic Ink |
-| **Black Hole** (`black_hole`) | Gargantua: Event Horizon | **Dragon Egg** *(or craft `Scroll of Black Hole` directly on a Crafting Table)* | Legendary Ink |
-| **Fire** (`irons_spellbooks:fire`) | Explosion Magic | **Blaze Rod** | Legendary Ink |
+| **Tier 1 — Ordinary Magic** (`ordinary_magic`) | Defensive Magic, Flight, Zoltraak, Rapid Barrage | **Scroll Forge** using **`Arcane Mana Crystal`** *(crafted 2× from Arcane Essence, Amethyst & Arcane Ingot)* | Uncommon / Rare / Epic Ink • Lootable in dungeon chests |
+| **Tier 2 — Forbidden Qual Magic** (`ordinary_magic`) | Corrupted Zoltraak, Corrupted Barrage | **Crafting Table** using Qual drops (`Horn of Corruption`) + `Arcane Mana Crystal` + Epic Ink | **Not lootable / gated off Scroll Forge** |
+| **Tier 3 — Black Hole** (`black_hole`) | Gargantua: Event Horizon | **Scroll Forge** using **`Singularity Shard`** *(SMP-renewable: Nether Star, Dragonskin, Horn of Corruption, Echo Shards, Ender Runes)* or craft `Scroll of Black Hole` | Legendary Ink • **Not lootable** |
+| **Tier 3 — Fire Ultimate** (`irons_spellbooks:fire`) | Explosion Magic | **Crafting Table** (`Scroll of Explosion Magic`: Fire Runes, Legendary Ink, Cinder Essence, Nether Star, Paper) | **Not lootable / gated off Scroll Forge** |
 
 ### Obtaining & Equipping Spells in Survival
-1. **Craft a Scroll** at Iron's Spells' **Scroll Forge** using **Ink** + **Paper** + the school's **Focus Item** above (or craft `Scroll of Black Hole` directly on a Crafting Table with a Dragon Egg, Legendary Ink, Ender Runes, Arcane Essence, and Paper).
-2. **Inscribe into a Spellbook**: Place your Scroll and any Spellbook (such as `Grimoire of Ordinary Magic` or `Grimoire of the Elder Sage`) into the **Inscription Table** so you can cast the spell repeatedly without consuming the scroll.
-3. **Upgrade Spell Level**: Use the **Arcane Anvil** with matching Ink to upgrade inscribed scrolls to higher levels.
-4. **Boss & Endgame Relics**: Craft **Qual's Sealing Stone** to awaken **Qual, Elder Sage of Corruption**, then use his drops (`Horn of Corruption` & `Qual's Core of Corruption`) to forge **Frieren's Staff** and **Grimoire of the Elder Sage**.
+1. **Tier 1 (Mid-Game / Human Era)**: Craft **`Arcane Mana Crystal`**, forge foundational Ordinary Magic scrolls at the **Scroll Forge**, and craft `Grimoire of Ordinary Magic` & `Mana Concealment Pendant` before crafting **Qual's Sealing Stone**.
+2. **Tier 2 (Post-Qual Boss)**: Defeat **Qual, Elder Sage of Corruption** for `Horn of Corruption` & `Qual's Core of Corruption` to craft `Corrupted Zoltraak`/`Corrupted Barrage` scrolls, **Frieren's Staff** (uses `Artificer Cane`), **Grimoire of the Elder Sage**, and **Ring of the Mirror Lotus** (uses `Mithril Ingot` — no `Silver Ring` RNG).
+3. **Tier 3 (Endgame Ultimate, SMP-Renewable)**: Forge **`Singularity Shard`** (replaces single-world `Dragon Egg`) to unlock `Scroll of Black Hole` (or Scroll Forge `Gargantua`), `Chronos Time Watch`, and craft `Scroll of Explosion Magic`.
+4. **Inscribe & Upgrade**: Place scrolls into the **Inscription Table** to keep them permanently in a spellbook, and upgrade compatible levels (`1..10`) at the **Arcane Anvil** with matching Ink.
 
-> **สรุปสั้นๆ สำหรับโหมด Survival**: คราฟต์สโครลที่ **Scroll Forge** ของ Iron's Spells โดยใช้ **หมึก (Ink) + กระดาษ + Focus Item** ประจำสายเวท (**Nether Star** สำหรับสาย Ordinary Magic เพื่อสมดุลช่วงท้ายเกม, **Dragon Egg** สำหรับสาย Black Hole หรือคราฟต์คัมภีร์หลุมดำบนโต๊ะคราฟต์, และ **Blaze Rod** สำหรับ Explosion Magic) จากนั้นนำไปบันทึก (**Inscribe**) ลงสมุดเวทที่ **Inscription Table** เพื่อใช้งานได้ถาวรครับ
+> **สรุปสั้นๆ สำหรับโหมด Survival (3 ขั้น)**: **ขั้น 1 (Mid-Game)** คราฟต์ **`Arcane Mana Crystal`** ใช้เป็น Focus ที่ Scroll Forge ทำเวทพื้นฐาน (`Defense`, `Flight`, `Zoltraak`, `Rapid Barrage` — ยังสุ่มเจอกล่องดันเจี้ยนได้) และสร้าง `Ordinary Grimoire` / `Mana Concealment Pendant` • **ขั้น 2 (หลังปราบบอส Qual)** ใช้ `Horn`/`Core of Corruption` คราฟต์คัมภีร์ `Corrupted*`, `Frieren's Staff`, `Elder Sage Grimoire` และ `Mirror Lotus Ring` (ตัด RNG `Silver Ring` ออกแล้ว) • **ขั้น 3 (Endgame)** คราฟต์ **`Singularity Shard`** (แทน `Dragon Egg` ฟองเดียวบน SMP) เพื่อทำ `Gargantua` / `Chronos Watch` และคราฟต์ `Scroll of Explosion Magic` บนโต๊ะคราฟต์ (เวทต้องห้ามและ Ultimate ทั้ง 4 เวทไม่สุ่มตกในกล่องดันเจี้ยน)
 
 ---
 
@@ -148,7 +150,7 @@ python build_multiloader.py --target forge --verify
 # Run the full verification suite standalone on existing JARs (ASM bytecode/Mixin links, shaders, config parity, Python + Java unit tests)
 python build_multiloader.py --test
 
-# Run fast Python (28) + Pure-Java (80) unit tests without rebuilding Forge
+# Run fast Python (32) + Pure-Java (84) unit tests without rebuilding Forge
 python build_multiloader.py --unit-test
 python build_multiloader.py --python-tests
 
@@ -156,10 +158,14 @@ python build_multiloader.py --python-tests
 python tools/run_server_test.py --loader neoforge --server-dir "path/to/neoforge-1.21.1-server" --stress standard
 python tools/run_server_test.py --loader forge --server-dir "path/to/forge-1.20.1-server" --stress raid
 
-# Regenerate all 8 clean-room 32x32 16-bit spell icons, 8 animated per-spell scrolls & run pixel art texture QA
+# Regenerate clean-room Qual Boss GeckoLib assets, 32x32 spell icons, animated per-spell scrolls, 4-theme tooltip atlas, 16-bit HUD/Boss Bar atlas + Flight icon & run 2D/3D QA (model3d_kit.py validates frieren_staff & qual_sealing_stone)
+python tools/generate_qual_assets.py
 python tools/generate_spell_icons.py
 python tools/generate_spell_scrolls.py
+python tools/generate_tooltip_frames.py
+python tools/generate_hud_assets.py
 python tools/pixel_art_kit.py inspect "src/main/resources/assets/zoltraak_cinematic/textures/gui/spell_icons" --category spell_icon -v
+python tools/model3d_kit.py validate "src/main/resources/assets/zoltraak_cinematic/models/item/frieren_staff.json"
 ```
 
 Optional cleanup or deployment to local test instance folders:

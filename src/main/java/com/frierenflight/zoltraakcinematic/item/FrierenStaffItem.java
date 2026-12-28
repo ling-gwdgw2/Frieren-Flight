@@ -15,12 +15,12 @@ import java.util.List;
 
 /**
  * Frieren's Staff - Iconic mythic magic weapon with balanced Iron's Spells attributes:
- * - Spell Power: +20%
- * - Zoltraak Spell Power: +20%
- * - Max Mana: +250
+ * - Spell Power: +10%
+ * - Zoltraak Spell Power: +15%
+ * - Max Mana: +150
  * - Cooldown Reduction: +10%
- * - Cast Time Reduction: configurable (default +15%)
- * - Mana Regen: configurable (default +25%)
+ * - Cast Time Reduction: configurable (default +10%)
+ * - Mana Regen: configurable (default +15%)
  */
 public class FrierenStaffItem extends StaffItem {
 
@@ -39,7 +39,9 @@ public class FrierenStaffItem extends StaffItem {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
         tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.frieren_staff.desc")
-                .withStyle(net.minecraft.ChatFormatting.GRAY));
+                .withStyle(net.minecraft.ChatFormatting.GRAY, net.minecraft.ChatFormatting.ITALIC));
+        tooltipComponents.add(Component.translatable("item.zoltraak_cinematic.frieren_staff.usage")
+                .withStyle(net.minecraft.ChatFormatting.AQUA));
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
     }
 }

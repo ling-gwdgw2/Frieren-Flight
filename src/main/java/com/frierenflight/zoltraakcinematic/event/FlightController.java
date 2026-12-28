@@ -26,7 +26,6 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -320,16 +319,8 @@ public final class FlightController {
                     }
                 }
 
-                // Action Bar Flight HUD (reflects FlightManaDrainEvent multiplier accurately)
-                if (ZoltraakCinematicConfig.isFlightHudEnabled() && player.tickCount % 8 == 0) {
-                    float drainPerSec = player.isCreative() ? 0.0f : (drainThisTick * 20.0f);
-                    Component hud = Component.translatable(
-                            "ui.zoltraak_cinematic.flight_hud",
-                            String.format(Locale.ROOT, "%.0f", drainPerSec),
-                            String.format(Locale.ROOT, "%.0f", heightAboveGround),
-                            String.format(Locale.ROOT, "%.1f", speedMult));
-                    player.displayClientMessage(hud, true);
-                }
+                // Flight telemetry is rendered live at 60 FPS by client-side ZoltraakHudRenderer
+                // (replaces the old 8-tick plain-text action-bar spam while still respecting showFlightHud).
             } else {
                 player.fallDistance = 0.0f;
             }

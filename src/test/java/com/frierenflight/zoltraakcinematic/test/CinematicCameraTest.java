@@ -244,4 +244,76 @@ public final class CinematicCameraTest {
             CinematicRigController.reset();
         }
     }
+
+    @UnitTest
+    public void barrageSustainedOverShoulderHoldsReleasesResumesAndNeverForcesThirdPerson() {
+        CinematicRigController.reset();
+        CinematicRigController.setEnabled(true);
+        try {
+            Vec3 eye = new Vec3(0.0, 65.62, 0.0);
+            CameraRigFrame rig = CameraRigFrame.custom(
+                    pt -> eye,
+                    pt -> new Vec3(0.0, 64.0, 0.0),
+                    pt -> new Vec3(0.0, 0.0, 1.0),
+                    pt -> eye.add(0.0, 0.0, 42.0)
+            );
+            CameraTrack track = ZoltraakCutscenes.barrageOverShoulderTrack(rig);
+            assertEquals(ZoltraakCutscenes.BARRAGE_OVER_SHOULDER_PRIORITY, track.priority(), "Barrage over-shoulder uses priority 9");
+            assertTrue(track.isSustained(), "Barrage track must use sustained hold mode");
+            assertTrue(track.isHolding(), "Barrage track starts actively holding");
+            assertTrue(track.bypassesCutsceneToggle(), "Barrage over-shoulder runs independently of Gargantua cutscene toggle");
+
+            CameraTransform pose0 = track.evaluateTransform(0.0f);
+            assertTrue(pose0.position().z < eye.z - 2.5, "Barrage camera glides back behind eye along -Z");
+            assertTrue(pose0.position().x < eye.x - 0.7, "Barrage camera offsets over right shoulder (-X when facing +Z)");
+            assertTrue(pose0.position().y > eye.y + 0.4, "Barrage camera lifts cleanly to frame Halo Arc");
+            assertNear(0.0f, pose0.fovDeg(), 1.0e-5f, "Barrage over-shoulder preserves player FOV");
+
+            CinematicRigController.submitOrReplaceSamePriority(track);
+            assertTrue(CinematicRigController.isPlaying(), "Barrage track starts playing immediately");
+            assertFalse(CinematicRigController.requiresThirdPersonCamera(), "Barrage OVER_SHOULDER must NOT force THIRD_PERSON_BACK");
+            assertFalse(CinematicRigController.shouldDetachCamera(eye, eye.add(0.0, 0.0, -0.35)), "Sub-0.45m glide stays attached");
+            assertTrue(CinematicRigController.shouldDetachCamera(eye, eye.add(0.0, 0.0, -0.50)), "Past 0.45m detaches smoothly");
+
+            // Hold for 25 ticks (well past 6t fade-in and 12t phase span) -> must remain pinned at 1.0 without ending
+            for (int i = 0; i < 25; i++) {
+                CinematicRigController.advanceTrackState();
+            }
+            assertTrue(CinematicRigController.isPlaying(), "Sustained Barrage camera stays active across long channels");
+            assertTrue(track.isHolding(), "Track remains in hold state until released");
+            assertNear(1.0f, track.computeWeight(0.0f), 1.0e-5f, "Held weight stays pinned at 1.0");
+
+            // Release into 7-tick fade-out, advance 3 ticks mid-glide, then resume smoothly without dropping playback
+            CinematicRigController.releaseSustained(ZoltraakCutscenes.BARRAGE_OVER_SHOULDER_PRIORITY);
+            assertFalse(track.isHolding(), "Release exits holding state");
+            for (int i = 0; i < 3; i++) {
+                CinematicRigController.advanceTrackState();
+            }
+            float midWeight = track.computeWeight(0.0f);
+            assertTrue(midWeight > 0.30f && midWeight < 0.85f, "Mid-release weight fades smoothly: " + midWeight);
+
+            assertTrue(CinematicRigController.resumeSustainedIfActive(ZoltraakCutscenes.BARRAGE_OVER_SHOULDER_PRIORITY),
+                    "Re-casting Barrage mid-release resumes active track smoothly");
+            assertTrue(track.isHolding(), "Resumed track returns to holding state");
+            for (int i = 0; i < 6; i++) {
+                CinematicRigController.advanceTrackState();
+            }
+            assertNear(1.0f, track.computeWeight(0.0f), 1.0e-5f, "Resumed track glides smoothly back to weight 1.0");
+
+            // Full release completes cleanly in 7 ticks
+            CinematicRigController.releaseSustained(ZoltraakCutscenes.BARRAGE_OVER_SHOULDER_PRIORITY);
+            for (int i = 0; i < 7; i++) {
+                CinematicRigController.advanceTrackState();
+            }
+            assertFalse(CinematicRigController.isPlaying(), "Barrage track completes cleanly after 7-tick release glide");
+            assertEquals(-1, CinematicRigController.activePriority(), "Idle priority returns to -1");
+
+            // Higher-priority Great Zoltraak (15) preempts Barrage (9)
+            CinematicRigController.submitOrReplaceSamePriority(ZoltraakCutscenes.barrageOverShoulderTrack(rig));
+            CinematicRigController.submit(ZoltraakCutscenes.greatZoltraakTrack(rig));
+            assertEquals(15, CinematicRigController.activePriority(), "Great Zoltraak (15) preempts Barrage (9)");
+        } finally {
+            CinematicRigController.reset();
+        }
+    }
 }

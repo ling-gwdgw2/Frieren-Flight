@@ -204,7 +204,7 @@ Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24
 | `maxHeightScale` | `4.0` | `1.0` – `30.0` | Maximum altitude multiplier cap. |
 | `emptyManaSafeTicks` | `70` | `0` – `200` | Slow Falling duration in ticks if mana runs out mid-air (`70` ticks = 3.5s; `0` = disabled). |
 | `autoFlyInAir` | `true` | `true` / `false` | Automatically engages flight whenever airborne with the Flight effect active *(ignored while mounted, Elytra-gliding, swimming, or on ladders)* *(S2C synced)*. |
-| `showFlightHud` | `true` | `true` / `false` | Displays live mana drain/sec, height above ground, and speed multiplier on the action bar. |
+| `showFlightHud` | `true` | `true` / `false` | Displays the live 16-bit pixel-art Winged Frieren Flight Magic Status HUD (mana reserve gauge, 3-state wing medallion, mana drain/sec, height above ground, and speed multiplier) cleanly above Vanilla armor/hearts and Iron's Spellbooks Mana Bar. |
 
 ---
 
@@ -273,8 +273,8 @@ Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24
 
 | TOML Key | Default | Range | Description |
 | :--- | :---: | :---: | :--- |
-| `staffCastSpeedBonus` | `0.15` | `0.0` – `1.0` | Cast time reduction bonus granted by **Frieren's Staff** (`0.15` = +15% faster casting) *(S2C synced)*. |
-| `staffManaRegenBonus` | `0.25` | `0.0` – `2.0` | Mana regeneration multiplier bonus granted by **Frieren's Staff** (`0.25` = +25%) *(S2C synced)*. |
+| `staffCastSpeedBonus` | `0.10` | `0.0` – `1.0` | Cast time reduction bonus granted by **Frieren's Staff** (`0.10` = +10% faster casting) *(S2C synced)*. |
+| `staffManaRegenBonus` | `0.15` | `0.0` – `2.0` | Mana regeneration multiplier bonus granted by **Frieren's Staff** (`0.15` = +15%) *(S2C synced)*. |
 | `watchRadius` | `16.0` | `4.0` – `64.0` | Spherical bubble radius (in blocks) of the **Chronos Time Watch** active ability. |
 | `watchDurationTicks` | `200` | `20` – `400` | Time-slow duration in ticks (`200` ticks = 10.0s; bosses receive half duration and reduced amplifier). |
 | `watchCooldownSec` | `60` | `10` – `600` | Cooldown in seconds for the **Chronos Time Watch**. |
@@ -369,7 +369,7 @@ All **8** server-side gameplay events are posted natively to `NeoForge.EVENT_BUS
 | `DefenseBarrierBreakEvent` | No | *(read-only)* | Fired when a Defense Barrier shatters (`capacity <= 0.001`). |
 | `GargantuaDetonateEvent` | Yes | `blastDamage`, `blastRadius` (`<= 256.0`) | Fired right before Gargantua's final Supernova damage resolution. |
 | `ExplosionDetonateEvent` | Yes | `baseDamage`, `radius` (`<= 128.0`), `breakBlocks`, `volcanicCrater` | Fired before Explosion damage and multi-tick crater carving (`radius` and `volcanicCrater` are snapshotted across all 8 crater slices). |
-| `FlightManaDrainEvent` | Yes | `drainMultiplier` *(cancel = `0.0`)* | Fired immediately on flight start / dimension change and cached at 1Hz (20 ticks) for non-Creative players; reflected in Action Bar HUD. |
+| `FlightManaDrainEvent` | Yes | `drainMultiplier` *(cancel = `0.0`)* | Fired immediately on flight start / dimension change and cached at 1Hz (20 ticks) for non-Creative players to scale authoritative server-side flight mana drain. |
 | `QualUnsealEvent` | Yes | `denyMessage` (`@Nullable Component`) | Fired when a player activates a Qual Sealing Stone; returns `CONSUME` on cancel so it never double-fires. |
 | `QualPhaseChangeEvent` | No | *(read-only)* | Fired when Qual transitions between combat phases (`1..4`). |
 

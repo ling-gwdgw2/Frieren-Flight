@@ -87,6 +87,11 @@ public class ZoltraakCinematicMod {
             event.accept(ModCinematicItems.HORN_OF_CORRUPTION.get());
             event.accept(ModCinematicItems.CORRUPTION_CORE.get());
             event.accept(ModCinematicItems.CHRONOS_DILATATION_WATCH.get());
+            event.accept(ModCinematicItems.ARCANE_MANA_CRYSTAL.get());
+            event.accept(ModCinematicItems.SINGULARITY_SHARD.get());
+            event.accept(ModCinematicItems.CORRUPTED_ZOLTRAAK_SCROLL.get().getDefaultInstance());
+            event.accept(ModCinematicItems.CORRUPTED_BARRAGE_SCROLL.get().getDefaultInstance());
+            event.accept(ModCinematicItems.EXPLOSION_SCROLL.get().getDefaultInstance());
             event.accept(ModCinematicItems.GARGANTUA_SCROLL.get().getDefaultInstance());
             event.accept(ModCinematicItems.QUAL_SEALING_STONE.get());
             event.accept(ModCinematicItems.QUAL_SPAWN_EGG.get());

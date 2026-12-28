@@ -35,6 +35,9 @@ public class ZoltraakCinematicClientEvents {
     private static int flashColorRgb = 0xFFFFFF;
 
     private static int barrageRumbleTicks = 0;
+    private static int barrageImpactShakeTicks = 0;
+    private static float barrageImpactShakeAmp = 0.0f;
+    private static float barrageImpactShakePhase = 0.0f;
     private static int anticipationTremorTicks = 0;
     private static net.minecraft.client.CameraType originalCameraType = null;
     private static boolean forcedThirdPerson = false;
@@ -93,6 +96,13 @@ public class ZoltraakCinematicClientEvents {
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onEntityJoinLevel);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onEntityLeaveLevel);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onPlaySound);
+        NeoForge.EVENT_BUS.addListener(
+                net.neoforged.bus.api.EventPriority.HIGH,
+                com.frierenflight.zoltraakcinematic.client.gui.ZoltraakTooltipRenderer::onRenderTooltipPre
+        );
+        NeoForge.EVENT_BUS.addListener(
+                com.frierenflight.zoltraakcinematic.client.gui.ZoltraakHudRenderer::onRenderBossBar
+        );
 
         // Register Single-Source-of-Truth Light Collector for external Light Bridge companion mods
         com.frierenflight.zoltraakcinematic.api.light.ZoltraakLightBridge.registerCollector(
@@ -231,6 +241,7 @@ public class ZoltraakCinematicClientEvents {
 
     public static void onClientLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
         com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.clearSyncedSnapshot();
+        com.frierenflight.zoltraakcinematic.client.gui.ZoltraakHudRenderer.resetState();
     }
 
     public static void onLevelUnload(net.neoforged.neoforge.event.level.LevelEvent.Unload event) {
@@ -242,6 +253,9 @@ public class ZoltraakCinematicClientEvents {
             flashIntensity = 0.0f;
             flashColorRgb = 0xFFFFFF;
             barrageRumbleTicks = 0;
+            barrageImpactShakeTicks = 0;
+            barrageImpactShakeAmp = 0.0f;
+            barrageImpactShakePhase = 0.0f;
             anticipationTremorTicks = 0;
             if (forcedThirdPerson && originalCameraType != null) {
                 Minecraft.getInstance().options.setCameraType(originalCameraType);
@@ -263,6 +277,7 @@ public class ZoltraakCinematicClientEvents {
             com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageArrayRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.QualSealingStoneRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakRenderPass.begin();
+            com.frierenflight.zoltraakcinematic.client.gui.ZoltraakHudRenderer.resetState();
         }
     }
 
@@ -350,11 +365,34 @@ public class ZoltraakCinematicClientEvents {
     }
 
     /**
-     * Triggers continuous micro-rumble screen vibration during rapid barrage fire.
+     * Triggers continuous subtle firing micro-rumble during rapid barrage fire.
      */
     public static void triggerBarrageMicroRumble() {
         if (!com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isCameraShakeEnabled()) return;
         barrageRumbleTicks = Math.max(barrageRumbleTicks, 3);
+    }
+
+    /**
+     * Triggers a sharp 2-tick high-frequency (55-85 Hz) staccato micro camera shake each time a
+     * rapid barrage bolt strikes a target, conveying relentless anime impact pressure.
+     */
+    public static void triggerBarrageImpactMicroShake(Vec3 hitPos, boolean isCaster) {
+        if (!com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isCameraShakeEnabled()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || hitPos == null) return;
+        double playerDist = mc.player.position().distanceTo(hitPos);
+        double camDist = (mc.gameRenderer != null && mc.gameRenderer.getMainCamera() != null)
+                ? mc.gameRenderer.getMainCamera().getPosition().distanceTo(hitPos)
+                : playerDist;
+        double dist = Math.min(playerDist, camDist);
+        if (dist >= 36.0 && !isCaster) return;
+        float distFactor = dist < 36.0 ? (float) Math.pow(1.0 - dist / 36.0, 1.15) : 0.0f;
+        if (isCaster) {
+            distFactor = Math.max(0.38f, distFactor);
+        }
+        barrageImpactShakeTicks = 2;
+        barrageImpactShakeAmp = Math.min(0.42f, Math.max(barrageImpactShakeAmp * 0.65f, 0.30f * distFactor));
+        barrageImpactShakePhase = (barrageImpactShakePhase + 1.91f) % 62.83185f;
     }
 
     /**
@@ -393,13 +431,28 @@ public class ZoltraakCinematicClientEvents {
 
         if (shakeEnabled && barrageRumbleTicks > 0) {
             float rumbleTime = (float) event.getPartialTick() + (3 - barrageRumbleTicks);
-            float rumblePitch = (float) Math.sin(rumbleTime * 34.0) * 0.16f * shakeMult;
-            float rumbleYaw   = (float) Math.cos(rumbleTime * 28.0) * 0.13f * shakeMult;
-            float rumbleRoll  = (float) Math.sin(rumbleTime * 22.0) * 0.10f * shakeMult;
+            float rumblePitch = (float) Math.sin(rumbleTime * 34.0) * 0.09f * shakeMult;
+            float rumbleYaw   = (float) Math.cos(rumbleTime * 28.0) * 0.07f * shakeMult;
+            float rumbleRoll  = (float) Math.sin(rumbleTime * 22.0) * 0.05f * shakeMult;
 
             event.setPitch(event.getPitch() + rumblePitch);
             event.setYaw(event.getYaw() + rumbleYaw);
             event.setRoll(event.getRoll() + rumbleRoll);
+        }
+
+        if (shakeEnabled && barrageImpactShakeTicks > 0 && barrageImpactShakeAmp > 0.002f) {
+            float partial = (float) event.getPartialTick();
+            float env = net.minecraft.util.Mth.clamp((barrageImpactShakeTicks - partial) / 2.0f, 0.0f, 1.0f);
+            float amp = barrageImpactShakeAmp * env * env * shakeMult;
+            float tSec = (float) (System.nanoTime() % 100000000000L) / 1.0E9f;
+            float ph = barrageImpactShakePhase;
+            float staccatoPitch = (float) Math.sin(tSec * 390.0 + ph) * 1.05f * amp;
+            float staccatoYaw   = (float) Math.cos(tSec * 465.0 + ph * 1.3) * 0.85f * amp;
+            float staccatoRoll  = (float) Math.sin(tSec * 345.0 - ph * 0.7) * 0.72f * amp;
+
+            event.setPitch(event.getPitch() + staccatoPitch);
+            event.setYaw(event.getYaw() + staccatoYaw);
+            event.setRoll(event.getRoll() + staccatoRoll);
         }
 
         if (shakeEnabled && anticipationTremorTicks > 0) {
@@ -460,6 +513,9 @@ public class ZoltraakCinematicClientEvents {
      * Renders a brief high-exposure blinding flash and chromatic edge fringe in First-Person.
      */
     public static void onRenderGui(RenderGuiEvent.Post event) {
+        // 16-bit Pixel-Art Flight Magic Status Bar HUD (renders below blinding spell flashes)
+        com.frierenflight.zoltraakcinematic.client.gui.ZoltraakHudRenderer.onRenderFlightHud(event);
+
         if (flashDuration > 0 && maxFlashDuration > 0) {
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             float progress = Math.max(0.0f, (float) flashDuration - partial) / (float) maxFlashDuration * flashIntensity;
@@ -510,6 +566,12 @@ public class ZoltraakCinematicClientEvents {
         if (barrageRumbleTicks > 0) {
             barrageRumbleTicks--;
         }
+        if (barrageImpactShakeTicks > 0) {
+            barrageImpactShakeTicks--;
+            if (barrageImpactShakeTicks == 0) {
+                barrageImpactShakeAmp = 0.0f;
+            }
+        }
         if (anticipationTremorTicks > 0) {
             anticipationTremorTicks--;
         }
@@ -549,8 +611,9 @@ public class ZoltraakCinematicClientEvents {
                 gargantuaIncantationActive = false;
             }
 
-            // Allow skipping cinematic cutscenes by pressing Jump (Spacebar)
-            if (com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.isPlaying() && mc.options.keyJump.consumeClick()) {
+            // Allow skipping full third-person cinematic cutscenes by pressing Jump (Spacebar),
+            // while never swallowing Spacebar jumps/flight during gameplay OVER_SHOULDER framing (Single/Barrage).
+            if (com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.requiresThirdPersonCamera() && mc.options.keyJump.consumeClick()) {
                 com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.cancelActive();
                 gargantuaIncantationActive = false;
                 cameraRestoreDelay = 0;
@@ -602,7 +665,7 @@ public class ZoltraakCinematicClientEvents {
                 }
             }
 
-            // Automatic Third-Person Perspective Switching for Barrage Casting
+            // Continuous Smooth OVER_SHOULDER Camera Glide for Barrage Casting (via Camera.detached, zero F5 snap!)
             boolean isBarrageCasting = false;
             if (mc.player != null && io.redspace.ironsspellbooks.player.ClientMagicData.isCasting()) {
                 String spellId = io.redspace.ironsspellbooks.player.ClientMagicData.getCastingSpellId();
@@ -610,19 +673,20 @@ public class ZoltraakCinematicClientEvents {
                     isBarrageCasting = true;
                 }
             }
+            com.frierenflight.zoltraakcinematic.client.cinematic.ZoltraakCutscenes.updateBarrageOverShoulder(mc.player, isBarrageCasting);
 
             boolean isThirdPersonCutscene = com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.requiresThirdPersonCamera();
-            if (isBarrageCasting || isThirdPersonCutscene) {
+            if (isThirdPersonCutscene) {
                 if (!forcedThirdPerson) {
                     originalCameraType = mc.options.getCameraType();
-                    // Force cinematic third-person back view for Barrage matrix and full-takeover orbit cutscenes
-                    // (OVER_SHOULDER glides directly from 1st-person eye via Camera.detached without a 4m jump)
+                    // Force cinematic third-person back view ONLY for full-takeover orbit cutscenes
+                    // (Single & Barrage OVER_SHOULDER glide directly from 1st-person eye via Camera.detached without a 4m jump)
                     if (originalCameraType.isFirstPerson()) {
                         mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
                     }
                     forcedThirdPerson = true;
                 }
-                cameraRestoreDelay = isBarrageCasting ? 10 : 0; // Keep delay primed only for Barrage fade-out
+                cameraRestoreDelay = 0;
             } else {
                 if (forcedThirdPerson) {
                     if (cameraRestoreDelay > 0) {
@@ -673,6 +737,10 @@ public class ZoltraakCinematicClientEvents {
                         if (shooter == mc.player) {
                             triggerBarrageMicroRumble();
                         }
+                    }
+                    if (proj.impact() && proj.markClientImpactShakeTriggered()) {
+                        boolean isCaster = mc.player != null && (proj.getOwner() == mc.player || proj.casterId() == mc.player.getId());
+                        triggerBarrageImpactMicroShake(proj.end(), isCaster);
                     }
                 } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity exp && !exp.isRemoved()) {
                     float scale = exp.getTimeScale();
