@@ -56,6 +56,7 @@ public class ZoltraakCinematicForgeMod {
         // Register event listeners
         DefenseEvents.register();
         FlightEvents.register();
+        com.frierenflight.zoltraakcinematic.event.SpiegelEvents.register();
 
         // Register Creative Tab contents & Common config lifecycle hooks
         modBus.addListener(this::onConfigLoading);
@@ -102,12 +103,18 @@ public class ZoltraakCinematicForgeMod {
             if (ModCinematicItems.CHRONOS_DILATATION_WATCH != null) event.accept(ModCinematicItems.CHRONOS_DILATATION_WATCH.get());
             if (ModCinematicItems.ARCANE_MANA_CRYSTAL != null) event.accept(ModCinematicItems.ARCANE_MANA_CRYSTAL.get());
             if (ModCinematicItems.SINGULARITY_SHARD != null) event.accept(ModCinematicItems.SINGULARITY_SHARD.get());
-            if (ModCinematicItems.CORRUPTED_ZOLTRAAK_SCROLL != null) event.accept(ModCinematicItems.CORRUPTED_ZOLTRAAK_SCROLL.get().getDefaultInstance());
-            if (ModCinematicItems.CORRUPTED_BARRAGE_SCROLL != null) event.accept(ModCinematicItems.CORRUPTED_BARRAGE_SCROLL.get().getDefaultInstance());
-            if (ModCinematicItems.EXPLOSION_SCROLL != null) event.accept(ModCinematicItems.EXPLOSION_SCROLL.get().getDefaultInstance());
-            if (ModCinematicItems.GARGANTUA_SCROLL != null) event.accept(ModCinematicItems.GARGANTUA_SCROLL.get().getDefaultInstance());
+            if (ModCinematicSpells.CORRUPTED_ZOLTRAAK != null) event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 1, 1));
+            if (ModCinematicSpells.CORRUPTED_BARRAGE != null) event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1, 1));
+            if (ModCinematicSpells.EXPLOSION != null) event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.EXPLOSION.get(), 1, 1));
+            if (ModCinematicSpells.GARGANTUA != null) event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.GARGANTUA.get(), 1, 1));
             if (ModCinematicItems.QUAL_SEALING_STONE != null) event.accept(ModCinematicItems.QUAL_SEALING_STONE.get());
             if (ModCinematicItems.QUAL_SPAWN_EGG != null) event.accept(ModCinematicItems.QUAL_SPAWN_EGG.get());
+            if (ModCinematicItems.SPIEGEL_PEDESTAL != null) event.accept(ModCinematicItems.SPIEGEL_PEDESTAL.get());
+            if (ModCinematicItems.SPIEGEL_SHARD != null) event.accept(ModCinematicItems.SPIEGEL_SHARD.get());
+            if (ModCinematicItems.FIRST_CLASS_PRIVILEGE != null) event.accept(ModCinematicItems.FIRST_CLASS_PRIVILEGE.get());
+            if (ModCinematicSpells.MIRROR_REFRACTION != null) event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.MIRROR_REFRACTION.get(), 1, 1));
+            if (ModCinematicSpells.MIRROR_CLONE != null) event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.MIRROR_CLONE.get(), 1, 1));
+            if (ModCinematicItems.SPIEGEL_SPAWN_EGG != null) event.accept(ModCinematicItems.SPIEGEL_SPAWN_EGG.get());
         }
     }
 

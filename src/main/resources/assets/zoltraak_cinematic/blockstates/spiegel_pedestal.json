@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "state=0": { "model": "zoltraak_cinematic:block/spiegel_pedestal" },
+    "state=1": { "model": "zoltraak_cinematic:block/spiegel_pedestal" },
+    "state=2": { "model": "zoltraak_cinematic:block/spiegel_pedestal" }
+  }
+}

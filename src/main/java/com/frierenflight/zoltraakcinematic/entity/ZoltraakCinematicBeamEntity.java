@@ -102,12 +102,15 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     private float barrierHitDistance = Float.MAX_VALUE;
     private float resolvedBeamDamage = -1.0f;
     private boolean beamEventCanceled = false;
+    private int reflectionDepth = 0;
+    private boolean mirrorReflected = false;
     private boolean clientFireShockTriggered = false;
     private boolean clientImpactShockTriggered = false;
     private final Set<Integer> hitEntityIds = new HashSet<>();
     private final Map<BlockPos, Boolean> drillPermissionCache = new HashMap<>();
 
     private record PreRaycastResult(
+            com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.BeamMirrorHit hitMirror,
             DefenseBarrierEntity hitBarrier,
             float barrierHitDist,
             Vec3 barrierContact,
@@ -115,6 +118,34 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             Vec3 blockHitPos,
             Vec3 blockNormal
     ) {}
+
+    public int getReflectionDepth() {
+        return this.reflectionDepth;
+    }
+
+    public void setReflectionDepth(int depth) {
+        this.reflectionDepth = Math.max(0, depth);
+    }
+
+    /**
+     * Locks origin, direction, and fast snap-fire timing for beams reflected by {@code MirrorRefractionEntity}.
+     */
+    public void configureReflectedBeam(Vec3 origin, Vec3 dir, int reflectionDepth) {
+        Vec3 norm = dir.lengthSqr() > 1.0E-6 ? dir.normalize() : new Vec3(0.0, 0.0, 1.0);
+        this.reflectionDepth = Math.max(1, reflectionDepth);
+        this.lockedOrigin = origin;
+        this.lockedDirection = norm;
+        this.syncedLockedTransform = true;
+        this.setPos(origin.x, origin.y, origin.z);
+        double horiz = Math.sqrt(norm.x * norm.x + norm.z * norm.z);
+        float yaw = (float) (Mth.atan2(norm.z, norm.x) * (180.0d / Math.PI)) - 90.0f;
+        float pitch = (float) -(Mth.atan2(norm.y, Math.max(0.001d, horiz)) * (180.0d / Math.PI));
+        this.setYRot(Mth.wrapDegrees(yaw));
+        this.setXRot(Mth.clamp(pitch, -90.0f, 90.0f));
+        this.entityData.set(DATA_CHARGE_TICKS, 2);
+        this.entityData.set(DATA_TRANSFORM_LOCKED, true);
+        setSyncedBeamTransform(origin, norm);
+    }
 
     public boolean markClientFireShockTriggered() {
         if (!clientFireShockTriggered) {
@@ -736,7 +767,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                     // receive 100% core beam damage rather than reduced radial splash falloff.
                     applyPiercingBeamDamage(serverLevel, start, look);
 
-                    if (didImpact) {
+                    if (didImpact && !this.mirrorReflected) {
                         // Guard resolvedSplashRadius > 0.01 to prevent 0.0 / 0.0 = NaN damage when splash is disabled
                         if (resolvedSplashRadius > 0.01d && this.resolvedBeamDamage > 0.001f) {
                             double blastRadius = resolvedSplashRadius;
@@ -1021,6 +1052,12 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     private PreRaycastResult preRaycast(Vec3 start, Vec3 look, float maxDist) {
         Vec3 end = start.add(look.scale(maxDist));
 
+        // 0. Probe hostile MirrorRefractionEntity panes read-only (O(1) skip when none active or bounce cap reached)
+        com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.BeamMirrorHit hitMirror =
+                com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.findBlockingMirror(
+                        level(), start, look, maxDist, this.owner, this.reflectionDepth
+                );
+
         // 1. Probe Defense Barriers read-only (O(1) skip when no barriers are active or blockMagic is disabled)
         float barrierHitDist = Float.MAX_VALUE;
         DefenseBarrierEntity hitBarrier = null;
@@ -1061,17 +1098,38 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             blockNormal = new Vec3(dir.getStepX(), dir.getStepY(), dir.getStepZ());
         }
 
-        return new PreRaycastResult(hitBarrier, barrierHitDist, barrierContact, blockHitDist, blockHitPos, blockNormal);
+        return new PreRaycastResult(hitMirror, hitBarrier, barrierHitDist, barrierContact, blockHitDist, blockHitPos, blockNormal);
     }
 
     private float finalizeBeamTrajectory(Vec3 start, Vec3 look, float maxDist, PreRaycastResult pre,
                                          float beamDamage, boolean allowBlockBreaking) {
+        com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.BeamMirrorHit hitMirror = pre.hitMirror();
         DefenseBarrierEntity hitBarrier = pre.hitBarrier();
         float barrierHitDist = pre.barrierHitDist();
         Vec3 barrierContact = pre.barrierContact();
         float blockHitDist = pre.blockHitDist();
         Vec3 blockHitPos = pre.blockHitPos();
         Vec3 blockNormal = pre.blockNormal();
+
+        // 0. Check Mirror Refraction reflection if the mirror stands closer than any barrier or solid block
+        if (hitMirror != null
+                && hitMirror.distance() <= barrierHitDist
+                && hitMirror.distance() <= blockHitDist
+                && level() instanceof ServerLevel sl) {
+            if (hitMirror.mirror().reflectBeam(sl, this, this.owner, hitMirror.contactPoint(), beamDamage)) {
+                this.mirrorReflected = true;
+                this.barrierAbsorbed = true;
+                this.barrierHitDistance = hitMirror.distance();
+                this.barrierAbsorbedAmount = beamDamage;
+                Vec3 mNorm = hitMirror.mirror().getNormal();
+                this.entityData.set(DATA_DID_IMPACT, true);
+                this.entityData.set(DATA_IMPACT_DIST, hitMirror.distance());
+                this.entityData.set(DATA_IMPACT_NORMAL_X, (float) mNorm.x);
+                this.entityData.set(DATA_IMPACT_NORMAL_Y, (float) mNorm.y);
+                this.entityData.set(DATA_IMPACT_NORMAL_Z, (float) mNorm.z);
+                return hitMirror.distance();
+            }
+        }
 
         boolean hitAnyObstacle = false;
         float firstHitDist = maxDist;

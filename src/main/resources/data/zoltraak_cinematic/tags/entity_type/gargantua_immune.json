@@ -12,6 +12,9 @@
     "zoltraak_cinematic:gargantua",
     "zoltraak_cinematic:explosion",
     "zoltraak_cinematic:defense_barrier",
-    "zoltraak_cinematic:zoltraak_beam"
+    "zoltraak_cinematic:zoltraak_beam",
+    "zoltraak_cinematic:spiegel_core",
+    "zoltraak_cinematic:frieren_echo",
+    "zoltraak_cinematic:mirror_refraction"
   ]
 }

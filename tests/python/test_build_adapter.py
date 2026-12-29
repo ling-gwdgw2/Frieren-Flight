@@ -893,11 +893,11 @@ class TestDedicatedServerDistLeakVerifier(unittest.TestCase):
 
 
 class TestProgressionRecipesAndFocusTags(unittest.TestCase):
-    def test_all_13_recipes_adapt_cleanly_and_drop_legacy_bottlenecks(self):
+    def test_all_recipes_adapt_cleanly_and_drop_legacy_bottlenecks(self):
         recipe_dir = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID, 'recipe')
         actual = sorted(f[:-5] for f in os.listdir(recipe_dir) if f.endswith('.json'))
         self.assertEqual(actual, sorted(bm.EXPECTED_RECIPES))
-        self.assertEqual(len(actual), 13)
+        self.assertEqual(len(actual), 17)
 
         forbidden_ingredients = {
             'irons_spellbooks:silver_ring',
@@ -938,6 +938,34 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
         )
         self.assertEqual(adapted, 'import net.minecraftforge.event.OnDatapackSyncEvent;')
         self.assertNotIn('neoforged', adapted)
+
+    def test_scroll_recipes_output_inscribable_iss_scroll_and_adapt_components_to_nbt(self):
+        expected = {
+            'explosion_scroll': 'zoltraak_cinematic:explosion',
+            'gargantua_scroll': 'zoltraak_cinematic:gargantua',
+            'corrupted_zoltraak_scroll': 'zoltraak_cinematic:corrupted_zoltraak',
+            'corrupted_barrage_scroll': 'zoltraak_cinematic:corrupted_barrage',
+            'mirror_refraction_scroll': 'zoltraak_cinematic:mirror_refraction',
+            'mirror_clone_scroll': 'zoltraak_cinematic:mirror_clone',
+        }
+        recipe_root = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID, 'recipe')
+        for rname, spell_id in expected.items():
+            with open(os.path.join(recipe_root, f'{rname}.json'), 'rb') as rf:
+                raw = rf.read()
+            neo_res = json.loads(raw.decode('utf-8'))['result']
+            self.assertEqual(neo_res.get('id'), 'irons_spellbooks:scroll', rname)
+            neo_sc = neo_res.get('components', {}).get('irons_spellbooks:spell_container', {})
+            self.assertEqual(neo_sc.get('maxSpells'), 1, rname)
+            self.assertFalse(neo_sc.get('spellWheel'), rname)
+            self.assertFalse(neo_sc.get('mustEquip'), rname)
+            self.assertNotIn('improved', neo_sc, rname)
+            self.assertEqual(neo_sc.get('data'), [{'id': spell_id, 'index': 0, 'level': 1, 'locked': True}], rname)
+
+            fg_res = json.loads(bm.adapt_recipe_for_forge(raw).decode('utf-8'))['result']
+            self.assertEqual(fg_res.get('item'), 'irons_spellbooks:scroll', rname)
+            self.assertNotIn('id', fg_res, rname)
+            self.assertNotIn('components', fg_res, rname)
+            self.assertEqual(fg_res.get('nbt'), neo_res.get('components'), rname)
 
     def test_hud_and_tooltip_renderers_adapt_cleanly_for_forge_and_atlases_pass_alpha(self):
         hud_path = os.path.join(
@@ -984,6 +1012,58 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
                 self.assertEqual(semi_alpha, 0, f"{rel} must use strict binary alpha")
                 if max_colors is not None:
                     self.assertLessEqual(len(colors), max_colors, f"{rel} exceeded color budget")
+
+    def test_spiegel_phase_a_forge_adaptation_and_loot_path(self):
+        # 1. Verify Spiegel entity classes adapt attributes, SynchedEntityData, and dropCustomDeathLoot
+        sample_entity = (
+            'public class MirrorCloneEntity {\n'
+            '    protected void defineSynchedData(SynchedEntityData.Builder builder) {\n'
+            '        super.defineSynchedData(builder);\n'
+            '        builder.define(DATA_SLIM, false);\n'
+            '    }\n'
+            '    void x() {\n'
+            '        .add(AttributeRegistry.MAX_MANA, 2000.0);\n'
+            '        .add(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER, 1.0);\n'
+            '        this.getAttribute(AttributeRegistry.SPELL_POWER);\n'
+            '        this.getAttribute(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER);\n'
+            '    }\n'
+            '}\n'
+        )
+        adapted = bm.adapt_common_source_for_forge('MirrorCloneEntity.java', sample_entity)
+        self.assertIn('protected void defineSynchedData()', adapted)
+        self.assertIn('this.entityData.define(DATA_SLIM, false);', adapted)
+        self.assertIn('AttributeRegistry.MAX_MANA.get(), 2000.0', adapted)
+        self.assertIn('ModCinematicAttributes.ZOLTRAAK_SPELL_POWER.get(), 1.0', adapted)
+        self.assertIn('getAttribute(AttributeRegistry.SPELL_POWER.get())', adapted)
+        self.assertIn('getAttribute(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER.get())', adapted)
+
+        core_sample = (
+            'protected void dropCustomDeathLoot(net.minecraft.server.level.ServerLevel serverLevel, DamageSource damageSource, boolean recentlyHit) {\n'
+            '    super.dropCustomDeathLoot(serverLevel, damageSource, recentlyHit);\n'
+            '}\n'
+        )
+        core_adapted = bm.adapt_common_source_for_forge('SpiegelCoreEntity.java', core_sample)
+        self.assertIn('protected void dropCustomDeathLoot(DamageSource damageSource, int looting, boolean recentlyHit)', core_adapted)
+        self.assertIn('super.dropCustomDeathLoot(damageSource, looting, recentlyHit);', core_adapted)
+
+        # 2. Verify Spiegel loot table & recipe paths convert cleanly for Forge 1.20.1
+        self.assertEqual(
+            bm.adapt_forge_resource_path('data/zoltraak_cinematic/loot_table/entities/spiegel_core.json'),
+            'data/zoltraak_cinematic/loot_tables/entities/spiegel_core.json',
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path('data/zoltraak_cinematic/recipe/spiegel_pedestal.json'),
+            'data/zoltraak_cinematic/recipes/spiegel_pedestal.json',
+        )
+
+        # 3. Verify Phase B First-Class Privilege is registered in Curios charm slot on both loaders
+        for rel_charm in (
+            os.path.join('src', 'main', 'resources', 'data', 'curios', 'tags', 'item', 'charm.json'),
+            os.path.join('forge', 'src', 'main', 'resources', 'data', 'curios', 'tags', 'items', 'charm.json'),
+        ):
+            with open(os.path.join(bm.BASE_DIR, rel_charm), 'r', encoding='utf-8') as cf:
+                vals = set(json.load(cf).get('values', []))
+            self.assertIn('zoltraak_cinematic:first_class_privilege', vals, f"Missing charm tag in {rel_charm}")
 
 
 if __name__ == '__main__':

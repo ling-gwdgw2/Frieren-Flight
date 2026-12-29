@@ -16,7 +16,7 @@ import zipfile
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MOD_ID = 'zoltraak_cinematic'
-MOD_VERSION = '3.0.0'
+MOD_VERSION = '3.1.0'
 
 CORE_SHADER_NAMES = [
     'barrage_fx',
@@ -57,14 +57,27 @@ EXPECTED_RECIPES = [
     'corrupted_zoltraak_scroll',
     'elder_sage_grimoire',
     'explosion_scroll',
+    'first_class_privilege',
     'frieren_staff',
     'gargantua_scroll',
     'mana_concealment_pendant',
+    'mirror_clone_scroll',
     'mirror_lotus_ring',
+    'mirror_refraction_scroll',
     'ordinary_grimoire',
     'qual_sealing_stone',
     'singularity_shard',
+    'spiegel_pedestal',
 ]
+
+BOUND_SCROLL_RECIPES = {
+    'corrupted_barrage_scroll': f'{MOD_ID}:corrupted_barrage',
+    'corrupted_zoltraak_scroll': f'{MOD_ID}:corrupted_zoltraak',
+    'explosion_scroll': f'{MOD_ID}:explosion',
+    'gargantua_scroll': f'{MOD_ID}:gargantua',
+    'mirror_clone_scroll': f'{MOD_ID}:mirror_clone',
+    'mirror_refraction_scroll': f'{MOD_ID}:mirror_refraction',
+}
 
 CURIOS_SLOTS = ['charm', 'necklace', 'ring', 'spellbook']
 
@@ -95,6 +108,8 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/textures/gui/spell_icons/flight.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/gargantua.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/explosion.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/mirror_refraction.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/mirror_clone.png',
     'assets/zoltraak_cinematic/textures/mob_effect/flight.png',
     'logo.png',
     'assets/zoltraak_cinematic/geo/entity/qual_boss.geo.json',
@@ -110,6 +125,8 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/models/item/scroll_flight.json',
     'assets/zoltraak_cinematic/models/item/scroll_gargantua.json',
     'assets/zoltraak_cinematic/models/item/scroll_explosion.json',
+    'assets/zoltraak_cinematic/models/item/scroll_mirror_refraction.json',
+    'assets/zoltraak_cinematic/models/item/scroll_mirror_clone.json',
     'assets/zoltraak_cinematic/models/item/scroll_ordinary_magic.json',
     'assets/zoltraak_cinematic/models/item/scroll_black_hole.json',
     'assets/zoltraak_cinematic/textures/item/scroll_zoltraak.png',
@@ -128,6 +145,10 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/textures/item/scroll_gargantua.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_explosion.png',
     'assets/zoltraak_cinematic/textures/item/scroll_explosion.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_mirror_refraction.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_mirror_refraction.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_mirror_clone.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_mirror_clone.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_ordinary_magic.png',
     'assets/zoltraak_cinematic/textures/item/scroll_ordinary_magic.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/arcane_mana_crystal.png',
@@ -184,6 +205,10 @@ EXPECTED_PUBLIC_EVENTS = [
     ('FlightManaDrainEvent', True),
     ('QualUnsealEvent', True),
     ('QualPhaseChangeEvent', False),
+    ('SpiegelAwakenEvent', True),
+    ('SpiegelCloneSpawnEvent', True),
+    ('SpiegelCoreShatterEvent', False),
+    ('MirrorRefractionReflectEvent', True),
 ]
 
 VANILLA_DAMAGE_MESSAGE_IDS = frozenset({
@@ -392,6 +417,7 @@ def adapt_common_source_for_forge(filename, code):
     code = code.replace('NeoForge.EVENT_BUS', 'MinecraftForge.EVENT_BUS')
     code = code.replace('net.neoforged.neoforge.event.entity.', 'net.minecraftforge.event.entity.')
     code = code.replace('net.neoforged.neoforge.event.level.', 'net.minecraftforge.event.level.')
+    code = code.replace('net.neoforged.neoforge.event.server.', 'net.minecraftforge.event.server.')
     code = code.replace('net.neoforged.neoforge.event.RegisterCommandsEvent', 'net.minecraftforge.event.RegisterCommandsEvent')
     code = code.replace('net.neoforged.neoforge.event.OnDatapackSyncEvent', 'net.minecraftforge.event.OnDatapackSyncEvent')
     code = code.replace(
@@ -436,12 +462,20 @@ def adapt_common_source_for_forge(filename, code):
     if 'ModCinematicMobEffects.java' not in filename:
         code = re.sub(r'ModCinematicMobEffects\.(\w+)\b(?!\.get\(\))', r'ModCinematicMobEffects.\1.get()', code)
     code = re.sub(r'getAttributeValue\(AttributeRegistry\.(\w+)\)', r'getAttributeValue(AttributeRegistry.\1.get())', code)
+    code = re.sub(r'getAttribute\(AttributeRegistry\.(\w+)\)', r'getAttribute(AttributeRegistry.\1.get())', code)
+    code = re.sub(r'getAttribute\(ModCinematicAttributes\.(\w+)\)', r'getAttribute(ModCinematicAttributes.\1.get())', code)
 
     # 11. Vertex transformation
     code = transform_vertex(code)
 
-    # 12. QualBossEntity adaptations
-    if 'QualBossEntity.java' in filename:
+    # 12. Boss & Spiegel entity adaptations (Qual + Spiegel Core / Mirror Clone / Frieren Echo)
+    if any(k in filename for k in (
+            'QualBossEntity.java',
+            'SpiegelCoreEntity.java',
+            'MirrorCloneEntity.java',
+            'FrierenEchoEntity.java',
+            'AbstractMirrorHumanoidEntity.java',
+    )):
         code = re.sub(r'AttributeRegistry\.(\w+),\s*([0-9.]+)', r'AttributeRegistry.\1.get(), \2', code)
         code = re.sub(r'ModCinematicAttributes\.(\w+),\s*([0-9.]+)', r'ModCinematicAttributes.\1.get(), \2', code)
         code = re.sub(
@@ -631,11 +665,14 @@ def adapt_core_shader_for_forge(fname, raw_bytes):
 
 
 def adapt_recipe_for_forge(raw_bytes):
-    """Convert Minecraft 1.21 recipe JSON (`result.id`) to 1.20.1 (`result.item`)."""
+    """Convert Minecraft 1.21 recipe JSON (`result.id` / `result.components`) to 1.20.1 (`result.item` / `result.nbt`)."""
     data = json.loads(raw_bytes.decode('utf-8'))
     result = data.get('result')
-    if isinstance(result, dict) and 'id' in result and 'item' not in result:
-        result['item'] = result.pop('id')
+    if isinstance(result, dict):
+        if 'id' in result and 'item' not in result:
+            result['item'] = result.pop('id')
+        if 'components' in result and 'nbt' not in result:
+            result['nbt'] = result.pop('components')
     return (json.dumps(data, indent=2) + '\n').encode('utf-8')
 
 
@@ -1774,6 +1811,28 @@ def _verify_data_and_recipes(rep, z, names, target_key, spec):
         res = rdata.get('result', {})
         if not isinstance(res, dict) or result_key not in res:
             bad_recipes.append(f"{rpath} missing result.{result_key}")
+        elif recipe in BOUND_SCROLL_RECIPES:
+            expected_spell = BOUND_SCROLL_RECIPES[recipe]
+            payload_key = 'components' if target_key == 'neoforge' else 'nbt'
+            if res.get(result_key) != 'irons_spellbooks:scroll':
+                bad_recipes.append(f"{rpath} must output irons_spellbooks:scroll for Inscription Table compatibility")
+            payload = res.get(payload_key)
+            sc = payload.get('irons_spellbooks:spell_container') if isinstance(payload, dict) else None
+            entries = sc.get('data') if isinstance(sc, dict) else None
+            if (
+                not isinstance(sc, dict)
+                or sc.get('maxSpells') != 1
+                or sc.get('spellWheel') is not False
+                or sc.get('mustEquip') is not False
+                or 'improved' in sc
+                or not isinstance(entries, list)
+                or len(entries) != 1
+                or entries[0].get('id') != expected_spell
+                or entries[0].get('index') != 0
+                or entries[0].get('level') != 1
+                or entries[0].get('locked') is not True
+            ):
+                bad_recipes.append(f"{rpath} invalid {payload_key}.irons_spellbooks:spell_container for {expected_spell}")
 
     wrong_dir = 'recipes' if target_key == 'neoforge' else 'recipe'
     stale_recipe_paths = [n for n in names if n.startswith(f'data/{MOD_ID}/{wrong_dir}/')]
@@ -1868,19 +1927,24 @@ def _verify_data_and_recipes(rep, z, names, target_key, spec):
         f"Datapack tag issues: issues={tag_issues}, wrong_dir={stale_tag_paths}",
     )
 
-    # Verify Qual Boss vanilla loot table in loader-native loot_table/ vs loot_tables/ directory
+    # Verify Boss vanilla loot tables in loader-native loot_table/ vs loot_tables/ directory
     loot_dir = spec['loot_table_dir']
     wrong_loot_dir = f'data/{MOD_ID}/' + ('loot_tables/' if target_key == 'neoforge' else 'loot_table/')
     qual_loot_path = f'{loot_dir}/entities/qual_boss.json'
+    spiegel_loot_path = f'{loot_dir}/entities/spiegel_core.json'
     stale_loot_paths = [n for n in names if n.startswith(wrong_loot_dir)]
     qual_loot_ok = False
+    spiegel_loot_ok = False
     if qual_loot_path in names:
         ql_data = json.loads(z.read(qual_loot_path).decode('utf-8'))
         qual_loot_ok = isinstance(ql_data.get('pools'), list) and len(ql_data['pools']) >= 2
+    if spiegel_loot_path in names:
+        sl_data = json.loads(z.read(spiegel_loot_path).decode('utf-8'))
+        spiegel_loot_ok = isinstance(sl_data.get('pools'), list) and len(sl_data['pools']) >= 2
     rep.check(
-        qual_loot_ok and not stale_loot_paths,
-        f"Boss loot table: {qual_loot_path} verified (Datapack / LootJS compatible, zero wrong-dir files)",
-        f"Boss loot table issue: path={qual_loot_path} ok={qual_loot_ok}, wrong_dir={stale_loot_paths}",
+        qual_loot_ok and spiegel_loot_ok and not stale_loot_paths,
+        f"Boss loot tables: {qual_loot_path} & {spiegel_loot_path} verified (Datapack / LootJS compatible, zero wrong-dir files)",
+        f"Boss loot table issue: qual={qual_loot_ok} spiegel={spiegel_loot_ok}, wrong_dir={stale_loot_paths}",
     )
 
 
@@ -2102,7 +2166,7 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
                 event_issues.append(f"unexpected_cancel_marker:{ev_name}")
     rep.check(
         not event_issues,
-        f"Public Gameplay Events API: All {len(EXPECTED_PUBLIC_EVENTS)} events verified in api/event/ (6 cancellable + 2 observational)",
+        f"Public Gameplay Events API: All {len(EXPECTED_PUBLIC_EVENTS)} events verified in api/event/ (9 cancellable + 3 observational)",
         f"Public Gameplay Events API issues: {event_issues}",
     )
 

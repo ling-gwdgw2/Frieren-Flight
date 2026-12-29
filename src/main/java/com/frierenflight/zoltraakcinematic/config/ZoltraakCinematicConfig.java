@@ -114,8 +114,27 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.BooleanValue QUAL_RAID_BONUS_DROPS;
     public static final ModConfigSpec.IntValue GARGANTUA_MAX_ENTITIES_PER_TICK;
 
+    // 10. Spiegel (Water-Mirror Demon) Boss & Clones
+    public static final ModConfigSpec.BooleanValue SPIEGEL_ENABLED;
+    public static final ModConfigSpec.DoubleValue SPIEGEL_CORE_HEALTH;
+    public static final ModConfigSpec.IntValue SPIEGEL_EXPOSED_SECONDS;
+    public static final ModConfigSpec.BooleanValue SPIEGEL_BLINDSPOT_STRIKE_ENABLED;
+    public static final ModConfigSpec.DoubleValue SPIEGEL_BLINDSPOT_MAX_DAMAGE;
+    public static final ModConfigSpec.DoubleValue FRIEREN_ECHO_BASE_HEALTH;
+    public static final ModConfigSpec.DoubleValue FRIEREN_ECHO_HEALTH_PER_PLAYER;
+    public static final ModConfigSpec.DoubleValue FRIEREN_ECHO_DAMAGE_SCALE;
+    public static final ModConfigSpec.DoubleValue MIRROR_CLONE_MAX_HEALTH_CAP;
+    public static final ModConfigSpec.IntValue MIRROR_CLONE_MAX_PER_CORE;
+    public static final ModConfigSpec.IntValue MAX_ACTIVE_SPIEGEL_CORES_PER_LEVEL;
+    public static final ModConfigSpec.IntValue SPIEGEL_PEDESTAL_RESET_SECONDS;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> MIRROR_CLONE_BLACKLISTED_SPELLS;
+    public static final ModConfigSpec.DoubleValue MIRROR_REFRACTION_REFLECT_MULTIPLIER;
+    public static final ModConfigSpec.IntValue MAX_ACTIVE_PLAYER_MIRROR_CLONES_PER_LEVEL;
+    public static final ModConfigSpec.DoubleValue MIRROR_CLONE_SUMMON_DAMAGE_SCALE;
+    public static final ModConfigSpec.IntValue FIRST_CLASS_PRIVILEGE_COOLDOWN_REFUND_TICKS;
+
     // Thread-safe epoch-stamped caches & remote multiplayer sync overlay (always null on Dedicated Server / Singleplayer Host)
-    private record DimensionCache(int epoch, Set<String> spell, Set<String> ultimate, Set<String> flight) {}
+    private record DimensionCache(int epoch, Set<String> spell, Set<String> ultimate, Set<String> flight, Set<String> cloneBlacklist) {}
 
     private static volatile ServerBalanceSnapshot remoteServerSnapshot;
     private static final AtomicInteger CONFIG_EPOCH = new AtomicInteger(0);
@@ -390,6 +409,61 @@ public class ZoltraakCinematicConfig {
                 .defineInRange("gargantuaMaxEntitiesPerTick", 128, 16, 1024);
         builder.pop();
 
+        // 10. Spiegel (Water-Mirror Demon) Boss & Mirror Clones
+        builder.comment("Spiegel (Water-Mirror Demon), Frieren Echo, Mirror Clone, and Pedestal Settings").push("spiegel");
+        SPIEGEL_ENABLED = builder
+                .comment("Enable the Spiegel Mirror Pedestal awakening ritual and Water-Mirror Demon encounter.")
+                .define("spiegelEnabled", true);
+        SPIEGEL_CORE_HEALTH = builder
+                .comment("Base max HP of the fragile Spiegel crystal core.")
+                .defineInRange("spiegelCoreHealth", 30.0d, 10.0d, 500.0d);
+        SPIEGEL_EXPOSED_SECONDS = builder
+                .comment("Seconds the Spiegel crystal shield remains shattered after defeating Frieren Echo.")
+                .defineInRange("spiegelExposedSeconds", 30, 5, 120);
+        SPIEGEL_BLINDSPOT_STRIKE_ENABLED = builder
+                .comment("Allow stealth players (Mana Concealment Pendant or Mirror Clone swap) to strike Spiegel Core during Frieren Echo's Mana Detection Blindspot.")
+                .define("spiegelBlindspotStrikeEnabled", true);
+        SPIEGEL_BLINDSPOT_MAX_DAMAGE = builder
+                .comment("Maximum damage Spiegel Core can take during a single Frieren Echo Blindspot window (prevents rapid-barrage 1-shotting).")
+                .defineInRange("spiegelBlindspotMaxDamage", 10.0d, 2.0d, 100.0d);
+        FRIEREN_ECHO_BASE_HEALTH = builder
+                .comment("Base solo max HP of Frieren Echo.")
+                .defineInRange("frierenEchoBaseHealth", 260.0d, 80.0d, 2000.0d);
+        FRIEREN_ECHO_HEALTH_PER_PLAYER = builder
+                .comment("Additional Frieren Echo max HP per extra nearby challenger.")
+                .defineInRange("frierenEchoHealthPerPlayer", 90.0d, 0.0d, 500.0d);
+        FRIEREN_ECHO_DAMAGE_SCALE = builder
+                .comment("Spell power and telekinetic crush damage multiplier for Frieren Echo.")
+                .defineInRange("frierenEchoDamageScale", 1.0d, 0.25d, 3.0d);
+        MIRROR_CLONE_MAX_HEALTH_CAP = builder
+                .comment("SMP safety ceiling on copied Mirror Clone max HP regardless of heavily modded player max HP.")
+                .defineInRange("mirrorCloneMaxHealthCap", 180.0d, 50.0d, 1000.0d);
+        MIRROR_CLONE_MAX_PER_CORE = builder
+                .comment("Maximum simultaneous player Mirror Clones maintained by a single Spiegel Core.")
+                .defineInRange("mirrorCloneMaxPerCore", 3, 0, 8);
+        MAX_ACTIVE_SPIEGEL_CORES_PER_LEVEL = builder
+                .comment("Maximum simultaneous Spiegel Core encounters allowed per dimension (0 = unlimited).")
+                .defineInRange("maxActiveSpiegelCoresPerLevel", 2, 0, 16);
+        SPIEGEL_PEDESTAL_RESET_SECONDS = builder
+                .comment("SMP cooldown in seconds before a Dormant Spiegel Pedestal can be recharged with an Arcane Mana Crystal.")
+                .defineInRange("spiegelPedestalResetSeconds", 300, 0, 7200);
+        MIRROR_CLONE_BLACKLISTED_SPELLS = builder
+                .comment("Additional spell IDs (e.g. \"modid:spell_name\") forbidden from being copied by Mirror Clones.")
+                .defineListAllowEmpty("mirrorCloneBlacklistedSpells", Collections.<String>emptyList(), o -> o instanceof String s && !s.isBlank());
+        MIRROR_REFRACTION_REFLECT_MULTIPLIER = builder
+                .comment("Base damage multiplier applied when Mirror Refraction reflects an incoming projectile or Zoltraak beam back at its caster.")
+                .defineInRange("mirrorRefractionReflectMultiplier", 1.25d, 0.5d, 2.5d);
+        MAX_ACTIVE_PLAYER_MIRROR_CLONES_PER_LEVEL = builder
+                .comment("Maximum simultaneous player-summoned Mirror Clones (Mirror Clone spell) allowed per dimension (0 = unlimited).")
+                .defineInRange("maxActivePlayerMirrorClonesPerLevel", 6, 0, 32);
+        MIRROR_CLONE_SUMMON_DAMAGE_SCALE = builder
+                .comment("Spell power multiplier for player-summoned Mirror Clones relative to the caster's Spell Power.")
+                .defineInRange("mirrorCloneSummonDamageScale", 0.45d, 0.10d, 1.50d);
+        FIRST_CLASS_PRIVILEGE_COOLDOWN_REFUND_TICKS = builder
+                .comment("Ticks refunded from active Defense Magic & Mirror Refraction cooldowns when First-Class Mage Privilege triggers (30 ticks = 1.5s; 0 disables passive).")
+                .defineInRange("firstClassPrivilegeCooldownRefundTicks", 30, 0, 200);
+        builder.pop();
+
         SPEC = builder.build();
     }
 
@@ -466,13 +540,14 @@ public class ZoltraakCinematicConfig {
             return cached;
         }
         if (!SPEC.isLoaded()) {
-            return new DimensionCache(epoch, Collections.emptySet(), Collections.emptySet(), Collections.emptySet());
+            return new DimensionCache(epoch, Collections.emptySet(), Collections.emptySet(), Collections.emptySet(), Collections.emptySet());
         }
         DimensionCache built = new DimensionCache(
                 epoch,
                 normalizeDimensionList(DISABLED_SPELL_DIMENSIONS.get()),
                 normalizeDimensionList(DISABLED_ULTIMATE_DIMENSIONS.get()),
-                normalizeDimensionList(DISABLED_FLIGHT_DIMENSIONS.get())
+                normalizeDimensionList(DISABLED_FLIGHT_DIMENSIONS.get()),
+                normalizeDimensionList(MIRROR_CLONE_BLACKLISTED_SPELLS.get())
         );
         // Only publish if no concurrent reload bumped the epoch while building
         if (CONFIG_EPOCH.get() == epoch) {
@@ -856,5 +931,74 @@ public class ZoltraakCinematicConfig {
 
     public static int getGargantuaMaxEntitiesPerTick() {
         return SPEC.isLoaded() ? GARGANTUA_MAX_ENTITIES_PER_TICK.get() : 128;
+    }
+
+    // --- Spiegel (Water-Mirror Demon) ---
+    public static boolean isSpiegelEnabled() {
+        return !SPEC.isLoaded() || SPIEGEL_ENABLED.get();
+    }
+
+    public static double getSpiegelCoreHealth() {
+        return SPEC.isLoaded() ? SPIEGEL_CORE_HEALTH.get() : 30.0d;
+    }
+
+    public static int getSpiegelExposedSeconds() {
+        return SPEC.isLoaded() ? SPIEGEL_EXPOSED_SECONDS.get() : 30;
+    }
+
+    public static boolean isSpiegelBlindspotStrikeEnabled() {
+        return !SPEC.isLoaded() || SPIEGEL_BLINDSPOT_STRIKE_ENABLED.get();
+    }
+
+    public static double getSpiegelBlindspotMaxDamage() {
+        return SPEC.isLoaded() ? SPIEGEL_BLINDSPOT_MAX_DAMAGE.get() : 10.0d;
+    }
+
+    public static double getFrierenEchoBaseHealth() {
+        return SPEC.isLoaded() ? FRIEREN_ECHO_BASE_HEALTH.get() : 260.0d;
+    }
+
+    public static double getFrierenEchoHealthPerPlayer() {
+        return SPEC.isLoaded() ? FRIEREN_ECHO_HEALTH_PER_PLAYER.get() : 90.0d;
+    }
+
+    public static double getFrierenEchoDamageScale() {
+        return SPEC.isLoaded() ? FRIEREN_ECHO_DAMAGE_SCALE.get() : 1.0d;
+    }
+
+    public static double getMirrorCloneMaxHealthCap() {
+        return SPEC.isLoaded() ? MIRROR_CLONE_MAX_HEALTH_CAP.get() : 180.0d;
+    }
+
+    public static int getMirrorCloneMaxPerCore() {
+        return SPEC.isLoaded() ? MIRROR_CLONE_MAX_PER_CORE.get() : 3;
+    }
+
+    public static int getMaxActiveSpiegelCoresPerLevel() {
+        return SPEC.isLoaded() ? MAX_ACTIVE_SPIEGEL_CORES_PER_LEVEL.get() : 2;
+    }
+
+    public static int getSpiegelPedestalResetSeconds() {
+        return SPEC.isLoaded() ? SPIEGEL_PEDESTAL_RESET_SECONDS.get() : 300;
+    }
+
+    public static Set<String> getMirrorCloneBlacklistSet() {
+        return getDimensionCache().cloneBlacklist();
+    }
+
+    public static double getMirrorRefractionReflectMultiplier() {
+        return SPEC.isLoaded() ? MIRROR_REFRACTION_REFLECT_MULTIPLIER.get() : 1.25d;
+    }
+
+    public static int getMaxActivePlayerMirrorClonesPerLevel() {
+        return SPEC.isLoaded() ? MAX_ACTIVE_PLAYER_MIRROR_CLONES_PER_LEVEL.get() : 6;
+    }
+
+    public static double getMirrorCloneSummonDamageScale() {
+        return SPEC.isLoaded() ? MIRROR_CLONE_SUMMON_DAMAGE_SCALE.get() : 0.45d;
+    }
+
+    public static int getFirstClassPrivilegeCooldownRefundTicks() {
+        return SPEC.isLoaded() ? FIRST_CLASS_PRIVILEGE_COOLDOWN_REFUND_TICKS.get() : 30;
     }
 }

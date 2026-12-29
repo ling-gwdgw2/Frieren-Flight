@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Configuration Guide
 
-> **Version:** `3.0.0` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `112` (`35` Client + `77` Common/Server)
+> **Version:** `3.1.0` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `129` (`35` Client + `94` Common/Server)
 >
 > A complete, player-friendly guide to every configuration option in **Zoltraak: Cinematic Edition**, including ready-to-use presets for low-end PCs, Iris/Oculus shaderpacks, anti-griefing SMP servers, and eye comfort.
 
@@ -13,7 +13,7 @@ This mod splits its settings into **two separate TOML files** inside `.minecraft
 | Config File | What It Controls | How to Edit | Takes Effect |
 | :--- | :--- | :--- | :--- |
 | **`zoltraak_cinematic-client.toml`**<br>*(35 options — Per-Player Visuals & Audio)* | Spell glow, black hole shader quality, first-person barrier/circle/beam views, cutscenes, camera shake, flashes, Explosion particles, mod volume | Press **`\` (Backslash)** in-game, open **Mods → Zoltraak → Config**, or open **Video Settings → Zoltraak** (**Sodium** / **Embeddium**) | **Instantly in real time** (no restart required; affects only your screen) |
-| **`zoltraak_cinematic-common.toml`**<br>*(77 options — Gameplay & Server Balance)* | Spell damage, ranges, charge timing, blast radii, PvP multiplier, per-dimension spell/ultimate/flight blacklists, active Ultimate caps, optional block breaking & penetration depth, Flight mana scaling, Barrier HP, Qual boss stats, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | **Live-reloaded & auto-synced (24 client-relevant fields)** to remote SMP clients on join and file save *(swap held slot once to refresh Frieren's Staff modifiers)* |
+| **`zoltraak_cinematic-common.toml`**<br>*(94 options — Gameplay & Server Balance)* | Spell damage, ranges, charge timing, blast radii, PvP multiplier, per-dimension spell/ultimate/flight blacklists, active Ultimate caps, optional block breaking & penetration depth, Flight mana scaling, Barrier HP, Qual & Spiegel boss/clone/relic stats, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | **Live-reloaded & auto-synced (24 client-relevant fields)** to remote SMP clients on join and file save *(swap held slot once to refresh Frieren's Staff modifiers)* |
 
 > **Tip:** If the default `\` key does not work on your keyboard layout, rebind **Open Zoltraak Settings** under **Options → Controls → Key Binds** (*Zoltraak: Cinematic Edition* category), or adjust all 35 client options directly inside **Options → Video Settings** when using **Sodium** (NeoForge) or **Embeddium** (Forge).
 
@@ -163,7 +163,7 @@ All options below can be edited live in-game via **`\`**, **Mods → Zoltraak �
 
 ---
 
-## 4. Gameplay / Server Config Reference (`zoltraak_cinematic-common.toml` — 77 Options)
+## 4. Gameplay / Server Config Reference (`zoltraak_cinematic-common.toml` — 94 Options)
 
 Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24 client-visible gameplay fields** (spell ranges, damage scales, splash/blast radii, barrage homing/interval/lifetime, barrier HP/duration, flight mana/auto-fly, and Frieren's Staff bonuses) are automatically synced via S2C `ServerConfigSyncPayload` / `ForgeServerConfigSyncPacket` (Protocol `v2`) on player login and live TOML reload so tooltips, cast preview rings, and client-predicted projectiles always match the server (Singleplayer / LAN hosts read `SPEC` directly with zero overlay).
 
@@ -316,6 +316,30 @@ Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24
 
 ---
 
+### 4.10 `[spiegel]` — Spiegel (Water-Mirror Demon), Frieren Echo, Mirror Spells & Privilege Relic (17 Options)
+
+| TOML Key | Default | Range / Type | Description |
+| :--- | :---: | :---: | :--- |
+| `spiegelEnabled` | `true` | `true` / `false` | Master switch enabling the Spiegel Mirror Pedestal awakening ritual and Water-Mirror Demon encounter. |
+| `spiegelCoreHealth` | `30.0` | `10.0` – `500.0` | Base max HP of the fragile `SpiegelCoreEntity` crystal core. |
+| `spiegelExposedSeconds` | `30` | `5` – `120` | Duration (seconds) the crystal mirror shield remains shattered after defeating `FrierenEchoEntity`. |
+| `spiegelBlindspotStrikeEnabled` | `true` | `true` / `false` | Allows stealth challengers (wearing `ManaConcealmentPendant` or active Blindspot Stealth) to pierce the crystal shield during Frieren Echo's `1.5s` Mana Detection Blindspot. |
+| `spiegelBlindspotMaxDamage` | `10.0` | `2.0` – `100.0` | Maximum damage `SpiegelCoreEntity` can take during a single Blindspot window (prevents rapid-barrage 1-shotting). |
+| `frierenEchoBaseHealth` | `260.0` | `80.0` – `2000.0` | Solo base max HP of `FrierenEchoEntity`. |
+| `frierenEchoHealthPerPlayer` | `90.0` | `0.0` – `500.0` | Additional `FrierenEchoEntity` max HP per extra challenger in the arena (capped at `620.0`). |
+| `frierenEchoDamageScale` | `1.0` | `0.25` – `3.0` | Spell power and Phase 3 "Height of Magic" telekinetic crush damage multiplier for `FrierenEchoEntity`. |
+| `mirrorCloneMaxHealthCap` | `180.0` | `50.0` – `1000.0` | SMP safety ceiling on copied `MirrorCloneEntity` max HP regardless of modded player HP. |
+| `mirrorCloneMaxPerCore` | `3` | `0` – `8` | Maximum simultaneous player `MirrorCloneEntity` instances maintained by a single Spiegel Core (`0` disables player clones). |
+| `maxActiveSpiegelCoresPerLevel` | `2` | `0` – `16` | Maximum simultaneous Spiegel encounters allowed per dimension (`0` = unlimited). |
+| `spiegelPedestalResetSeconds` | `300` | `0` – `7200` | Cooldown (seconds) before a `DORMANT` Spiegel Pedestal can be recharged with an `Arcane Mana Crystal`. |
+| `mirrorCloneBlacklistedSpells` | `[]` | `List<String>` | Additional spell IDs (e.g. `["modid:spell_name"]`) blocked from being copied by `MirrorCloneEntity` on top of built-in teleport/summon/ultimate safety guards. |
+| `mirrorRefractionReflectMultiplier` | `1.25` | `0.5` – `2.5` | Base damage multiplier applied when **Mirror Refraction** reflects an incoming projectile or Zoltraak beam back at its attacker. |
+| `maxActivePlayerMirrorClonesPerLevel` | `6` | `0` – `32` | Maximum simultaneous player-summoned `MirrorCloneEntity` instances (`mirror_clone` spell) allowed per dimension (`0` = unlimited). |
+| `mirrorCloneSummonDamageScale` | `0.45` | `0.10` – `1.50` | Spell power multiplier for player-summoned Mirror Clones relative to the caster's Spell Power. |
+| `firstClassPrivilegeCooldownRefundTicks` | `30` | `0` – `200` | Ticks refunded from active `Defense Magic` & `Mirror Refraction` cooldowns when **First-Class Mage Privilege** triggers (`30` ticks = `1.5s`; `0` disables passive). |
+
+---
+
 ## 5. Frequently Asked Questions (FAQ & Troubleshooting)
 
 1. **Q: Why don't I see damage, block-breaking, or boss HP options when pressing `\` in-game?**
@@ -357,10 +381,11 @@ Modpack developers can customize block protection, vortex/spell immunity, Chrono
 | `#zoltraak_cinematic:time_dilation_immune` *(Entity Type Tag)* | Entities completely immune to Chronos Time Watch Slowness & Mining Fatigue. |
 | `#zoltraak_cinematic:time_dilation_boss` *(Entity Type Tag)* | Entities classified as bosses for reduced Chronos Time Watch duration/amplifier *(includes optional `#c:bosses` / `#forge:bosses`, with `maxHealth >= 150` fallback)*. |
 | `data/zoltraak_cinematic/loot_table(s)/entities/qual_boss.json` | Controls Qual Boss's solo base drops (`1× Corruption Core`, `2–4× Horn of Corruption`); multiplayer raid bonus drops can be toggled via `[server_rules].qualRaidBonusDrops`. |
+| `data/zoltraak_cinematic/loot_table(s)/entities/spiegel_core.json` | Controls Spiegel Core's solo base drops (`2–3× Spiegel Crystal Shard`, `3–6× Amethyst Shard`); multiplayer raid bonus shards scale via `[server_rules].qualRaidBonusDrops`. |
 
 ### Public Server Gameplay Events API (`com.frierenflight.zoltraakcinematic.api.event.*` — Java Addons & KubeJS)
 
-All **8** server-side gameplay events are posted natively to `NeoForge.EVENT_BUS` (NeoForge 1.21.1) and `MinecraftForge.EVENT_BUS` (Forge 1.20.1) with JavaBean getters/setters (`getXxx`/`isXxx`/`setXxx`) and `setCanceled(boolean)` — zero extra dependencies required:
+All **12** server-side gameplay events are posted natively to `NeoForge.EVENT_BUS` (NeoForge 1.21.1) and `MinecraftForge.EVENT_BUS` (Forge 1.20.1) with JavaBean getters/setters (`getXxx`/`isXxx`/`setXxx`) and `setCanceled(boolean)` — zero extra dependencies required:
 
 | Event Class | Cancellable | Modifiable Properties | Notes |
 | :--- | :---: | :--- | :--- |
@@ -372,6 +397,10 @@ All **8** server-side gameplay events are posted natively to `NeoForge.EVENT_BUS
 | `FlightManaDrainEvent` | Yes | `drainMultiplier` *(cancel = `0.0`)* | Fired immediately on flight start / dimension change and cached at 1Hz (20 ticks) for non-Creative players to scale authoritative server-side flight mana drain. |
 | `QualUnsealEvent` | Yes | `denyMessage` (`@Nullable Component`) | Fired when a player activates a Qual Sealing Stone; returns `CONSUME` on cancel so it never double-fires. |
 | `QualPhaseChangeEvent` | No | *(read-only)* | Fired when Qual transitions between combat phases (`1..4`). |
+| `SpiegelAwakenEvent` | Yes | `denyMessage` (`@Nullable Component`) | Fired when a player activates a Spiegel Mirror Pedestal; canceling prevents awakening and displays `denyMessage`. |
+| `SpiegelCloneSpawnEvent` | Yes | `maxHealth` (`10..2048`) | Fired before a `MirrorCloneEntity` or `FrierenEchoEntity` joins a Spiegel encounter (`copiedSpellIds` readable). |
+| `SpiegelCoreShatterEvent` | No | *(read-only)* | Fired when `SpiegelCoreEntity` is shattered (`breaker`, `blindspotKill`, `participatingPlayerCount`). |
+| `MirrorRefractionReflectEvent` | Yes | `reflectedDamage` (`0..10000`) | Fired before `MirrorRefractionEntity` reflects a projectile, bounces a Zoltraak beam, or parries a frontal melee hit (`kind` = `PROJECTILE` / `BEAM` / `MELEE_PARRY`); canceling lets the incoming hit bypass the mirror. |
 
 Example **KubeJS** script (use `NativeEvents.onEvent` on NeoForge 1.21.1 or `ForgeEvents.onEvent` on Forge 1.20.1, and always call `event.setCanceled(true)`):
 ```javascript

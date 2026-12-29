@@ -478,6 +478,9 @@ public final class DefenseBarrierEntity extends Entity {
         float taken = Math.min(this.capacity(), amount);
         float newCap = this.capacity() - taken;
         Vec3 localHit = point.subtract(this.position());
+        if (taken > 0.0F) {
+            com.frierenflight.zoltraakcinematic.item.FirstClassPrivilegeItem.onDefensiveSuccess(this.owner());
+        }
 
         this.entityData.set(DATA_CAPACITY, newCap);
         this.entityData.set(DATA_HIT_TICK, this.level().getGameTime());

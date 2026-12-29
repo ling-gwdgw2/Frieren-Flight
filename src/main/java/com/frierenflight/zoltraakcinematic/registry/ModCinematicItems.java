@@ -81,6 +81,20 @@ public class ModCinematicItems {
                     net.minecraft.ChatFormatting.RED
             ));
 
+    public static final DeferredItem<Item> SPIEGEL_PEDESTAL =
+            ITEMS.register("spiegel_pedestal", () -> new com.frierenflight.zoltraakcinematic.item.SpiegelPedestalBlockItem(
+                    ModCinematicBlocks.SPIEGEL_PEDESTAL.get()));
+
+    public static final DeferredItem<Item> SPIEGEL_SHARD =
+            ITEMS.register("spiegel_shard", com.frierenflight.zoltraakcinematic.item.SpiegelShardItem::new);
+
+    public static final DeferredItem<Item> SPIEGEL_SPAWN_EGG =
+            ITEMS.register("spiegel_spawn_egg", () -> new net.neoforged.neoforge.common.DeferredSpawnEggItem(
+                    ModCinematicEntities.SPIEGEL_CORE, 0x3B1D60, 0xE8BC4A, new Item.Properties()));
+
+    public static final DeferredItem<Item> FIRST_CLASS_PRIVILEGE =
+            ITEMS.register("first_class_privilege", com.frierenflight.zoltraakcinematic.item.FirstClassPrivilegeItem::new);
+
     public static void register(IEventBus eventBus) {
         ITEMS.register(eventBus);
     }

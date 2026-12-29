@@ -8,11 +8,18 @@ import com.frierenflight.zoltraakcinematic.api.event.DefenseBarrierBreakEvent;
 import com.frierenflight.zoltraakcinematic.api.event.ExplosionDetonateEvent;
 import com.frierenflight.zoltraakcinematic.api.event.FlightManaDrainEvent;
 import com.frierenflight.zoltraakcinematic.api.event.GargantuaDetonateEvent;
+import com.frierenflight.zoltraakcinematic.api.event.MirrorRefractionReflectEvent;
 import com.frierenflight.zoltraakcinematic.api.event.QualPhaseChangeEvent;
 import com.frierenflight.zoltraakcinematic.api.event.QualUnsealEvent;
+import com.frierenflight.zoltraakcinematic.api.event.SpiegelAwakenEvent;
+import com.frierenflight.zoltraakcinematic.api.event.SpiegelCloneSpawnEvent;
+import com.frierenflight.zoltraakcinematic.api.event.SpiegelCoreShatterEvent;
 import com.frierenflight.zoltraakcinematic.api.event.ZoltraakBeamImpactEvent;
 import com.frierenflight.zoltraakcinematic.block.QualUnsealHelper;
+import com.frierenflight.zoltraakcinematic.block.SpiegelPedestalHelper;
 import com.frierenflight.zoltraakcinematic.block.entity.QualSealingStoneBlockEntity;
+import com.frierenflight.zoltraakcinematic.block.entity.SpiegelPedestalBlockEntity;
+import com.frierenflight.zoltraakcinematic.compat.IronsSpellSnapshotProvider;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
 import com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity;
@@ -20,6 +27,15 @@ import com.frierenflight.zoltraakcinematic.entity.GargantuaEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakCinematicBeamEntity;
 import com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
+import com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity;
+import com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorCloneEntity;
+import com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity;
+import com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity;
+import com.frierenflight.zoltraakcinematic.event.DefenseBarrierInterceptor;
+import com.frierenflight.zoltraakcinematic.event.SpiegelEvents;
+import com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem;
+import com.frierenflight.zoltraakcinematic.item.FirstClassPrivilegeItem;
+import com.frierenflight.zoltraakcinematic.logic.MirrorCloneProfile;
 import com.frierenflight.zoltraakcinematic.event.FlightController;
 import com.frierenflight.zoltraakcinematic.platform.SelfTestPlayerHandle;
 import com.frierenflight.zoltraakcinematic.platform.Services;
@@ -38,6 +54,9 @@ import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
 import io.redspace.ironsspellbooks.api.spells.SpellData;
+import io.redspace.ironsspellbooks.gui.inscription_table.InscriptionTableMenu;
+import io.redspace.ironsspellbooks.registries.ItemRegistry;
+import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderSet;
@@ -511,10 +530,10 @@ public final class ZoltraakServerSelfTest {
     }
 
     // =========================================================================
-    // Functional Integration Suite: /zoltraak selftest (9 Live Server Cases)
+    // Functional Integration Suite: /zoltraak selftest (11 Live Server Cases)
     // =========================================================================
     private static final class SelfTestSession extends ActiveSession {
-        private static final int TOTAL_CASES = 9;
+        private static final int TOTAL_CASES = 11;
         private int stage = 0;
         private int waitTicks = 0;
         private int passed = 0;
@@ -582,6 +601,14 @@ public final class ZoltraakServerSelfTest {
                 case 8:
                     runSyncCase("dimension_rules_and_active_caps", this::testDimensionRulesAndActiveCaps);
                     this.stage = 9;
+                    return false;
+                case 9:
+                    runSyncCase("spiegel_phase_a_live_hooks", () -> testSpiegelPhaseALiveHooks(server));
+                    this.stage = 10;
+                    return false;
+                case 10:
+                    runSyncCase("spiegel_phase_b_spells_and_relic", () -> testSpiegelPhaseBSpellsAndRelic(server));
+                    this.stage = 11;
                     emit(this.source, "SELFTEST_COMPLETE passed=" + this.passed
                             + " failed=" + this.failed
                             + " total=" + TOTAL_CASES
@@ -661,11 +688,19 @@ public final class ZoltraakServerSelfTest {
             assertSpellRules(ModCinematicSpells.EXPLOSION.get(), false, false);
             assertSpellRules(ModCinematicSpells.GARGANTUA.get(), false, true);
 
-            // Verify dedicated bound scroll items initialize cleanly to their exact spell IDs
-            assertBoundScroll(ModCinematicItems.GARGANTUA_SCROLL.get(), ModCinematicSpells.GARGANTUA.get());
-            assertBoundScroll(ModCinematicItems.EXPLOSION_SCROLL.get(), ModCinematicSpells.EXPLOSION.get());
-            assertBoundScroll(ModCinematicItems.CORRUPTED_ZOLTRAAK_SCROLL.get(), ModCinematicSpells.CORRUPTED_ZOLTRAAK.get());
-            assertBoundScroll(ModCinematicItems.CORRUPTED_BARRAGE_SCROLL.get(), ModCinematicSpells.CORRUPTED_BARRAGE.get());
+            // Verify dedicated bound scroll items & crafting recipes produce Inscription Table-compatible irons_spellbooks:scroll stacks
+            SelfTestPlayerHandle scrollTester = Services.PLATFORM.createSelfTestPlayer(
+                    this.level, UUID.randomUUID(), "ZoltraakQaScrolls");
+            InscriptionTableMenu inscriptionMenu = new InscriptionTableMenu(
+                    0, scrollTester.player().getInventory(), ContainerLevelAccess.NULL);
+            assertBoundScrollAndRecipe(server, scrollTester, inscriptionMenu, "gargantua_scroll",
+                    ModCinematicItems.GARGANTUA_SCROLL.get(), ModCinematicSpells.GARGANTUA.get());
+            assertBoundScrollAndRecipe(server, scrollTester, inscriptionMenu, "explosion_scroll",
+                    ModCinematicItems.EXPLOSION_SCROLL.get(), ModCinematicSpells.EXPLOSION.get());
+            assertBoundScrollAndRecipe(server, scrollTester, inscriptionMenu, "corrupted_zoltraak_scroll",
+                    ModCinematicItems.CORRUPTED_ZOLTRAAK_SCROLL.get(), ModCinematicSpells.CORRUPTED_ZOLTRAAK.get());
+            assertBoundScrollAndRecipe(server, scrollTester, inscriptionMenu, "corrupted_barrage_scroll",
+                    ModCinematicItems.CORRUPTED_BARRAGE_SCROLL.get(), ModCinematicSpells.CORRUPTED_BARRAGE.get());
         }
 
         private void assertSpellRules(AbstractSpell spell, boolean expectedLooting, boolean expectedCrafting) {
@@ -689,16 +724,98 @@ public final class ZoltraakServerSelfTest {
             return false;
         }
 
-        private void assertBoundScroll(Item scrollItem, AbstractSpell expectedSpell) {
-            ItemStack stack = scrollItem.getDefaultInstance();
-            check(ISpellContainer.isSpellContainer(stack),
+        private void assertBoundScrollAndRecipe(
+                MinecraftServer server,
+                SelfTestPlayerHandle scrollTester,
+                InscriptionTableMenu inscriptionMenu,
+                String recipeName,
+                Item scrollItem,
+                AbstractSpell expectedSpell
+        ) {
+            ItemStack legacyStack = scrollItem.getDefaultInstance();
+            check(ISpellContainer.isSpellContainer(legacyStack),
                     scrollItem + " default instance must be an ISpellContainer");
-            ISpellContainer container = ISpellContainer.get(stack);
+            ISpellContainer container = ISpellContainer.get(legacyStack);
             check(container != null && !container.isEmpty(),
                     scrollItem + " default instance must contain a spell");
             SpellData data = container.getSpellAtIndex(0);
             check(data != null && expectedSpell.getSpellId().equals(data.getSpell().getSpellId()),
                     scrollItem + " must bind to " + expectedSpell.getSpellId());
+            // Confirm legacy custom scroll class is rejected by ISS InscriptionTableMenu$4 (proving migration is necessary)
+            check(!inscriptionMenu.getScrollSlot().mayPlace(legacyStack),
+                    scrollItem + " unexpectedly passed InscriptionTableMenu scrollSlot check");
+
+            // Confirm crafting recipe directly outputs genuine inscribable irons_spellbooks:scroll
+            ResourceLocation recipeId = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, recipeName);
+            ItemStack recipeResult = Services.PLATFORM.getRecipeResult(server, recipeId);
+            check(!recipeResult.isEmpty(), "Missing recipe result for " + recipeId);
+            check(recipeResult.is(ItemRegistry.SCROLL.get()),
+                    recipeId + " must output irons_spellbooks:scroll, got " + recipeResult.getItem());
+            check(ISpellContainer.isSpellContainer(recipeResult),
+                    recipeId + " recipe result must satisfy ISpellContainer.isSpellContainer (required for animated model & tooltip)");
+            ISpellContainer recipeContainer = ISpellContainer.get(recipeResult);
+            check(recipeContainer != null && !recipeContainer.isEmpty(),
+                    recipeId + " recipe result missing ISpellContainer");
+            SpellData recipeSpell = recipeContainer.getSpellAtIndex(0);
+            check(recipeSpell != null && expectedSpell.getSpellId().equals(recipeSpell.getSpell().getSpellId())
+                            && recipeSpell.getLevel() == 1,
+                    recipeId + " recipe result spell mismatch: " + recipeSpell);
+            check(inscriptionMenu.getScrollSlot().mayPlace(recipeResult),
+                    recipeId + " recipe result rejected by InscriptionTableMenu scroll slot!");
+
+            // Confirm crafted scroll matches ISpellContainer.createScrollContainer byte-for-byte so stacks merge cleanly
+            ItemStack referenceScroll = BoundSpellScrollItem.createVanillaScrollStack(expectedSpell, 1, 1);
+            check(Services.PLATFORM.canStacksMerge(recipeResult, referenceScroll),
+                    recipeId + " recipe result does not stack cleanly with ISpellContainer.createScrollContainer scroll!");
+
+            // End-to-end inscription into a real SpellBook via InscriptionTableMenu.doInscription(0)
+            ItemStack grimoire = new ItemStack(ModCinematicItems.ELDER_SAGE_GRIMOIRE.get());
+            ((io.redspace.ironsspellbooks.item.SpellBook) grimoire.getItem()).initializeSpellContainer(grimoire);
+            inscriptionMenu.getSpellBookSlot().set(grimoire);
+            inscriptionMenu.getScrollSlot().set(recipeResult.copy());
+            inscriptionMenu.doInscription(0);
+            ItemStack inscribedBook = inscriptionMenu.getSpellBookSlot().getItem();
+            SpellData inscribed = ISpellContainer.get(inscribedBook).getSpellAtIndex(0);
+            check(inscribed != null && expectedSpell.getSpellId().equals(inscribed.getSpell().getSpellId())
+                            && inscribed.getLevel() == 1,
+                    recipeId + " failed end-to-end InscriptionTableMenu.doInscription(0): " + inscribed);
+            check(inscriptionMenu.getScrollSlot().getItem().isEmpty(),
+                    recipeId + " scroll was not consumed after InscriptionTableMenu.doInscription(0)");
+            inscriptionMenu.getSpellBookSlot().set(ItemStack.EMPTY);
+            inscriptionMenu.getScrollSlot().set(ItemStack.EMPTY);
+
+            // Confirm BoundSpellScrollItem migration preserves upgraded level & stack count (direct + hotbar/offhand Inventory.tick)
+            check(scrollItem instanceof BoundSpellScrollItem, scrollItem + " must extend BoundSpellScrollItem");
+            ItemStack upgradedLegacy = new ItemStack(scrollItem, 3);
+            ISpellContainer.createScrollContainer(expectedSpell, 2, upgradedLegacy);
+            ItemStack migrated = ((BoundSpellScrollItem) scrollItem).toVanillaScroll(upgradedLegacy);
+            check(migrated.is(ItemRegistry.SCROLL.get()) && migrated.getCount() == 3,
+                    scrollItem + " migration failed item/count preservation: " + migrated);
+            SpellData migratedData = ISpellContainer.get(migrated).getSpellAtIndex(0);
+            check(migratedData != null
+                            && expectedSpell.getSpellId().equals(migratedData.getSpell().getSpellId())
+                            && migratedData.getLevel() == 2,
+                    scrollItem + " migration failed spell/level preservation: " + migratedData);
+            check(inscriptionMenu.getScrollSlot().mayPlace(migrated),
+                    scrollItem + " migrated scroll rejected by InscriptionTableMenu scroll slot!");
+
+            var inv = scrollTester.player().getInventory();
+            ItemStack hotbarLegacy = new ItemStack(scrollItem, 2);
+            ISpellContainer.createScrollContainer(expectedSpell, 2, hotbarLegacy);
+            ItemStack offhandLegacy = new ItemStack(scrollItem, 1);
+            ISpellContainer.createScrollContainer(expectedSpell, 1, offhandLegacy);
+            inv.setItem(0, hotbarLegacy);
+            inv.offhand.set(0, offhandLegacy);
+            inv.tick();
+            ItemStack hotbarAfter = inv.getItem(0);
+            ItemStack offhandAfter = inv.offhand.get(0);
+            check(hotbarAfter.is(ItemRegistry.SCROLL.get()) && hotbarAfter.getCount() == 2
+                            && ISpellContainer.get(hotbarAfter).getSpellAtIndex(0).getLevel() == 2,
+                    scrollItem + " hotbar Inventory.tick migration failed: " + hotbarAfter);
+            check(offhandAfter.is(ItemRegistry.SCROLL.get()) && offhandAfter.getCount() == 1
+                            && expectedSpell.getSpellId().equals(ISpellContainer.get(offhandAfter).getSpellAtIndex(0).getSpell().getSpellId()),
+                    scrollItem + " offhand Inventory.tick migration failed: " + offhandAfter);
+            inv.clearContent();
         }
 
         // Case 2: PvP Damage Scaling (Single-spot scaling, no mult^2, zero disables)
@@ -1505,6 +1622,295 @@ public final class ZoltraakServerSelfTest {
                     "ACTIVE_EXPLOSIONS must return to baseline after discard, got " + ExplosionMagicEntity.countActiveInLevel(this.level));
             check(!DefenseBarrierEntity.hasActiveBarriers(this.level),
                     "ACTIVE_BARRIERS must contain no leaked entries after Case 9");
+        }
+
+        // Case 10: Spiegel Phase A Live Third-Party Hooks (Curios, ISS Spellbook Snapshot, Pedestal Events, Dual-Path Core)
+        private void testSpiegelPhaseALiveHooks(MinecraftServer server) {
+            // 1. Verify Spiegel loot table and pedestal recipe are loaded on server
+            ResourceLocation spiegelLoot = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "entities/spiegel_core");
+            check(Services.PLATFORM.hasLootTable(server, spiegelLoot),
+                    "Missing live boss loot table: " + spiegelLoot);
+            ItemStack pedRecipeResult = Services.PLATFORM.getRecipeResult(
+                    server, ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "spiegel_pedestal"));
+            check(pedRecipeResult.is(ModCinematicItems.SPIEGEL_PEDESTAL.get()),
+                    "spiegel_pedestal recipe must yield SPIEGEL_PEDESTAL, got " + pedRecipeResult.getItem());
+
+            // 2. Verify real Curios equip + Services.PLATFORM.hasEquippedCurio across loaders
+            SelfTestPlayerHandle handle = Services.PLATFORM.createSelfTestPlayer(
+                    this.level, UUID.randomUUID(), "ZoltraakQaSpiegel");
+            ServerPlayer p = handle.player();
+            p.setPos(this.arenaOrigin.getX() + 0.5, this.arenaOrigin.getY() + 2.0, this.arenaOrigin.getZ() - 10.0);
+
+            Item pendant = ModCinematicItems.MANA_CONCEALMENT_PENDANT.get();
+            check(!Services.PLATFORM.hasEquippedCurio(p, pendant),
+                    "Fresh player must not have ManaConcealmentPendant equipped");
+            boolean equippedPendant = Services.PLATFORM.tryEquipCurioForTest(p, "necklace", new ItemStack(pendant));
+            check(equippedPendant, "Curios necklace slot must accept ManaConcealmentPendant in QA test");
+            check(Services.PLATFORM.hasEquippedCurio(p, pendant),
+                    "Services.PLATFORM.hasEquippedCurio must return true after real Curios equip");
+
+            // 3. Verify real Iron's Spells Spellbook snapshot & blacklist filtering via IronsSpellSnapshotProvider
+            ItemStack grimoire = new ItemStack(ModCinematicItems.ELDER_SAGE_GRIMOIRE.get());
+            io.redspace.ironsspellbooks.api.spells.ISpellContainerMutable mut =
+                    ISpellContainer.create(4, true, false).mutableCopy();
+            mut.addSpell(ModCinematicSpells.ZOLTRAAK.get(), 4, false);
+            mut.addSpell(ModCinematicSpells.DEFENSE_MAGIC.get(), 3, false);
+            mut.addSpell(ModCinematicSpells.GARGANTUA.get(), 1, false);
+            mut.addSpell(ModCinematicSpells.EXPLOSION.get(), 1, false);
+            ISpellContainer.set(grimoire, mut.toImmutable());
+            p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, grimoire);
+
+            List<MirrorCloneProfile.MirrorSpellEntry> extracted = IronsSpellSnapshotProvider.INSTANCE.capturePlayerSpells(
+                    p, Collections.emptySet(), false, 6, 6);
+            check(extracted.size() == 2, "Expected 2 safe spells extracted (zoltraak+defense), got " + extracted.size());
+            check(extracted.stream().anyMatch(e -> e.spellId().equals("zoltraak_cinematic:zoltraak")),
+                    "Extracted spells must include zoltraak");
+            check(extracted.stream().noneMatch(e -> e.spellId().contains("gargantua") || e.spellId().contains("explosion")),
+                    "Blacklisted ultimate spells must be stripped from MirrorClone snapshot");
+
+            // 4. Verify SpiegelPedestalBlock + SpiegelAwakenEvent cancel & allow
+            BlockPos pedPos = this.arenaOrigin.offset(0, 0, -12);
+            setTempBlock(pedPos, ModCinematicBlocks.SPIEGEL_PEDESTAL.get().defaultBlockState());
+            BlockEntity be = this.level.getBlockEntity(pedPos);
+            check(be instanceof SpiegelPedestalBlockEntity, "SpiegelPedestalBlock must create SpiegelPedestalBlockEntity");
+            SpiegelPedestalBlockEntity tile = (SpiegelPedestalBlockEntity) be;
+
+            AtomicInteger awakenCalls = new AtomicInteger();
+            AtomicInteger cloneSpawnCalls = new AtomicInteger();
+            AtomicInteger shatterCalls = new AtomicInteger();
+            boolean[] denyAwaken = {true};
+            registerListener(new Object() {
+                @SubscribeEvent
+                public void onAwaken(SpiegelAwakenEvent event) {
+                    if (pedPos.equals(event.getPos())) {
+                        awakenCalls.incrementAndGet();
+                        if (denyAwaken[0]) {
+                            event.setDenyMessage(Component.literal("QA_SPIEGEL_DENIED"));
+                            event.setCanceled(true);
+                        }
+                    }
+                }
+
+                @SubscribeEvent
+                public void onCloneSpawn(SpiegelCloneSpawnEvent event) {
+                    cloneSpawnCalls.incrementAndGet();
+                }
+
+                @SubscribeEvent
+                public void onCoreShatter(SpiegelCoreShatterEvent event) {
+                    shatterCalls.incrementAndGet();
+                }
+            });
+
+            boolean deniedRes = SpiegelPedestalHelper.handleInteract(this.level, pedPos, p, ItemStack.EMPTY, tile);
+            check(!deniedRes && !tile.isAwakening(), "Canceled SpiegelAwakenEvent must block awakening");
+            check(awakenCalls.get() == 1, "SpiegelAwakenEvent must fire once on deny, got " + awakenCalls.get());
+            check(formatMessages(handle.capturedMessages()).contains("QA_SPIEGEL_DENIED"),
+                    "Player must receive SpiegelAwakenEvent denyMessage");
+
+            denyAwaken[0] = false;
+            boolean allowedRes = SpiegelPedestalHelper.handleInteract(this.level, pedPos, p, ItemStack.EMPTY, tile);
+            check(allowedRes && tile.isAwakening(), "Allowed SpiegelAwakenEvent must start awakening ritual");
+
+            // 5. Verify live MirrorClone copyFromPlayer + SpiegelCore Dual-Path vulnerability + Shatter cleanup
+            int baseCores = SpiegelEvents.countActiveCores(this.level);
+            SpiegelCoreEntity core = track(ModCinematicEntities.SPIEGEL_CORE.get().create(this.level));
+            FrierenEchoEntity echo = track(ModCinematicEntities.FRIEREN_ECHO.get().create(this.level));
+            MirrorCloneEntity clone = track(ModCinematicEntities.MIRROR_CLONE.get().create(this.level));
+            check(core != null && echo != null && clone != null, "Failed to instantiate Spiegel entities");
+
+            Vec3 anchor = new Vec3(pedPos.getX() + 0.5, pedPos.getY() + 2.35, pedPos.getZ() + 0.5);
+            core.initializeAnchor(anchor, pedPos);
+            core.setLinkedFrierenEcho(echo);
+            echo.setLinkedCoreUuid(core.getUUID());
+            echo.moveTo(anchor.x + 3.0, anchor.y, anchor.z, 0.0f, 0.0f);
+            echo.initializeForEncounter(1, 1.0d);
+
+            this.level.addFreshEntity(core);
+            this.level.addFreshEntity(echo);
+            check(SpiegelEvents.countActiveCores(this.level) >= baseCores + 1,
+                    "SpiegelEvents must track spawned SpiegelCoreEntity");
+
+            clone.moveTo(anchor.x - 3.0, anchor.y, anchor.z, 0.0f, 0.0f);
+            boolean copied = clone.copyFromPlayer(p, core);
+            check(copied && cloneSpawnCalls.get() >= 1, "MirrorClone.copyFromPlayer must fire SpiegelCloneSpawnEvent and succeed");
+            check(clone.getMaxHealth() >= 50.0f && clone.getMaxHealth() <= 180.0f,
+                    "MirrorClone maxHealth must respect SMP clamp [50..180], got " + clone.getMaxHealth());
+            this.level.addFreshEntity(clone);
+
+            // Shielded normal hit must deflect
+            float startCoreHp = core.getHealth();
+            DamageSource hit = this.level.damageSources().playerAttack(p);
+            core.invulnerableTime = 0;
+            check(!core.hurt(hit, 15.0f), "Shielded SpiegelCore must deflect hit outside Blindspot");
+            check(Math.abs(core.getHealth() - startCoreHp) < 0.01f, "Deflected hit must deal 0 damage");
+
+            // Blindspot + Equipped ManaConcealmentPendant -> capped at 10.0 HP per window
+            echo.openBlindspotWindow(30);
+            core.invulnerableTime = 0;
+            check(core.hurt(hit, 18.0f), "Blindspot Strike with ManaConcealmentPendant must pierce shield");
+            float expectedAfterCap = Math.max(0.0f, startCoreHp - (float) ZoltraakCinematicConfig.getSpiegelBlindspotMaxDamage());
+            check(Math.abs(core.getHealth() - expectedAfterCap) < 0.05f,
+                    "Blindspot Strike must clamp to per-window cap; expected=" + expectedAfterCap + " got=" + core.getHealth());
+            core.invulnerableTime = 0;
+            check(!core.hurt(hit, 12.0f), "Second hit in same Blindspot window must be deflected after cap exhausted");
+
+            // Defeating Echo exposes Core for full damage -> shatter fires event & cleans Echo
+            core.onFrierenEchoDefeated();
+            check(core.isExposed(), "onFrierenEchoDefeated must open exposed window");
+            core.invulnerableTime = 0;
+            check(core.hurt(hit, startCoreHp + 10.0f), "Exposed SpiegelCore must take full lethal damage");
+            check(!core.isAlive(), "Lethal hit on exposed SpiegelCore must shatter it");
+            check(shatterCalls.get() >= 1, "SpiegelCoreShatterEvent must fire on core destruction");
+            check(echo.isRemoved(), "Shattering SpiegelCore must clear linked FrierenEchoEntity");
+
+            clone.discard();
+            check(SpiegelEvents.countActiveCores(this.level) <= baseCores,
+                    "SpiegelEvents active core count must return to baseline after shatter");
+        }
+
+        // Case 11: Spiegel Phase B Live Hooks (New Scroll Inscription, Curios Charm Passive, Refraction Reflect/Parry & Mirror Clone Recast Swap)
+        private void testSpiegelPhaseBSpellsAndRelic(MinecraftServer server) {
+            SelfTestPlayerHandle handle = Services.PLATFORM.createSelfTestPlayer(
+                    this.level, UUID.randomUUID(), "ZoltraakQaSpiegelB");
+            ServerPlayer p = handle.player();
+            p.setPos(this.arenaOrigin.getX() + 0.5, this.arenaOrigin.getY() + 2.0, this.arenaOrigin.getZ() + 2.0);
+            p.setYRot(0.0f); // Facing +Z
+            p.setXRot(0.0f);
+
+            // 1. Verify both Phase B scroll recipes output inscribable irons_spellbooks:scroll + stack cleanly
+            InscriptionTableMenu inscriptionMenu = new InscriptionTableMenu(
+                    0, p.getInventory(), ContainerLevelAccess.create(this.level, this.arenaOrigin));
+            AbstractSpell[] newSpells = {
+                    ModCinematicSpells.MIRROR_REFRACTION.get(),
+                    ModCinematicSpells.MIRROR_CLONE.get()
+            };
+            String[] scrollRecipeIds = {
+                    "mirror_refraction_scroll",
+                    "mirror_clone_scroll"
+            };
+            for (int i = 0; i < newSpells.length; i++) {
+                AbstractSpell sp = newSpells[i];
+                check(!sp.allowLooting() && !sp.allowCrafting(),
+                        sp.getSpellId() + " must disable dungeon looting & Scroll Forge crafting");
+                ResourceLocation rid = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, scrollRecipeIds[i]);
+                ItemStack crafted = Services.PLATFORM.getRecipeResult(server, rid);
+                check(crafted.is(ItemRegistry.SCROLL.get()), rid + " must yield genuine irons_spellbooks:scroll");
+                check(inscriptionMenu.getScrollSlot().mayPlace(crafted),
+                        rid + " must be accepted by InscriptionTableMenu scroll slot");
+                ItemStack ref = BoundSpellScrollItem.createVanillaScrollStack(sp, 1, 1);
+                check(Services.PLATFORM.canStacksMerge(crafted, ref),
+                        rid + " must stack merge cleanly with ISpellContainer.createScrollContainer");
+
+                ItemStack book = new ItemStack(ModCinematicItems.ELDER_SAGE_GRIMOIRE.get());
+                ((io.redspace.ironsspellbooks.item.SpellBook) book.getItem()).initializeSpellContainer(book);
+                inscriptionMenu.getSpellBookSlot().set(book);
+                inscriptionMenu.getScrollSlot().set(crafted.copy());
+                inscriptionMenu.doInscription(0);
+                SpellData inscribed = ISpellContainer.get(inscriptionMenu.getSpellBookSlot().getItem()).getSpellAtIndex(0);
+                check(inscribed != null && sp.getSpellId().equals(inscribed.getSpell().getSpellId()),
+                        rid + " end-to-end doInscription(0) failed: " + inscribed);
+                check(inscriptionMenu.getScrollSlot().getItem().isEmpty(),
+                        rid + " scroll was not consumed on inscription");
+                inscriptionMenu.getSpellBookSlot().set(ItemStack.EMPTY);
+                inscriptionMenu.getScrollSlot().set(ItemStack.EMPTY);
+            }
+
+            // 2. Verify First-Class Mage Privilege recipe + Curios charm equip + cooldown refund passive + throttle
+            ItemStack privRecipe = Services.PLATFORM.getRecipeResult(
+                    server, ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "first_class_privilege"));
+            check(privRecipe.is(ModCinematicItems.FIRST_CLASS_PRIVILEGE.get()),
+                    "first_class_privilege recipe must yield FIRST_CLASS_PRIVILEGE");
+            boolean equippedCharm = Services.PLATFORM.tryEquipCurioForTest(p, "charm", privRecipe);
+            check(equippedCharm, "Curios charm slot must accept first_class_privilege");
+            check(Services.PLATFORM.hasEquippedCurio(p, ModCinematicItems.FIRST_CLASS_PRIVILEGE.get()),
+                    "hasEquippedCurio must detect equipped first_class_privilege");
+
+            MagicData md = MagicData.getPlayerMagicData(p);
+            String defenseId = ModCinematicSpells.DEFENSE_MAGIC.get().getSpellId();
+            md.getPlayerCooldowns().addCooldown(defenseId, 100);
+            FirstClassPrivilegeItem.clearThrottle(p.getUUID());
+            boolean refunded = FirstClassPrivilegeItem.onDefensiveSuccess(p);
+            check(refunded, "FirstClassPrivilegeItem.onDefensiveSuccess must trigger when charm is equipped");
+            int remAfter = md.getPlayerCooldowns().getSpellCooldowns().get(defenseId).getCooldownRemaining();
+            check(remAfter == 70, "Expected defense cooldown 100 -> 70 after 30t refund, got " + remAfter);
+            check(!FirstClassPrivilegeItem.onDefensiveSuccess(p),
+                    "Same-tick second call must be throttled by 20-tick internal guard");
+            md.getPlayerCooldowns().clearCooldowns();
+
+            // 3. Verify MirrorRefractionEntity live projectile reflection + melee parry + MirrorRefractionReflectEvent
+            AtomicInteger projReflectCalls = new AtomicInteger();
+            AtomicInteger meleeParryCalls = new AtomicInteger();
+            registerListener(new Object() {
+                @SubscribeEvent
+                public void onMirrorReflect(MirrorRefractionReflectEvent event) {
+                    if (event.getMirrorOwner() == p) {
+                        if (event.isMeleeParry()) {
+                            meleeParryCalls.incrementAndGet();
+                        } else if (!event.isBeamReflection()) {
+                            projReflectCalls.incrementAndGet();
+                        }
+                    }
+                }
+            });
+
+            MirrorRefractionEntity mirror = track(MirrorRefractionEntity.create(this.level, p, 1, 60));
+            this.level.addFreshEntity(mirror);
+            check(SpiegelEvents.hasActiveRefractions(this.level), "SpiegelEvents must track active MirrorRefractionEntity");
+
+            net.minecraft.world.entity.monster.Zombie attacker = track(EntityType.ZOMBIE.create(this.level));
+            check(attacker != null, "Failed to create Zombie attacker");
+            attacker.moveTo(p.getX(), p.getY(), p.getZ() + 4.0, 180.0f, 0.0f);
+            this.level.addFreshEntity(attacker);
+
+            net.minecraft.world.entity.projectile.Arrow arrow = track(new net.minecraft.world.entity.projectile.Arrow(EntityType.ARROW, this.level));
+            arrow.setOwner(attacker);
+            arrow.setBaseDamage(4.0d);
+            arrow.setPos(mirror.getX(), mirror.getY(), mirror.getZ() + 0.4d);
+            arrow.setDeltaMovement(0.0d, 0.0d, -1.5d); // Flying toward mirror front face (+Z normal)
+            this.level.addFreshEntity(arrow);
+
+            mirror.tick();
+            check(projReflectCalls.get() == 1, "Expected 1 projectile MirrorRefractionReflectEvent, got " + projReflectCalls.get());
+            check(arrow.getOwner() == p, "Reflected arrow owner must switch to mirror owner");
+            check(arrow.getDeltaMovement().z > 0.5d, "Reflected arrow velocity must reverse toward attacker (+Z)");
+            check(arrow.getBaseDamage() > 4.5d, "Reflected arrow damage must be amplified, got " + arrow.getBaseDamage());
+
+            // Test live melee parry via DefenseBarrierInterceptor.intercept (works identically on NF & FG)
+            float parriedRem = DefenseBarrierInterceptor.intercept(p, this.level.damageSources().mobAttack(attacker), 20.0f);
+            check(meleeParryCalls.get() == 1, "Expected 1 melee parry MirrorRefractionReflectEvent, got " + meleeParryCalls.get());
+            check(Math.abs(parriedRem - 11.0f) < 0.05f, "Melee parry must reduce 20.0 -> 11.0 (-45%), got " + parriedRem);
+            mirror.discard();
+            arrow.discard();
+
+            // 4. Verify MirrorCloneSpell Cast 1 (Summon + Native Recast) -> Cast 2 (Recast Swap + Blindspot Stealth)
+            AbstractSpell mirrorCloneSpell = ModCinematicSpells.MIRROR_CLONE.get();
+            Vec3 beforeSwapPos = p.position();
+            mirrorCloneSpell.onCast(this.level, 1, p, io.redspace.ironsspellbooks.api.spells.CastSource.SPELLBOOK, md);
+            MirrorCloneEntity summoned = SpiegelEvents.getPlayerMirrorClone(this.level, p.getUUID());
+            check(summoned != null && summoned.isAlive() && summoned.isPlayerSummoned(),
+                    "MirrorCloneSpell Cast 1 must summon an allied MirrorCloneEntity");
+            track(summoned);
+            check(md.getPlayerRecasts().hasRecastForSpell(mirrorCloneSpell.getSpellId()),
+                    "MirrorCloneSpell Cast 1 must register native ISS RecastInstance");
+
+            // Move clone away so swap teleport is unambiguous
+            Vec3 swapTarget = beforeSwapPos.add(0.0d, 0.0d, 6.0d);
+            summoned.moveTo(swapTarget.x, swapTarget.y, swapTarget.z, 90.0f, 0.0f);
+            mirrorCloneSpell.onCast(this.level, 1, p, io.redspace.ironsspellbooks.api.spells.CastSource.SPELLBOOK, md);
+            check(summoned.isRemoved(), "MirrorCloneSpell Cast 2 (Recast Swap) must discard the clone");
+            check(p.position().distanceTo(swapTarget) < 0.5d,
+                    "Recast Swap must teleport player to clone's position; dist=" + p.position().distanceTo(swapTarget));
+            check(SpiegelEvents.hasActiveBlindspotStealth(this.level, p.getUUID()),
+                    "Recast Swap must grant 4s Blindspot Stealth");
+
+            io.redspace.ironsspellbooks.capabilities.magic.RecastInstance recastInst =
+                    md.getPlayerRecasts().getRecastInstance(mirrorCloneSpell.getSpellId());
+            if (recastInst != null) {
+                md.getPlayerRecasts().removeRecast(recastInst, io.redspace.ironsspellbooks.capabilities.magic.RecastResult.COMMAND);
+            }
+            SpiegelEvents.clearPlayerMirrorClone(this.level, p.getUUID(), true);
+            attacker.discard();
         }
     }
 

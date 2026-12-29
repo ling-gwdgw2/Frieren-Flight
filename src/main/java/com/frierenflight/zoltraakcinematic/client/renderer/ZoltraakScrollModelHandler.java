@@ -41,7 +41,9 @@ public final class ZoltraakScrollModelHandler {
             "defense",
             "flight",
             "gargantua",
-            "explosion"
+            "explosion",
+            "mirror_refraction",
+            "mirror_clone"
     };
 
     private static final Map<String, String> SPELL_ID_TO_MODEL_PATH = buildSpellIdToModelPathMap();

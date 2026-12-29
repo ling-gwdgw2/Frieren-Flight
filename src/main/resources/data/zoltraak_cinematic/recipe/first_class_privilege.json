@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "S": {
+      "item": "zoltraak_cinematic:spiegel_shard"
+    },
+    "A": {
+      "item": "zoltraak_cinematic:arcane_mana_crystal"
+    },
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "M": {
+      "item": "irons_spellbooks:mithril_ingot"
+    }
+  },
+  "pattern": [
+    "GMG",
+    "ASA",
+    "GMG"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:first_class_privilege"
+  }
+}

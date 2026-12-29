@@ -37,6 +37,12 @@ public class ModCinematicSpells {
     public static final DeferredHolder<AbstractSpell, AbstractSpell> EXPLOSION =
             SPELLS.register("explosion", com.frierenflight.zoltraakcinematic.spell.ExplosionSpell::new);
 
+    public static final DeferredHolder<AbstractSpell, AbstractSpell> MIRROR_REFRACTION =
+            SPELLS.register("mirror_refraction", com.frierenflight.zoltraakcinematic.spell.MirrorRefractionSpell::new);
+
+    public static final DeferredHolder<AbstractSpell, AbstractSpell> MIRROR_CLONE =
+            SPELLS.register("mirror_clone", com.frierenflight.zoltraakcinematic.spell.MirrorCloneSpell::new);
+
     public static void register(IEventBus eventBus) {
         SPELLS.register(eventBus);
     }

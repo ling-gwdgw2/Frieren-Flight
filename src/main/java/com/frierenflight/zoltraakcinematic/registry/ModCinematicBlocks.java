@@ -3,7 +3,9 @@ package com.frierenflight.zoltraakcinematic.registry;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
 import com.frierenflight.zoltraakcinematic.block.QualSealingStoneBlock;
+import com.frierenflight.zoltraakcinematic.block.SpiegelPedestalBlock;
 import com.frierenflight.zoltraakcinematic.block.entity.QualSealingStoneBlockEntity;
+import com.frierenflight.zoltraakcinematic.block.entity.SpiegelPedestalBlockEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -25,6 +27,13 @@ public class ModCinematicBlocks {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<QualSealingStoneBlockEntity>> QUAL_SEALING_STONE_BE =
             BLOCK_ENTITIES.register("qual_sealing_stone", () ->
                     BlockEntityType.Builder.of(QualSealingStoneBlockEntity::new, QUAL_SEALING_STONE.get()).build(null));
+
+    public static final DeferredBlock<Block> SPIEGEL_PEDESTAL =
+            BLOCKS.register("spiegel_pedestal", SpiegelPedestalBlock::new);
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SpiegelPedestalBlockEntity>> SPIEGEL_PEDESTAL_BE =
+            BLOCK_ENTITIES.register("spiegel_pedestal", () ->
+                    BlockEntityType.Builder.of(SpiegelPedestalBlockEntity::new, SPIEGEL_PEDESTAL.get()).build(null));
 
     public static void register(IEventBus eventBus) {
         BLOCKS.register(eventBus);

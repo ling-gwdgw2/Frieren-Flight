@@ -29,6 +29,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameRules;
@@ -257,8 +258,60 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
+    public ItemStack getRecipeResult(MinecraftServer server, ResourceLocation id) {
+        if (server == null || id == null) {
+            return ItemStack.EMPTY;
+        }
+        return server.getRecipeManager().byKey(id)
+                .map(holder -> holder.value().getResultItem(server.registryAccess()).copy())
+                .orElse(ItemStack.EMPTY);
+    }
+
+    @Override
+    public boolean canStacksMerge(ItemStack a, ItemStack b) {
+        return ItemStack.isSameItemSameComponents(a, b);
+    }
+
+    @Override
     public boolean isFakePlayer(@Nullable Entity entity) {
         return entity instanceof FakePlayer;
+    }
+
+    @Override
+    public boolean hasEquippedCurio(@Nullable LivingEntity entity, @Nullable Item item) {
+        if (entity == null || item == null || !isModLoaded("curios")) {
+            return false;
+        }
+        try {
+            // Use Predicate overload (empty cache key) to bypass Curios 9.5's stale same-tick firstCurioCache
+            return top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(entity)
+                    .map(inv -> inv.findFirstCurio(stack -> stack != null && stack.is(item)).isPresent())
+                    .orElse(false);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean tryEquipCurioForTest(@Nullable LivingEntity entity, String slotId, ItemStack stack) {
+        if (entity == null || slotId == null || slotId.isBlank() || stack == null || !isModLoaded("curios")) {
+            return false;
+        }
+        try {
+            return top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(entity)
+                    .map(inv -> inv.getStacksHandler(slotId)
+                            .map(handler -> {
+                                if (handler.getStacks().getSlots() <= 0) {
+                                    return false;
+                                }
+                                handler.getStacks().setStackInSlot(0, stack.copy());
+                                return true;
+                            })
+                            .orElse(false))
+                    .orElse(false);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static final class QaFakePlayer extends FakePlayer {

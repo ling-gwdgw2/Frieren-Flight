@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -107,8 +108,31 @@ public interface IPlatformHelper {
     boolean hasLootTable(MinecraftServer server, ResourceLocation id);
 
     /**
+     * Returns a copy of the loaded recipe's result stack for the given recipe ID, or {@link ItemStack#EMPTY} if absent.
+     */
+    ItemStack getRecipeResult(MinecraftServer server, ResourceLocation id);
+
+    /**
+     * Returns {@code true} if two stacks share the same item and components/NBT so they can stack together
+     * ({@code ItemStack.isSameItemSameComponents} on 1.21.1, {@code ItemStack.isSameItemSameTags} on 1.20.1).
+     */
+    boolean canStacksMerge(ItemStack a, ItemStack b);
+
+    /**
      * Returns {@code true} if the given entity is a loader {@code FakePlayer}.
      */
     boolean isFakePlayer(@Nullable Entity entity);
+
+    /**
+     * Returns {@code true} if the given entity currently has the specified item equipped in any Curios slot.
+     * Loader-isolated because NeoForge Curios returns {@code Optional} while Forge 1.20.1 returns {@code LazyOptional}.
+     */
+    boolean hasEquippedCurio(@Nullable LivingEntity entity, @Nullable Item item);
+
+    /**
+     * Places {@code stack} into slot index 0 of the named Curios slot handler (e.g. {@code "necklace"} or {@code "charm"})
+     * for live-server QA verification.
+     */
+    boolean tryEquipCurioForTest(@Nullable LivingEntity entity, String slotId, ItemStack stack);
 }
 

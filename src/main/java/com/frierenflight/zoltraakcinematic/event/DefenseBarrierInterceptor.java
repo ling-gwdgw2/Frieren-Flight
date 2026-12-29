@@ -160,15 +160,20 @@ public final class DefenseBarrierInterceptor {
     }
 
     public static float intercept(LivingEntity target, DamageSource source, float incomingAmount) {
-        if (target == null || !DefenseBarrierEntity.hasActiveBarriers(target.level()) || !shouldIntercept(source)) {
+        if (target == null || incomingAmount <= 0.0F) {
             return incomingAmount;
+        }
+        float parriedAmount = com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.tryParryMelee(
+                target, source, incomingAmount);
+        if (parriedAmount <= 0.0F || !DefenseBarrierEntity.hasActiveBarriers(target.level()) || !shouldIntercept(source)) {
+            return Math.max(0.0F, parriedAmount);
         }
 
         Entity direct = source.getDirectEntity();
         Entity attacker = source.getEntity();
 
         if (direct == null && attacker == null && source.getSourcePosition() == null) {
-            return incomingAmount;
+            return parriedAmount;
         }
 
         Vec3 from = source.getSourcePosition();
@@ -181,7 +186,7 @@ public final class DefenseBarrierInterceptor {
         }
 
         if (from == null) {
-            return incomingAmount;
+            return parriedAmount;
         }
 
         Vec3 eyeTo = target.getEyePosition();
@@ -190,7 +195,7 @@ public final class DefenseBarrierInterceptor {
         List<DefenseBarrierEntity> barriers = target.level()
                 .getEntitiesOfClass(DefenseBarrierEntity.class, new AABB(from, eyeTo).inflate(4.0));
         barriers.sort(Comparator.comparingDouble(x -> x.position().distanceToSqr(origin)));
-        float amount = incomingAmount;
+        float amount = parriedAmount;
 
         for (DefenseBarrierEntity barrier : barriers) {
             if (!barrier.friendly(attacker != null ? attacker : direct)) {

@@ -36,7 +36,7 @@ with original clean-room implementations across all Java code, keyframe camera
 rig choreography (CinematicRigController, CameraTrack, CameraTransform,
 CameraRigFrame, CameraObstacleSolver), Blaze3D/JOML procedural geometry,
 custom Qual boss model/animations/textures, synthesized audio, and all 29
-GLSL 150 core shaders (covering all 8 registered spells):
+GLSL 150 core shaders (powering all 10 registered spells and boss encounters):
   - Early pre-1.0.4 spell prototypes were permanently replaced in Version 1.0.4.
   - gargantua.fsh and its 3 post-processing bloom passes (gargantua_bloom_down,
     gargantua_bloom_up, gargantua_composite) are written clean-room around
@@ -108,7 +108,7 @@ Original Image & Audio Assets (Freely Permitted for Use As Desired):
       assets/zoltraak_cinematic/textures/
     * qual_boss.png, qual_boss_glowmask.png, qual_sealing_stone.png,
       frieren_staff.png, zoltraak_hud.png, tooltip_frames.png, flight.png,
-      scroll_*.png
+      spiegel_shard.png, first_class_privilege.png, scroll_*.png
     * zoltraak_glow.png, zoltraak_magic_circle.png, zoltraak_white.png,
       noise_tile.png, defense.png, and all spell/item icons
   - Custom Beam, Singularity & Explosion Audio (11 OGG Files under sounds/):

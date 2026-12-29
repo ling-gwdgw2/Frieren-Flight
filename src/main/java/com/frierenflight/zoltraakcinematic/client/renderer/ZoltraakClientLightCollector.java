@@ -456,6 +456,50 @@ public final class ZoltraakClientLightCollector {
                 continue;
             }
 
+            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity mirror && mirror.isAlive()) {
+                if (camPos == null) camPos = new Vec3(camX, camY, camZ);
+                Vec3 mPos = mirror.getPosition(partialTick);
+                double mDist = camPos.distanceTo(mPos);
+                if (mDist < 72.0) {
+                    float mFade = ZoltraakLightBufferPacker.worldDistanceFade(mDist, 72.0);
+                    float flashBoost = mirror.getReflectFlashTicks() > 0 ? 1.55f : 1.0f;
+                    float mMult = mFade * flashBoost * Mth.clamp(qualGlow, 0.0f, 2.0f);
+                    float mPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(0.76f * mMult, 0.62f * mMult, 1.25f * mMult, SCRATCH_LIN_RGB);
+                    if (mPeak > 1.0e-4f) {
+                        emitter.emitPoint(
+                                mPos.x, mPos.y, mPos.z,
+                                8.5f * flashBoost,
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], mPeak,
+                                0.55f, false, 0.36f * mFade, ZoltraakLightBridge.PRIORITY_SPELL + 10.0
+                        );
+                    }
+                }
+                continue;
+            }
+
+            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity spiegelCore && spiegelCore.isAlive()) {
+                if (camPos == null) camPos = new Vec3(camX, camY, camZ);
+                Vec3 cPos = spiegelCore.getPosition(partialTick).add(0.0, 0.95, 0.0);
+                double cDist = camPos.distanceTo(cPos);
+                if (cDist < 96.0) {
+                    float cFade = ZoltraakLightBufferPacker.worldDistanceFade(cDist, 96.0);
+                    float cMult = cFade * Mth.clamp(qualGlow, 0.0f, 2.0f);
+                    float lr = (spiegelCore.isExposed() ? 1.15f : 0.72f) * cMult;
+                    float lg = (spiegelCore.isBlindspotActive() ? 0.85f : 0.34f) * cMult;
+                    float lb = 1.22f * cMult;
+                    float cPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(lr, lg, lb, SCRATCH_LIN_RGB);
+                    if (cPeak > 1.0e-4f) {
+                        emitter.emitPoint(
+                                cPos.x, cPos.y, cPos.z,
+                                spiegelCore.isExposed() ? 14.0f : 11.0f,
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], cPeak,
+                                0.65f, false, 0.42f * cFade, ZoltraakLightBridge.PRIORITY_SPELL + 20.0
+                        );
+                    }
+                }
+                continue;
+            }
+
             if (entity instanceof QualBossEntity qual) {
                 if (camPos == null) camPos = new Vec3(camX, camY, camZ);
                 AuxPointLight aux = evalQualBossLight(qual, camPos, partialTick, qualGlow, true);
@@ -1277,6 +1321,23 @@ public final class ZoltraakClientLightCollector {
                 if (aux != null) {
                     if (auxPoints == null) auxPoints = new ArrayList<>(6);
                     auxPoints.add(aux);
+                }
+                continue;
+            }
+
+            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity spiegelCore && spiegelCore.isAlive()) {
+                Vec3 cPos = spiegelCore.getPosition(partial).add(0.0, 0.95, 0.0);
+                double cDist = camPos.distanceTo(cPos);
+                if (cDist < 96.0) {
+                    float cFade = distanceFade(cDist, 96.0, 0.72, false);
+                    float cMult = cFade * Mth.clamp(qualGlow, 0.0f, 2.0f);
+                    float lr = (spiegelCore.isExposed() ? 1.15f : 0.72f) * cMult;
+                    float lg = (spiegelCore.isBlindspotActive() ? 0.85f : 0.34f) * cMult;
+                    float lb = 1.22f * cMult;
+                    float rad = spiegelCore.isExposed() ? 14.0f : 11.0f;
+                    double score = (1.1 * qualGlow * cFade) / Math.max(4.5, cDist);
+                    if (auxPoints == null) auxPoints = new ArrayList<>(6);
+                    auxPoints.add(new AuxPointLight(cPos, rad, lr, lg, lb, 0.42f * cFade, score));
                 }
                 continue;
             }
