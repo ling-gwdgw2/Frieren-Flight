@@ -1,0 +1,300 @@
+// Copyright (c) 2026 Aling7788565. All Rights Reserved.
+package com.frierenflight.zoltraakcinematic.worldgen;
+
+import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
+import com.frierenflight.zoltraakcinematic.block.KingsVaultDoorBlock;
+import com.frierenflight.zoltraakcinematic.block.KingsVaultDoorPartBlock;
+import com.frierenflight.zoltraakcinematic.block.SpiegelPedestalBlock;
+import com.frierenflight.zoltraakcinematic.block.SpiegelPedestalHelper;
+import com.frierenflight.zoltraakcinematic.block.entity.KingsVaultDoorBlockEntity;
+import com.frierenflight.zoltraakcinematic.block.entity.SpiegelPedestalBlockEntity;
+import com.frierenflight.zoltraakcinematic.logic.KingsTombLayout;
+import com.frierenflight.zoltraakcinematic.platform.Services;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicBlocks;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicWorldgen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+
+/**
+ * Programmatic, chunk-clipped {@link StructurePiece} generating the Colossal 1-Per-World
+ * <b>Ruins of the King's Tomb</b> by delegating exact block coordinates to
+ * {@link KingsTombLayout#buildTombVoxels} (100% parity with pure-Java voxel BFS &amp; anti-cheese tests).
+ */
+public class KingsTombStructurePiece extends StructurePiece {
+
+    public static final ResourceLocation LOOT_ANTECHAMBER =
+            ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "chests/kings_tomb_antechamber");
+    public static final ResourceLocation LOOT_TREASURY =
+            ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "chests/kings_tomb_treasury");
+
+    private final BlockPos origin;
+    private final Direction facing;
+    private final int surfaceY;
+    private final long mazeSeed;
+
+    public KingsTombStructurePiece(BlockPos origin, Direction facing, int surfaceY, long mazeSeed) {
+        super(ModCinematicWorldgen.KINGS_TOMB_PIECE.get(), 0,
+                createWorldBounds(origin, facing, surfaceY));
+        this.origin = origin.immutable();
+        this.facing = facing.getAxis().isHorizontal() ? facing : Direction.SOUTH;
+        this.surfaceY = surfaceY;
+        this.mazeSeed = mazeSeed;
+        this.setOrientation(this.facing);
+    }
+
+    public KingsTombStructurePiece(StructurePieceSerializationContext context, CompoundTag tag) {
+        super(ModCinematicWorldgen.KINGS_TOMB_PIECE.get(), tag);
+        this.origin = BlockPos.of(tag.getLong("Origin"));
+        int dirIdx = tag.getInt("Facing");
+        Direction d = Direction.from2DDataValue(Math.abs(dirIdx) & 3);
+        this.facing = d.getAxis().isHorizontal() ? d : Direction.SOUTH;
+        this.surfaceY = tag.getInt("SurfaceY");
+        this.mazeSeed = tag.getLong("MazeSeed");
+        this.setOrientation(this.facing);
+    }
+
+    private static BoundingBox createWorldBounds(BlockPos origin, Direction facing, int surfaceY) {
+        int r = KingsTombLayout.MAX_HORIZONTAL_RADIUS;
+        int minY = origin.getY() - 2;
+        int maxY = Math.max(origin.getY() + KingsTombLayout.SURFACE_BASE_Y + 34, surfaceY + 34);
+        return new BoundingBox(origin.getX() - r, minY, origin.getZ() - r, origin.getX() + r, maxY, origin.getZ() + r);
+    }
+
+    @Override
+    protected void addAdditionalSaveData(StructurePieceSerializationContext context, CompoundTag tag) {
+        tag.putLong("Origin", this.origin.asLong());
+        tag.putInt("Facing", this.facing.get2DDataValue());
+        tag.putInt("SurfaceY", this.surfaceY);
+        tag.putLong("MazeSeed", this.mazeSeed);
+    }
+
+    private BlockPos toWorld(int lx, int ly, int lz) {
+        int[] off = KingsTombLayout.toWorldOffsetXZ(this.facing.get2DDataValue(), lx, lz);
+        return new BlockPos(this.origin.getX() + off[0], this.origin.getY() + ly, this.origin.getZ() + off[1]);
+    }
+
+    private Direction rotateDir(Direction localDir) {
+        return Direction.from2DDataValue(
+                KingsTombLayout.rotateHorizontalDir2D(this.facing.get2DDataValue(), localDir.get2DDataValue()));
+    }
+
+    private void putLootChest(WorldGenLevel level, BlockPos wp, RandomSource random,
+                              ResourceLocation lootTable, Direction localFacing, boolean trapped) {
+        Direction worldFacing = rotateDir(localFacing);
+        BlockState base = (trapped ? Blocks.TRAPPED_CHEST : Blocks.CHEST).defaultBlockState()
+                .setValue(ChestBlock.FACING, worldFacing);
+        level.setBlock(wp, base, 2);
+        Services.PLATFORM.setContainerLootTable(level, random, wp, lootTable);
+    }
+
+    @Override
+    public void postProcess(WorldGenLevel level, StructureManager structureManager, ChunkGenerator generator,
+                            RandomSource random, BoundingBox chunkBox, ChunkPos chunkPos, BlockPos pivot) {
+        final BlockState AIR = Blocks.AIR.defaultBlockState();
+        final BlockState WATER = Blocks.WATER.defaultBlockState();
+        final BlockState MARBLE = Blocks.CALCITE.defaultBlockState();
+        final BlockState MARBLE_SMOOTH = Blocks.SMOOTH_QUARTZ.defaultBlockState();
+        final BlockState MARBLE_BRICK = Blocks.QUARTZ_BRICKS.defaultBlockState();
+        final BlockState MARBLE_DARK = Blocks.POLISHED_ANDESITE.defaultBlockState();
+        final BlockState SLATE_MURAL = Blocks.POLISHED_DEEPSLATE.defaultBlockState();
+        final BlockState DEEPSLATE = Blocks.DEEPSLATE_BRICKS.defaultBlockState();
+        final BlockState ABYSS = Blocks.BLACKSTONE.defaultBlockState();
+        final BlockState STAR_INLAY = Blocks.CHISELED_DEEPSLATE.defaultBlockState();
+        final BlockState GOLD = Blocks.GOLD_BLOCK.defaultBlockState();
+        final BlockState CLIFF = Blocks.STONE_BRICKS.defaultBlockState();
+        final BlockState MOSSY = Blocks.MOSSY_STONE_BRICKS.defaultBlockState();
+        final BlockState GRASS = Blocks.GRASS_BLOCK.defaultBlockState();
+        final BlockState MOSS_TOP = Blocks.MOSS_BLOCK.defaultBlockState();
+        final BlockState CHAIN = Blocks.CHAIN.defaultBlockState();
+        final BlockState WALL_COBBLED_DEEPSLATE = Blocks.COBBLED_DEEPSLATE_WALL.defaultBlockState();
+        final BlockState LANTERN_FLOOR = Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, false);
+        final BlockState LANTERN_HANG = Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
+        final BlockState SOUL_LANTERN_FLOOR = Blocks.SOUL_LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, false);
+        final BlockState SOUL_LANTERN_HANG = Blocks.SOUL_LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
+        final BlockState WARDED = ModCinematicBlocks.TOMB_WARDED_STONE.get().defaultBlockState();
+        final BlockState PEDESTAL = ModCinematicBlocks.SPIEGEL_PEDESTAL.get().defaultBlockState()
+                .setValue(SpiegelPedestalBlock.STATE, SpiegelPedestalHelper.STATE_SEALED);
+        // Anime-faithful cross-version palette (native in both MC 1.20.1 & MC 1.21.1)
+        final BlockState SANDSTONE = Blocks.SANDSTONE.defaultBlockState();
+        final BlockState SMOOTH_SANDSTONE = Blocks.SMOOTH_SANDSTONE.defaultBlockState();
+        final BlockState CUT_SANDSTONE = Blocks.CUT_SANDSTONE.defaultBlockState();
+        final BlockState CHISELED_SANDSTONE = Blocks.CHISELED_SANDSTONE.defaultBlockState();
+        final BlockState END_STONE_BRICKS = Blocks.END_STONE_BRICKS.defaultBlockState();
+        final BlockState CRACKED_STONE_BRICKS = Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
+        final BlockState CHISELED_STONE_BRICKS = Blocks.CHISELED_STONE_BRICKS.defaultBlockState();
+        final BlockState MOSSY_COBBLESTONE = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+        final BlockState ANDESITE = Blocks.ANDESITE.defaultBlockState();
+        final BlockState TUFF = Blocks.TUFF.defaultBlockState();
+        final BlockState DRIPSTONE = Blocks.DRIPSTONE_BLOCK.defaultBlockState();
+        final BlockState WEATHERED_COPPER = Blocks.WEATHERED_CUT_COPPER.defaultBlockState();
+        final BlockState PACKED_MUD = Blocks.PACKED_MUD.defaultBlockState();
+        final BlockState MUD_BRICKS = Blocks.MUD_BRICKS.defaultBlockState();
+        final BlockState TERRACOTTA = Blocks.TERRACOTTA.defaultBlockState();
+        final BlockState RED_TERRACOTTA = Blocks.RED_TERRACOTTA.defaultBlockState();
+        final BlockState PURPLE_TERRACOTTA = Blocks.PURPLE_TERRACOTTA.defaultBlockState();
+        final BlockState LIGHT_GRAY_TERRACOTTA = Blocks.LIGHT_GRAY_TERRACOTTA.defaultBlockState();
+        final BlockState MOSS_CARPET = Blocks.MOSS_CARPET.defaultBlockState();
+        final BlockState AZALEA_LEAVES = Blocks.AZALEA_LEAVES.defaultBlockState()
+                .setValue(LeavesBlock.PERSISTENT, true);
+        final BlockState FLOWERING_AZALEA_LEAVES = Blocks.FLOWERING_AZALEA_LEAVES.defaultBlockState()
+                .setValue(LeavesBlock.PERSISTENT, true);
+        final BlockState RAW_GOLD = Blocks.RAW_GOLD_BLOCK.defaultBlockState();
+        final BlockState GILDED_BLACKSTONE = Blocks.GILDED_BLACKSTONE.defaultBlockState();
+        final BlockState GOLD_COIN_PILE = Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE.defaultBlockState();
+        final BlockState DEEPSLATE_RAW = Blocks.DEEPSLATE.defaultBlockState();
+
+        final Direction gateFacing = rotateDir(Direction.NORTH); // Faces inward toward the Rotunda (-Z local)
+        final BlockState doorCtrlState = ModCinematicBlocks.KINGS_VAULT_DOOR.get().defaultBlockState()
+                .setValue(KingsVaultDoorBlock.FACING, gateFacing)
+                .setValue(KingsVaultDoorBlock.OPEN, false);
+        final BlockState doorPartState = ModCinematicBlocks.KINGS_VAULT_DOOR_PART.get().defaultBlockState()
+                .setValue(KingsVaultDoorPartBlock.FACING, gateFacing)
+                .setValue(KingsVaultDoorPartBlock.OPEN, false);
+        final BlockState ladderNegX = Blocks.LADDER.defaultBlockState()
+                .setValue(LadderBlock.FACING, rotateDir(Direction.WEST)); // Attaches to solid pillar at x=0 (+X)
+        final BlockState ladderPosX = Blocks.LADDER.defaultBlockState()
+                .setValue(LadderBlock.FACING, rotateDir(Direction.EAST)); // Attaches to solid pillar at x=0 (-X)
+        final BlockState thresholdStair = Blocks.SANDSTONE_STAIRS.defaultBlockState()
+                .setValue(StairBlock.FACING, rotateDir(Direction.SOUTH)); // Low edge faces gate (-Z local)
+
+        // M13 FIX: Extend cliff foundation skirt BEFORE buildTombVoxels so carved stairwells
+        // (e.g. Stairwell 2 at z=-40..-32, y=70..77) are never overwritten by skirt masonry.
+        int sy = KingsTombLayout.SURFACE_BASE_Y;
+        int shw = KingsTombLayout.SURFACE_HALF_W;
+        int szMin = KingsTombLayout.SURFACE_Z_MIN;
+        int szMax = KingsTombLayout.SURFACE_Z_MAX;
+        int worldMinY = level.getMinBuildHeight() + 1;
+        int b1CeilingWorldY = this.origin.getY() + KingsTombLayout.B1_FLOOR_Y + 8;
+        int baseY = this.origin.getY() + sy - 5;
+        for (int x = -shw; x <= shw; x++) {
+            for (int z = szMin; z <= szMax; z++) {
+                boolean perimeter = (x == -shw || x == shw || z == szMin || z == szMax);
+                if (!perimeter && ((x + z) & 1) != 0) {
+                    continue;
+                }
+                BlockPos topProbe = toWorld(x, sy - 5, z);
+                if (!chunkBox.isInside(topProbe)) {
+                    continue;
+                }
+                boolean insideB1 = (Math.abs(x) <= KingsTombLayout.B1_HALF_SIZE
+                        && z >= -KingsTombLayout.B1_HALF_SIZE && z <= KingsTombLayout.B1_HALF_SIZE);
+                int floorStop = insideB1 ? b1CeilingWorldY : Math.max(worldMinY, baseY - 36);
+                for (int wy = baseY; wy >= floorStop; wy--) {
+                    BlockPos wp = new BlockPos(topProbe.getX(), wy, topProbe.getZ());
+                    BlockState existing = level.getBlockState(wp);
+                    if (!existing.isAir() && existing.getFluidState().isEmpty() && existing.blocksMotion()) {
+                        break;
+                    }
+                    int sh = Math.abs(x * 5 + wy * 3 + z * 7) % 6;
+                    BlockState skirtMat = (sh == 0) ? MOSSY : (sh <= 2 ? DRIPSTONE : (sh == 3 ? TUFF : CLIFF));
+                    level.setBlock(wp, skirtMat, 2);
+                }
+            }
+        }
+
+        KingsTombLayout.buildTombVoxels(this.mazeSeed, (lx, ly, lz, block) -> {
+            BlockPos wp = toWorld(lx, ly, lz);
+            if (!chunkBox.isInside(wp)) {
+                return;
+            }
+            switch (block) {
+                case AIR -> level.setBlock(wp, AIR, 2);
+                case WATER -> level.setBlock(wp, WATER, 2);
+                case MARBLE -> level.setBlock(wp, MARBLE, 2);
+                case MARBLE_SMOOTH -> level.setBlock(wp, MARBLE_SMOOTH, 2);
+                case MARBLE_BRICK -> level.setBlock(wp, MARBLE_BRICK, 2);
+                case MARBLE_DARK -> level.setBlock(wp, MARBLE_DARK, 2);
+                case SLATE_MURAL -> level.setBlock(wp, SLATE_MURAL, 2);
+                case DEEPSLATE -> level.setBlock(wp, DEEPSLATE, 2);
+                case ABYSS -> level.setBlock(wp, ABYSS, 2);
+                case STAR_INLAY -> level.setBlock(wp, STAR_INLAY, 2);
+                case GOLD -> level.setBlock(wp, GOLD, 2);
+                case CLIFF -> level.setBlock(wp, CLIFF, 2);
+                case MOSSY -> level.setBlock(wp, MOSSY, 2);
+                case GRASS -> level.setBlock(wp, GRASS, 2);
+                case MOSS_TOP -> level.setBlock(wp, MOSS_TOP, 2);
+                case WARDED -> level.setBlock(wp, WARDED, 2);
+                case CHAIN -> level.setBlock(wp, CHAIN, 2);
+                case COBBLED_DEEPSLATE_WALL -> level.setBlock(wp, WALL_COBBLED_DEEPSLATE, 2);
+                case LANTERN_FLOOR -> level.setBlock(wp, LANTERN_FLOOR, 2);
+                case LANTERN_HANG -> level.setBlock(wp, LANTERN_HANG, 2);
+                case SOUL_LANTERN_FLOOR -> level.setBlock(wp, SOUL_LANTERN_FLOOR, 2);
+                case SOUL_LANTERN_HANG -> level.setBlock(wp, SOUL_LANTERN_HANG, 2);
+                case LADDER_NEG_X -> level.setBlock(wp, ladderNegX, 2);
+                case LADDER_POS_X -> level.setBlock(wp, ladderPosX, 2);
+                case TREASURY_THRESHOLD_STAIR -> level.setBlock(wp, thresholdStair, 2);
+                case CHEST_ANTECHAMBER -> putLootChest(level, wp, random, LOOT_ANTECHAMBER, Direction.NORTH, false);
+                case MIMIC_CHEST -> putLootChest(level, wp, random, LOOT_ANTECHAMBER, Direction.NORTH, true);
+                case CHEST_TREASURY -> putLootChest(level, wp, random, LOOT_TREASURY, Direction.NORTH, false);
+                case VAULT_CTRL -> level.setBlock(wp, doorCtrlState, 2);
+                case VAULT_PART -> level.setBlock(wp, doorPartState, 2);
+                case PEDESTAL -> level.setBlock(wp, PEDESTAL, 2);
+                case SANDSTONE -> level.setBlock(wp, SANDSTONE, 2);
+                case SMOOTH_SANDSTONE -> level.setBlock(wp, SMOOTH_SANDSTONE, 2);
+                case CUT_SANDSTONE -> level.setBlock(wp, CUT_SANDSTONE, 2);
+                case CHISELED_SANDSTONE -> level.setBlock(wp, CHISELED_SANDSTONE, 2);
+                case END_STONE_BRICKS -> level.setBlock(wp, END_STONE_BRICKS, 2);
+                case CRACKED_STONE_BRICKS -> level.setBlock(wp, CRACKED_STONE_BRICKS, 2);
+                case CHISELED_STONE_BRICKS -> level.setBlock(wp, CHISELED_STONE_BRICKS, 2);
+                case MOSSY_COBBLESTONE -> level.setBlock(wp, MOSSY_COBBLESTONE, 2);
+                case ANDESITE -> level.setBlock(wp, ANDESITE, 2);
+                case TUFF -> level.setBlock(wp, TUFF, 2);
+                case DRIPSTONE -> level.setBlock(wp, DRIPSTONE, 2);
+                case WEATHERED_COPPER -> level.setBlock(wp, WEATHERED_COPPER, 2);
+                case PACKED_MUD -> level.setBlock(wp, PACKED_MUD, 2);
+                case MUD_BRICKS -> level.setBlock(wp, MUD_BRICKS, 2);
+                case TERRACOTTA -> level.setBlock(wp, TERRACOTTA, 2);
+                case RED_TERRACOTTA -> level.setBlock(wp, RED_TERRACOTTA, 2);
+                case PURPLE_TERRACOTTA -> level.setBlock(wp, PURPLE_TERRACOTTA, 2);
+                case LIGHT_GRAY_TERRACOTTA -> level.setBlock(wp, LIGHT_GRAY_TERRACOTTA, 2);
+                case MOSS_CARPET -> level.setBlock(wp, MOSS_CARPET, 2);
+                case AZALEA_LEAVES -> level.setBlock(wp, AZALEA_LEAVES, 2);
+                case FLOWERING_AZALEA_LEAVES -> level.setBlock(wp, FLOWERING_AZALEA_LEAVES, 2);
+                case RAW_GOLD -> level.setBlock(wp, RAW_GOLD, 2);
+                case GILDED_BLACKSTONE -> level.setBlock(wp, GILDED_BLACKSTONE, 2);
+                case GOLD_COIN_PILE -> level.setBlock(wp, GOLD_COIN_PILE, 2);
+                case DEEPSLATE_RAW -> level.setBlock(wp, DEEPSLATE_RAW, 2);
+            }
+        });
+
+        // Bind Vault Gate controller <-> Spiegel Pedestal when their chunk is being processed
+        BlockPos doorControllerWorld = toWorld(
+                KingsTombLayout.VAULT_CONTROLLER_LOCAL.x(),
+                KingsTombLayout.VAULT_CONTROLLER_LOCAL.y(),
+                KingsTombLayout.VAULT_CONTROLLER_LOCAL.z());
+        BlockPos pedestalWorld = toWorld(
+                KingsTombLayout.PEDESTAL_LOCAL.x(),
+                KingsTombLayout.PEDESTAL_LOCAL.y(),
+                KingsTombLayout.PEDESTAL_LOCAL.z());
+        if (chunkBox.isInside(doorControllerWorld)) {
+            BlockEntity doorBe = level.getBlockEntity(doorControllerWorld);
+            if (doorBe instanceof KingsVaultDoorBlockEntity doorTile) {
+                doorTile.bindToPedestal(pedestalWorld);
+            }
+        }
+        if (chunkBox.isInside(pedestalWorld)) {
+            BlockEntity pedBe = level.getBlockEntity(pedestalWorld);
+            if (pedBe instanceof SpiegelPedestalBlockEntity pedTile) {
+                pedTile.bindToDungeon(doorControllerWorld);
+            }
+        }
+    }
+}

@@ -39,22 +39,6 @@ out vec4 fragColor;
 
 const float SKY_DEPTH_THRESHOLD = 0.9999;
 
-float sampleSceneDist(vec2 sampleUv) {
-    float d = texture(DepthSampler, sampleUv).r;
-    if (isnan(d) || isinf(d) || d <= 0.0001) {
-        return 0.05;
-    }
-    if (d >= SKY_DEPTH_THRESHOLD) {
-        return 1.0e9;
-    }
-    vec4 sClip = vec4(sampleUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-    vec4 sEye = InverseProjectionMat * sClip;
-    if (abs(sEye.w) > 1.0e-6 && (sEye.z / sEye.w) < 0.0) {
-        return length(sEye.xyz / sEye.w);
-    }
-    return 0.05;
-}
-
 vec3 applySoftTerrainLight(vec3 baseSrgb, vec3 glow) {
     if (dot(glow, glow) <= 1.0e-7) {
         return baseSrgb;
@@ -99,7 +83,11 @@ vec3 evalAuxPointTerrain(vec3 pos, vec3 surfN, vec3 rayDir, vec4 lightPosRad, ve
         return vec3(0.0);
     }
     vec3 toL = lightPosRad.xyz - pos;
-    float dist = length(toL);
+    float distSq = dot(toL, toL);
+    if (distSq >= maxR * maxR) {
+        return vec3(0.0);
+    }
+    float dist = sqrt(max(distSq, 0.0));
     float rangeMask = 1.0 - smoothstep(maxR * 0.42, maxR, dist);
     if (rangeMask <= 0.004) {
         return vec3(0.0);
@@ -137,7 +125,11 @@ vec3 evalAuxSegTerrain(vec3 pos, vec3 surfN, vec3 rayDir, vec4 segStartRad, vec4
     float u = abLenSq > 1.0e-4 ? clamp(dot(pos - a, ab) / abLenSq, 0.0, 1.0) : 0.0;
     vec3 closest = a + ab * u;
     vec3 toL = closest - pos;
-    float dist = length(toL);
+    float distSq = dot(toL, toL);
+    if (distSq >= maxR * maxR) {
+        return vec3(0.0);
+    }
+    float dist = sqrt(max(distSq, 0.0));
     float rangeMask = 1.0 - smoothstep(maxR * 0.42, maxR, dist);
     if (rangeMask <= 0.004) {
         return vec3(0.0);
@@ -158,9 +150,15 @@ vec3 evalAuxPointBloom(vec3 rayDir, float maxRayDist, vec4 lightPosRad, vec4 lig
         return vec3(0.0);
     }
     float s = clamp(dot(lightPosRad.xyz, rayDir), 0.15, maxRayDist);
-    float d = length(rayDir * s - lightPosRad.xyz);
+    vec3 diff = rayDir * s - lightPosRad.xyz;
     float haloR = clamp(maxR * 0.22, 1.4, 5.2);
-    float glow = exp(-d / haloR) * 0.24 + exp(-(d * d) / max(haloR * haloR * 0.30, 0.25)) * 0.16;
+    float maxBloomD = haloR * 5.8;
+    float dSq = dot(diff, diff);
+    if (dSq >= maxBloomD * maxBloomD) {
+        return vec3(0.0);
+    }
+    float d = sqrt(max(dSq, 0.0));
+    float glow = exp(-d / haloR) * 0.24 + exp(-dSq / max(haloR * haloR * 0.30, 0.25)) * 0.16;
     float nearFade = smoothstep(0.35, 1.6, s);
     return lightColBloom.rgb * (glow * bloomStr * nearFade);
 }
@@ -388,24 +386,6 @@ vec3 computeVolumetricAnimeBloom(
 
 void main() {
     vec3 rawScene = texture(SceneSampler, vUv).rgb;
-    float lumaScene = dot(rawScene, vec3(0.299, 0.587, 0.114));
-
-    // Unconditional screen-space derivatives BEFORE any branch/return (GLSL 1.50 §8.8)
-    float edge = clamp(length(vec2(dFdx(lumaScene), dFdy(lumaScene))) * 10.5, 0.0, 1.0);
-
-    vec4 clip = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
-    vec4 eye = InverseProjectionMat * clip;
-    float safeEyeW = abs(eye.w) > 1.0e-6 ? eye.w : 1.0;
-    vec3 eyeDiv = eye.xyz / safeEyeW;
-    float eyeDivLen = length(eyeDiv);
-    vec3 rayDir = eyeDivLen > 1.0e-6 ? (eyeDiv / eyeDivLen) : vec3(0.0, 0.0, -1.0);
-
-    float sceneDist = sampleSceneDist(vUv);
-    bool isActualSky = (sceneDist >= 360.0);
-    vec3 scenePos = rayDir * min(sceneDist, 240.0);
-    vec3 sceneDx = dFdx(scenePos);
-    vec3 sceneDy = dFdy(scenePos);
-
     vec3 color = rawScene;
 
     float circlePow = max(BeamStart.w, 0.0);
@@ -425,34 +405,68 @@ void main() {
     bool enableTerrainLight = (worldGlowFlag > 0.5);
     bool enableVolumetricBloom = (worldGlowFlag > -0.5) && (worldGlowFlag < 1.5);
 
-    // 1. Dynamic 3D World Terrain Lighting across ALL active spells/bosses/seals
-    if (abs(eye.w) >= 1.0e-6 && enableTerrainLight && hasAnyLight) {
-        vec3 terrainGlow = computeZoltraakTerrainLight(
-            rayDir, scenePos, sceneDx, sceneDy, sceneDist, isActualSky,
-            BeamStart.xyz, circlePow, BeamEnd.xyz, beamPow, BlastPoint.xyz, impactPow,
-            isBlackLight, scale, bloomScale, impactProg, distFactor
-        );
-        color = applySoftTerrainLight(color, terrainGlow);
+    // Uniform-guarded single-pass InverseProjectionMat reconstruction (halves mat4*vec4 work across 2-4M pixels!)
+    if (hasAnyLight && (enableTerrainLight || enableVolumetricBloom)) {
+        float rawDepth = texture(DepthSampler, vUv).r;
+        bool isBadDepth = isnan(rawDepth) || isinf(rawDepth) || rawDepth <= 0.0001;
+        bool isSkyDepth = !isBadDepth && (rawDepth >= SKY_DEPTH_THRESHOLD);
+        float sampleZ = rawDepth * 2.0 - 1.0;
+        if (isBadDepth || isSkyDepth) {
+            sampleZ = 1.0;
+        }
+
+        vec4 sClip = vec4(vUv * 2.0 - 1.0, sampleZ, 1.0);
+        vec4 sEye = InverseProjectionMat * sClip;
+        bool validEyeW = abs(sEye.w) >= 1.0e-6;
+        float safeEyeW = validEyeW ? sEye.w : 1.0;
+        vec3 eyeDiv = sEye.xyz / safeEyeW;
+        float eyeDivLen = length(eyeDiv);
+        vec3 rayDir = eyeDivLen > 1.0e-6 ? (eyeDiv / eyeDivLen) : vec3(0.0, 0.0, -1.0);
+
+        float sceneDist = 0.05;
+        if (isSkyDepth) {
+            sceneDist = 1.0e9;
+        } else if (!isBadDepth && validEyeW && eyeDiv.z < 0.0) {
+            sceneDist = eyeDivLen;
+        }
+        bool isActualSky = (sceneDist >= 360.0);
+
+        // 1. Dynamic 3D World Terrain Lighting across ALL active spells/bosses/seals (uniform branch -> derivative-safe!)
+        if (enableTerrainLight) {
+            vec3 scenePos = rayDir * min(sceneDist, 240.0);
+            vec3 sceneDx = dFdx(scenePos);
+            vec3 sceneDy = dFdy(scenePos);
+            if (validEyeW) {
+                vec3 terrainGlow = computeZoltraakTerrainLight(
+                    rayDir, scenePos, sceneDx, sceneDy, sceneDist, isActualSky,
+                    BeamStart.xyz, circlePow, BeamEnd.xyz, beamPow, BlastPoint.xyz, impactPow,
+                    isBlackLight, scale, bloomScale, impactProg, distFactor
+                );
+                color = applySoftTerrainLight(color, terrainGlow);
+            }
+        }
+
+        // 2. Depth-Aware Volumetric Anime HDR Bloom & Atmospheric Light Wrap across ALL active spells/bosses/seals
+        if (validEyeW && enableVolumetricBloom) {
+            vec3 animeBloom = computeVolumetricAnimeBloom(
+                rayDir, sceneDist, isActualSky,
+                BeamStart.xyz, circlePow, BeamEnd.xyz, beamPow, BlastPoint.xyz, impactPow,
+                isBlackLight, scale, bloomScale, fpReduce, voidCoreR, distFactor
+            );
+            vec3 compressed = animeBloom / (vec3(1.0) + animeBloom * 0.55);
+            color = clamp(color + compressed * (vec3(1.0) - color * 0.45), vec3(0.0), vec3(1.0));
+        }
     }
 
-    // 2. Depth-Aware Volumetric Anime HDR Bloom & Atmospheric Light Wrap across ALL active spells/bosses/seals
-    if (abs(eye.w) >= 1.0e-6 && enableVolumetricBloom && hasAnyLight) {
-        vec3 animeBloom = computeVolumetricAnimeBloom(
-            rayDir, sceneDist, isActualSky,
-            BeamStart.xyz, circlePow, BeamEnd.xyz, beamPow, BlastPoint.xyz, impactPow,
-            isBlackLight, scale, bloomScale, fpReduce, voidCoreR, distFactor
-        );
-        vec3 compressed = animeBloom / (vec3(1.0) + animeBloom * 0.55);
-        color = clamp(color + compressed * (vec3(1.0) - color * 0.45), vec3(0.0), vec3(1.0));
-    }
-
-    // 3. 2-Frame High-Contrast B&W Sakuga Impact Frame Snap with Radial Speedlines
+    // 3. 2-Frame High-Contrast B&W Sakuga Impact Frame Snap with Radial Speedlines (uniform branch -> derivative-safe!)
     float phase = clamp(ImpactParams.x, 0.0, 1.0);
     float strength = clamp(ImpactParams.y, 0.0, 1.0);
     float isBlackImpact = step(0.5, ImpactParams.z);
     float seed = ImpactParams.w;
 
     if (strength > 0.004 && phase > 0.0 && phase < 0.999) {
+        float lumaScene = dot(rawScene, vec3(0.299, 0.587, 0.114));
+        float edge = clamp(length(vec2(dFdx(lumaScene), dFdy(lumaScene))) * 10.5, 0.0, 1.0);
         float luma = dot(color, vec3(0.299, 0.587, 0.114));
         float inFront = clamp(ImpactScreen.z, 0.0, 1.0);
         float aspect = max(ImpactScreen.w, 0.25);

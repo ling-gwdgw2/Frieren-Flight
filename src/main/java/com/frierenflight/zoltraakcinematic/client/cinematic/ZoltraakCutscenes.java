@@ -11,10 +11,77 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class ZoltraakCutscenes {
 
+    public static final int CONVERGENT_OVER_SHOULDER_PRIORITY = 7;
     public static final int OVER_SHOULDER_PRIORITY = 8;
     public static final int BARRAGE_OVER_SHOULDER_PRIORITY = 9;
 
+    private static volatile float convergentChargeRatio = 0.0f;
+
     private ZoltraakCutscenes() {}
+
+    /**
+     * Drives a dynamic sustained OVER_SHOULDER camera glide while holding Right-Click on Convergent Zoltraak
+     * (when {@code visuals.firstPersonBeamStyle == "OVER_SHOULDER"}). Smoothly pulls back from
+     * {@code -2.45m -> -4.15m} as charge builds across 0..5.0s so the monumental magic circle frames the caster.
+     */
+    public static void updateConvergentOverShoulder(LivingEntity caster, boolean active, float chargeRatio) {
+        convergentChargeRatio = Mth.clamp(chargeRatio, 0.0f, 1.0f);
+        boolean useOverShoulder = "OVER_SHOULDER".equals(
+                com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getFirstPersonBeamStyle()
+        );
+        if (!active || !useOverShoulder || caster == null || !caster.isAlive()) {
+            CinematicRigController.releaseSustained(CONVERGENT_OVER_SHOULDER_PRIORITY);
+            return;
+        }
+        if (CinematicRigController.resumeSustainedIfActive(CONVERGENT_OVER_SHOULDER_PRIORITY)) {
+            return;
+        }
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc != null && mc.options != null && !mc.options.getCameraType().isFirstPerson()) {
+            return;
+        }
+        CameraRigFrame rig = CameraRigFrame.custom(
+                pt -> caster.isAlive() ? caster.getEyePosition(pt) : Vec3.ZERO,
+                pt -> caster.isAlive() ? caster.getPosition(pt) : Vec3.ZERO,
+                pt -> {
+                    Vec3 look = caster.getViewVector(pt);
+                    Vec3 flat = new Vec3(look.x, 0.0, look.z);
+                    return flat.lengthSqr() < 1.0E-4 ? new Vec3(0.0, 0.0, 1.0) : flat.normalize();
+                },
+                pt -> {
+                    Vec3 eye = caster.getEyePosition(pt);
+                    Vec3 look = caster.getViewVector(pt);
+                    Vec3 safeDir = look.lengthSqr() > 1.0E-4 ? look.normalize() : new Vec3(0.0, 0.0, 1.0);
+                    return eye.add(safeDir.scale(48.0));
+                }
+        );
+        CinematicRigController.submitOrReplaceSamePriority(convergentOverShoulderTrack(rig));
+    }
+
+    public static CameraTrack convergentOverShoulderTrack(CameraRigFrame rig) {
+        return CameraTrack.builder(rig, CONVERGENT_OVER_SHOULDER_PRIORITY)
+                .fadeEnvelope(5, 7)
+                .sustainedHold(true)
+                .bypassCutsceneToggle(true)
+                .addCutPhase(12, (r, pt, k) -> {
+                    float e = CameraRigFrame.smoothHermite(k);
+                    float chg = CameraRigFrame.smoothHermite(convergentChargeRatio);
+                    Vec3 eye = r.eye(pt);
+                    Vec3 lookTarget = r.target(pt);
+                    Vec3 toTarget = lookTarget.subtract(eye);
+                    Vec3 aimDir = toTarget.lengthSqr() > 1.0E-4 ? toTarget.normalize() : r.flatForward(pt);
+                    Vec3 right = aimDir.cross(new Vec3(0.0, 1.0, 0.0));
+                    right = right.lengthSqr() < 0.01 ? r.flatRight(pt) : right.normalize();
+                    Vec3 up = right.cross(aimDir).normalize();
+                    double baseBack = Mth.lerp(e, -2.15, -2.45);
+                    double back = Mth.lerp(chg, baseBack, -4.15);
+                    double side = Mth.lerp(chg, Mth.lerp(e, 0.85, 0.96), 1.38);
+                    double lift = Mth.lerp(chg, Mth.lerp(e, 0.36, 0.46), 0.86);
+                    Vec3 camPos = eye.add(aimDir.scale(back)).add(right.scale(side)).add(up.scale(lift));
+                    return CameraTransform.aimAt(camPos, lookTarget, 0.0f, Mth.lerp(chg, -0.35f, -1.15f));
+                })
+                .build();
+    }
 
     /**
      * Drives the smooth continuous-channel OVER_SHOULDER camera glide for Rapid/Corrupted Barrage.

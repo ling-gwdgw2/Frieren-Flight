@@ -21,6 +21,11 @@ public class ModCinematicNetworking {
                 FlightTogglePayload.STREAM_CODEC,
                 FlightTogglePayload::handle
         );
+        registrar.playToServer(
+                ZoltraakChargeActionPayload.TYPE,
+                ZoltraakChargeActionPayload.STREAM_CODEC,
+                ZoltraakChargeActionPayload::handle
+        );
         registrar.playToClient(
                 ServerConfigSyncPayload.TYPE,
                 ServerConfigSyncPayload.STREAM_CODEC,

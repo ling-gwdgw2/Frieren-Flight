@@ -184,6 +184,23 @@ public abstract class AbstractMirrorHumanoidEntity extends AbstractSpellCastingM
                     && this.ownerPlayerUuid != null && this.ownerPlayerUuid.equals(other.ownerPlayerUuid)) {
                 return true;
             }
+            if (this.ownerPlayerUuid != null && this.level() instanceof ServerLevel sl) {
+                Entity owner = sl.getEntity(this.ownerPlayerUuid);
+                if (owner != null) {
+                    if (attacker == owner || attacker.isAlliedTo(owner) || owner.isAlliedTo(attacker)) {
+                        return true;
+                    }
+                    if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.isProtectAllies()
+                            && io.redspace.ironsspellbooks.damage.DamageSources.isFriendlyFireBetween(owner, attacker)) {
+                        return true;
+                    }
+                    if (owner instanceof net.minecraft.world.entity.player.Player op
+                            && attacker instanceof net.minecraft.world.entity.player.Player ap
+                            && !op.canHarmPlayer(ap)) {
+                        return true;
+                    }
+                }
+            }
             return false;
         }
         if (attacker instanceof SpiegelCoreEntity) {

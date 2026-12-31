@@ -1,0 +1,82 @@
+// Copyright (c) 2026 Aling7788565. All Rights Reserved.
+package com.frierenflight.zoltraakcinematic.worldgen;
+
+import com.frierenflight.zoltraakcinematic.logic.KingsTombLayout;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicWorldgen;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.Vec3i;
+import net.minecraft.util.ExtraCodecs;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadType;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacementType;
+
+import java.util.Optional;
+
+/**
+ * Forge 1.20.1 override for {@code UniqueRingPlacement} ({@code Codec}).
+ */
+public class UniqueRingPlacement extends RandomSpreadStructurePlacement {
+
+    public static final Codec<UniqueRingPlacement> CODEC = RecordCodecBuilder.create(instance ->
+            instance.group(
+                    Vec3i.offsetCodec(16).optionalFieldOf("locate_offset", Vec3i.ZERO).forGetter(p -> p.locateOffset()),
+                    FrequencyReductionMethod.CODEC.optionalFieldOf("frequency_reduction_method", FrequencyReductionMethod.DEFAULT).forGetter(p -> p.frequencyReductionMethod()),
+                    Codec.floatRange(0.0f, 1.0f).optionalFieldOf("frequency", 1.0f).forGetter(p -> p.frequency()),
+                    ExtraCodecs.NON_NEGATIVE_INT.optionalFieldOf("salt", KingsTombLayout.DEFAULT_PLACEMENT_SALT).forGetter(p -> p.salt()),
+                    ExclusionZone.CODEC.optionalFieldOf("exclusion_zone").forGetter(p -> p.exclusionZone()),
+                    Codec.intRange(256, 8000).optionalFieldOf("min_distance_blocks", KingsTombLayout.DEFAULT_MIN_SPAWN_DISTANCE).forGetter(UniqueRingPlacement::minDistanceBlocks),
+                    Codec.intRange(512, 12000).optionalFieldOf("max_distance_blocks", KingsTombLayout.DEFAULT_MAX_SPAWN_DISTANCE).forGetter(UniqueRingPlacement::maxDistanceBlocks)
+            ).apply(instance, UniqueRingPlacement::new));
+
+    private final int minDistanceBlocks;
+    private final int maxDistanceBlocks;
+
+    public UniqueRingPlacement(
+            Vec3i locateOffset,
+            FrequencyReductionMethod frequencyReductionMethod,
+            float frequency,
+            int salt,
+            Optional<ExclusionZone> exclusionZone,
+            int minDistanceBlocks,
+            int maxDistanceBlocks
+    ) {
+        super(locateOffset, frequencyReductionMethod, frequency, Math.max(0, salt), exclusionZone, 100000, 1000, RandomSpreadType.LINEAR);
+        int lo = Math.min(minDistanceBlocks, maxDistanceBlocks);
+        int hi = Math.max(minDistanceBlocks, maxDistanceBlocks);
+        this.minDistanceBlocks = Math.max(128, lo);
+        this.maxDistanceBlocks = Math.max(this.minDistanceBlocks + 16, hi);
+    }
+
+    public int minDistanceBlocks() {
+        return this.minDistanceBlocks;
+    }
+
+    public int maxDistanceBlocks() {
+        return this.maxDistanceBlocks;
+    }
+
+    public ChunkPos computeUniqueChunk(long levelSeed) {
+        KingsTombLayout.ChunkCoord cc = KingsTombLayout.computeUniqueTombChunk(
+                levelSeed, this.minDistanceBlocks, this.maxDistanceBlocks, this.salt());
+        return new ChunkPos(cc.chunkX(), cc.chunkZ());
+    }
+
+    @Override
+    public ChunkPos getPotentialStructureChunk(long seed, int regionX, int regionZ) {
+        return computeUniqueChunk(seed);
+    }
+
+    @Override
+    protected boolean isPlacementChunk(ChunkGeneratorStructureState structureState, int chunkX, int chunkZ) {
+        ChunkPos unique = computeUniqueChunk(structureState.getLevelSeed());
+        return chunkX == unique.x && chunkZ == unique.z;
+    }
+
+    @Override
+    public StructurePlacementType<?> type() {
+        return ModCinematicWorldgen.UNIQUE_RING_PLACEMENT.get();
+    }
+}

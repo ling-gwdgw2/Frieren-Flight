@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.event;
 
+import com.frierenflight.zoltraakcinematic.ZoltraakDamage;
 import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
 import com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity;
@@ -114,6 +115,31 @@ public final class DefenseBarrierInterceptor {
         );
     }
 
+    private static Vec3 resolveAttackOrigin(DamageSource source) {
+        Vec3 overrideOrigin = ZoltraakDamage.getDamageOriginOverride();
+        if (overrideOrigin != null) {
+            return overrideOrigin;
+        }
+        Vec3 from = source.getSourcePosition();
+        if (from != null) {
+            return from;
+        }
+        Entity direct = source.getDirectEntity();
+        if (direct != null) {
+            return direct.position();
+        }
+        Entity attacker = source.getEntity();
+        return attacker != null ? attacker.getEyePosition() : null;
+    }
+
+    private static float resolveBarrierDamageMultiplier(DamageSource source) {
+        Entity direct = source.getDirectEntity();
+        if (direct instanceof ZoltraakCinematicBeamEntity beam && beam.black()) {
+            return Math.max(0.001F, (float) ZoltraakCinematicConfig.getCorruptedBarrierMultiplier());
+        }
+        return 1.0F;
+    }
+
     public static float peekAbsorbableCapacity(LivingEntity target, DamageSource source) {
         if (target == null || !DefenseBarrierEntity.hasActiveBarriers(target.level()) || !shouldIntercept(source)) {
             return 0.0F;
@@ -121,20 +147,7 @@ public final class DefenseBarrierInterceptor {
 
         Entity direct = source.getDirectEntity();
         Entity attacker = source.getEntity();
-
-        if (direct == null && attacker == null && source.getSourcePosition() == null) {
-            return 0.0F;
-        }
-
-        Vec3 from = source.getSourcePosition();
-        if (from == null) {
-            if (direct != null) {
-                from = direct.position();
-            } else if (attacker != null) {
-                from = attacker.getEyePosition();
-            }
-        }
-
+        Vec3 from = resolveAttackOrigin(source);
         if (from == null) {
             return 0.0F;
         }
@@ -143,6 +156,7 @@ public final class DefenseBarrierInterceptor {
         Vec3 centerTo = target.getBoundingBox().getCenter();
         List<DefenseBarrierEntity> barriers = target.level()
                 .getEntitiesOfClass(DefenseBarrierEntity.class, new AABB(from, eyeTo).inflate(4.0));
+        float barrierMult = resolveBarrierDamageMultiplier(source);
 
         float absorbable = 0.0F;
         for (DefenseBarrierEntity barrier : barriers) {
@@ -152,7 +166,7 @@ public final class DefenseBarrierInterceptor {
                     contact = barrier.intersection(from, centerTo);
                 }
                 if (contact.isPresent()) {
-                    absorbable += Math.max(0.0F, barrier.capacity());
+                    absorbable += Math.max(0.0F, barrier.capacity()) / barrierMult;
                 }
             }
         }
@@ -171,20 +185,7 @@ public final class DefenseBarrierInterceptor {
 
         Entity direct = source.getDirectEntity();
         Entity attacker = source.getEntity();
-
-        if (direct == null && attacker == null && source.getSourcePosition() == null) {
-            return parriedAmount;
-        }
-
-        Vec3 from = source.getSourcePosition();
-        if (from == null) {
-            if (direct != null) {
-                from = direct.position();
-            } else if (attacker != null) {
-                from = attacker.getEyePosition();
-            }
-        }
-
+        Vec3 from = resolveAttackOrigin(source);
         if (from == null) {
             return parriedAmount;
         }
@@ -195,6 +196,7 @@ public final class DefenseBarrierInterceptor {
         List<DefenseBarrierEntity> barriers = target.level()
                 .getEntitiesOfClass(DefenseBarrierEntity.class, new AABB(from, eyeTo).inflate(4.0));
         barriers.sort(Comparator.comparingDouble(x -> x.position().distanceToSqr(origin)));
+        float barrierMult = resolveBarrierDamageMultiplier(source);
         float amount = parriedAmount;
 
         for (DefenseBarrierEntity barrier : barriers) {
@@ -205,7 +207,8 @@ public final class DefenseBarrierInterceptor {
                 }
 
                 if (contact.isPresent()) {
-                    amount -= barrier.absorb(amount, contact.get());
+                    float taken = barrier.absorb(amount * barrierMult, contact.get());
+                    amount -= taken / barrierMult;
                 }
 
                 if (amount <= 0.0F) {

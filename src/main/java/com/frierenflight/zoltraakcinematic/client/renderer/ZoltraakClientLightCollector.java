@@ -13,10 +13,12 @@ import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
 import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
 import com.frierenflight.zoltraakcinematic.entity.GargantuaEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity;
+import com.frierenflight.zoltraakcinematic.entity.ZoltraakChargeCircleEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakCinematicBeamEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakMode;
 import com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
 import com.frierenflight.zoltraakcinematic.logic.SpellMath;
+import com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -291,6 +293,75 @@ public final class ZoltraakClientLightCollector {
                 continue;
             }
 
+            if (entity instanceof ZoltraakChargeCircleEntity chargeCircle) {
+                if (zolGlow <= 0.005f) continue;
+                if (camPos == null) camPos = new Vec3(camX, camY, camZ);
+                float ratio = chargeCircle.getSmoothedChargeRatio(partialTick);
+                float disperseFade = 1.0f - smooth01(chargeCircle.getDisperseProgress(partialTick));
+                float introFade = smooth01(((float) chargeCircle.tickCount + partialTick) / 2.2f);
+                float circleAlpha = introFade * disperseFade;
+                if (circleAlpha <= 0.02f) continue;
+
+                Vec3 cOrigin = chargeCircle.getVisualOrigin(partialTick);
+                Vec3 cDir = chargeCircle.getVisualDirection(partialTick);
+                double dist = camPos.distanceTo(cOrigin);
+                double maxViewDist = 140.0 + 70.0 * ratio;
+                if (dist >= maxViewDist) continue;
+
+                float distFactor = ZoltraakLightBufferPacker.worldDistanceFade(dist, maxViewDist);
+                float mult = distFactor * Mth.clamp(zolGlow, 0.25f, 2.0f);
+                boolean dark = chargeCircle.isCorrupted();
+                float outerR = (float) ZoltraakChargeMath.computeCircleRadius(ratio, dark);
+                float cPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(
+                        dark ? 0.520f : 0.360f,
+                        dark ? 0.520f : 0.820f,
+                        dark ? 1.260f : 1.240f,
+                        SCRATCH_LIN_RGB
+                );
+                float powerScale = circleAlpha * (0.72f + 1.65f * ratio);
+                float cInten = Math.min(26.0f, powerScale * 0.95f * mult * cPeak);
+                float maxR = 14.0f + 26.0f * ratio;
+                double cPriority = ZoltraakLightBridge.PRIORITY_SPELL * (1.05 + 1.25 * ratio) * circleAlpha;
+                if (cInten > 1.0e-4f) {
+                    if (abiV20) {
+                        // Keep castShadow=false on the charging circle RING & SPOT (matches Regular Zoltraak's circle)
+                        // so holding RMB never triggers dual full-screen 3D voxel DDA shadow raymarches before firing.
+                        emitter.emitRing(
+                                cOrigin.x, cOrigin.y, cOrigin.z,
+                                (float) cDir.x, (float) cDir.y, (float) cDir.z,
+                                Math.max(0.65f, outerR), Math.max(0.35f, outerR * 0.56f), true, maxR,
+                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
+                                Math.min(28.0f, cInten * 1.12f), false,
+                                0.48f * circleAlpha * (0.7f + 0.8f * ratio) * distFactor, cPriority
+                        );
+                        if (chargeCircle.isCharging() && ratio > 0.10f) {
+                            float spotInten = Math.min(26.0f, (0.65f + 2.85f * ratio) * circleAlpha * mult * cPeak);
+                            emitter.emitSpot(
+                                    cOrigin.x, cOrigin.y, cOrigin.z,
+                                    (float) cDir.x, (float) cDir.y, (float) cDir.z,
+                                    16.0f + 24.0f * ratio,
+                                    14.0f + 4.0f * ratio,
+                                    32.0f + 8.0f * ratio,
+                                    SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
+                                    spotInten,
+                                    0.65f + 1.45f * ratio,
+                                    1.35f, false,
+                                    0.62f * ratio * circleAlpha * distFactor,
+                                    cPriority * 0.96
+                            );
+                        }
+                    } else {
+                        emitter.emitPoint(
+                                cOrigin.x, cOrigin.y, cOrigin.z,
+                                maxR, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2],
+                                cInten, Math.max(0.65f, 0.75f + 1.25f * ratio), false,
+                                0.48f * circleAlpha * (0.7f + 0.8f * ratio) * distFactor, cPriority
+                        );
+                    }
+                }
+                continue;
+            }
+
             if (entity instanceof ZoltraakCinematicBeamEntity beam) {
                 if (camPos == null) camPos = new Vec3(camX, camY, camZ);
                 BeamLightJob job = evalBeamJob(beam, mc, camPos, partialTick, isFirstPersonCam, zolGlow, greatGlow, true);
@@ -457,13 +528,14 @@ public final class ZoltraakClientLightCollector {
             }
 
             if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity mirror && mirror.isAlive()) {
+                if (barrierGlow <= 0.005f) continue;
                 if (camPos == null) camPos = new Vec3(camX, camY, camZ);
                 Vec3 mPos = mirror.getPosition(partialTick);
                 double mDist = camPos.distanceTo(mPos);
                 if (mDist < 72.0) {
                     float mFade = ZoltraakLightBufferPacker.worldDistanceFade(mDist, 72.0);
                     float flashBoost = mirror.getReflectFlashTicks() > 0 ? 1.55f : 1.0f;
-                    float mMult = mFade * flashBoost * Mth.clamp(qualGlow, 0.0f, 2.0f);
+                    float mMult = mFade * flashBoost * Mth.clamp(barrierGlow, 0.0f, 2.0f);
                     float mPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(0.76f * mMult, 0.62f * mMult, 1.25f * mMult, SCRATCH_LIN_RGB);
                     if (mPeak > 1.0e-4f) {
                         emitter.emitPoint(
@@ -477,24 +549,54 @@ public final class ZoltraakClientLightCollector {
                 continue;
             }
 
-            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity spiegelCore && spiegelCore.isAlive()) {
+            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity spiegelCore
+                    && (spiegelCore.isAlive() || spiegelCore.deathTime > 0)) {
                 if (camPos == null) camPos = new Vec3(camX, camY, camZ);
-                Vec3 cPos = spiegelCore.getPosition(partialTick).add(0.0, 0.95, 0.0);
+                float bob = com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.computeBobOffset(
+                        (spiegelCore.tickCount + partialTick) / 20.0f,
+                        com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.computeShatter01(spiegelCore.deathTime, partialTick)
+                );
+                Vec3 cPos = spiegelCore.getPosition(partialTick).add(0.0, com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.CRYSTAL_CENTER_Y + bob, 0.0);
                 double cDist = camPos.distanceTo(cPos);
                 if (cDist < 96.0) {
                     float cFade = ZoltraakLightBufferPacker.worldDistanceFade(cDist, 96.0);
-                    float cMult = cFade * Mth.clamp(qualGlow, 0.0f, 2.0f);
-                    float lr = (spiegelCore.isExposed() ? 1.15f : 0.72f) * cMult;
-                    float lg = (spiegelCore.isBlindspotActive() ? 0.85f : 0.34f) * cMult;
-                    float lb = 1.22f * cMult;
-                    float cPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(lr, lg, lb, SCRATCH_LIN_RGB);
-                    if (cPeak > 1.0e-4f) {
-                        emitter.emitPoint(
-                                cPos.x, cPos.y, cPos.z,
-                                spiegelCore.isExposed() ? 14.0f : 11.0f,
-                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], cPeak,
-                                0.65f, false, 0.42f * cFade, ZoltraakLightBridge.PRIORITY_SPELL + 20.0
-                        );
+                    com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.SpiegelLightSample ls =
+                            com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.evalCoreLight(
+                                    spiegelCore.isAlive(),
+                                    spiegelCore.deathTime,
+                                    partialTick,
+                                    spiegelCore.isExposed(),
+                                    spiegelCore.isBlindspotActive(),
+                                    spiegelCore.getDeflectFlashTicks(),
+                                    spiegelCore.getActiveCloneCount(),
+                                    (spiegelCore.tickCount + partialTick) / 20.0f,
+                                    qualGlow,
+                                    cFade,
+                                    ZoltraakLightBridge.PRIORITY_SPELL + 20.0
+                            );
+                    if (ls.active()) {
+                        float cPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(ls.r(), ls.g(), ls.b(), SCRATCH_LIN_RGB);
+                        if (cPeak > 1.0e-4f) {
+                            emitter.emitPoint(
+                                    cPos.x, cPos.y, cPos.z,
+                                    ls.radius(),
+                                    SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], cPeak,
+                                    ls.softRadius(), false, ls.bloomWeight(), ls.priority()
+                            );
+                            if (abiV20 && ls.emitRing()) {
+                                float ringHuePeak = ZoltraakLightBufferPacker.linearizeHuePreserving(ls.ringR(), ls.ringG(), ls.ringB(), SCRATCH_LIN_RGB);
+                                float ringRadiance = Math.min(18.0f, ringHuePeak * ls.ringIntensity());
+                                if (ringRadiance > 1.0e-4f) {
+                                    emitter.emitRing(
+                                            cPos.x, cPos.y, cPos.z,
+                                            ls.ringNx(), ls.ringNy(), ls.ringNz(),
+                                            ls.ringOuterRadius(), ls.ringInnerRadius(), true, ls.ringMaxRadius(),
+                                            SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], ringRadiance,
+                                            false, ls.bloomWeight() * 0.85f, ls.ringPriority()
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
                 continue;
@@ -676,6 +778,44 @@ public final class ZoltraakClientLightCollector {
                         );
                     }
                 }
+            }
+        }
+
+        // 3b. Spiegel Pedestal 3.0s Awakening Rituals (Water-Mirror RING + Rising Amethyst CAPSULE)
+        if (qualGlow > 0.005f) {
+            List<SpiegelPedestalRenderer.ActiveAwakenLight> awakenings = SpiegelPedestalRenderer.getActiveAwakenLights();
+            if (!awakenings.isEmpty() && camPos == null) camPos = new Vec3(camX, camY, camZ);
+            for (int i = 0; i < awakenings.size(); i++) {
+                SpiegelPedestalRenderer.ActiveAwakenLight aw = awakenings.get(i);
+                float p = Mth.clamp(aw.progress(), 0.0f, 1.0f);
+                double dist = camPos.distanceTo(aw.centerWorld());
+                if (dist >= 96.0) continue;
+                float fade = ZoltraakLightBufferPacker.worldDistanceFade(dist, 96.0) * Mth.clamp(qualGlow, 0.0f, 2.0f);
+                float peak = ZoltraakLightBufferPacker.linearizeHuePreserving(0.74f * fade, 0.88f * fade, 1.28f * fade, SCRATCH_LIN_RGB);
+                if (peak <= 1.0e-4f) continue;
+                if (abiV20) {
+                    float outerR = 0.65f + 1.50f * p;
+                    emitter.emitRing(
+                            aw.centerWorld().x, aw.centerWorld().y, aw.centerWorld().z,
+                            0.0f, 1.0f, 0.0f,
+                            outerR, outerR * 0.55f, true, 16.0f,
+                            SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], peak * (0.85f + 0.55f * p),
+                            false, 0.48f * fade, ZoltraakLightBridge.PRIORITY_SPELL + 25.0
+                    );
+                } else {
+                    emitter.emitPoint(
+                            aw.centerWorld().x, aw.centerWorld().y, aw.centerWorld().z,
+                            16.0f, SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], peak,
+                            0.9f, false, 0.48f * fade, ZoltraakLightBridge.PRIORITY_SPELL + 25.0
+                    );
+                }
+                emitter.emitCapsule(
+                        aw.centerWorld().x, aw.centerWorld().y, aw.centerWorld().z,
+                        aw.centerWorld().x, aw.centerWorld().y + 0.6 + 2.6 * p, aw.centerWorld().z,
+                        12.0f, 0.25f,
+                        SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], peak * 0.95f,
+                        false, false, 0.42f * fade, ZoltraakLightBridge.PRIORITY_SPELL + 20.0
+                );
             }
         }
 
@@ -1273,6 +1413,10 @@ public final class ZoltraakClientLightCollector {
      * sharing the exact same per-spell math as {@link #collectForBridge} (Single Source of Truth).
      */
     public static ScreenSpaceSceneBundle collectForImpactPost(Minecraft mc, Vec3 camPos, float partial) {
+        return collectForImpactPost(mc, camPos, partial, true);
+    }
+
+    public static ScreenSpaceSceneBundle collectForImpactPost(Minecraft mc, Vec3 camPos, float partial, boolean wantTerrain) {
         if (mc == null || mc.level == null) {
             return null;
         }
@@ -1297,6 +1441,41 @@ public final class ZoltraakClientLightCollector {
 
         for (Entity entity : mc.level.entitiesForRendering()) {
             if (entity == null || entity.isRemoved()) {
+                continue;
+            }
+
+            if (entity instanceof ZoltraakChargeCircleEntity chargeCircle) {
+                // Only trigger full-screen post-processing for a non-firing charge circle when terrain lighting is
+                // active (Iris/Oculus without ALB, or Vanilla worldGlow=ALWAYS); avoids 2x full-res FBO blits in
+                // Vanilla SHADERS_ONLY/OFF while holding RMB.
+                if (wantTerrain && zolGlow > 0.005f) {
+                    float ratio = chargeCircle.getSmoothedChargeRatio(partial);
+                    float disperseFade = 1.0f - smooth01(chargeCircle.getDisperseProgress(partial));
+                    float introFade = smooth01(((float) chargeCircle.tickCount + partial) / 2.2f);
+                    float circleAlpha = introFade * disperseFade;
+                    if (circleAlpha > 0.02f) {
+                        Vec3 cOrigin = chargeCircle.getVisualOrigin(partial);
+                        double dist = camPos.distanceTo(cOrigin);
+                        double maxDist = 125.0 + 55.0 * ratio;
+                        if (dist < maxDist) {
+                            float distFactor = distanceFade(dist, maxDist, 0.74, false);
+                            boolean dark = chargeCircle.isCorrupted();
+                            float power = circleAlpha * (0.68f + 1.35f * ratio);
+                            float glowMult = power * distFactor * Mth.clamp(zolGlow, 0.0f, 2.0f);
+                            double score = (power * 1.45 * zolGlow * distFactor) / Math.max(3.5, dist);
+                            if (auxPoints == null) auxPoints = new ArrayList<>(6);
+                            auxPoints.add(new AuxPointLight(
+                                    cOrigin,
+                                    13.5f + 18.5f * ratio,
+                                    (dark ? 0.52f : 0.36f) * glowMult,
+                                    (dark ? 0.52f : 0.82f) * glowMult,
+                                    (dark ? 1.26f : 1.24f) * glowMult,
+                                    (0.45f + 0.45f * ratio) * circleAlpha * distFactor,
+                                    score
+                            ));
+                        }
+                    }
+                }
                 continue;
             }
 
@@ -1325,19 +1504,55 @@ public final class ZoltraakClientLightCollector {
                 continue;
             }
 
-            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity spiegelCore && spiegelCore.isAlive()) {
-                Vec3 cPos = spiegelCore.getPosition(partial).add(0.0, 0.95, 0.0);
+            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity mirror && mirror.isAlive()) {
+                if (barrierGlow > 0.005f) {
+                    Vec3 mPos = mirror.getPosition(partial);
+                    double mDist = camPos.distanceTo(mPos);
+                    if (mDist < 72.0) {
+                        float mFade = distanceFade(mDist, 72.0, 0.75, false);
+                        float flashBoost = mirror.getReflectFlashTicks() > 0 ? 1.55f : 1.0f;
+                        float mMult = mFade * flashBoost * Mth.clamp(barrierGlow, 0.0f, 2.0f);
+                        double score = (0.85 * flashBoost * barrierGlow * mFade) / Math.max(3.5, mDist);
+                        if (auxPoints == null) auxPoints = new ArrayList<>(6);
+                        auxPoints.add(new AuxPointLight(
+                                mPos, 8.5f * flashBoost,
+                                0.76f * mMult, 0.62f * mMult, 1.25f * mMult,
+                                0.36f * mFade, score
+                        ));
+                    }
+                }
+                continue;
+            }
+
+            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity spiegelCore
+                    && (spiegelCore.isAlive() || spiegelCore.deathTime > 0)) {
+                float bob = com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.computeBobOffset(
+                        (spiegelCore.tickCount + partial) / 20.0f,
+                        com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.computeShatter01(spiegelCore.deathTime, partial)
+                );
+                Vec3 cPos = spiegelCore.getPosition(partial).add(0.0, com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.CRYSTAL_CENTER_Y + bob, 0.0);
                 double cDist = camPos.distanceTo(cPos);
                 if (cDist < 96.0) {
                     float cFade = distanceFade(cDist, 96.0, 0.72, false);
-                    float cMult = cFade * Mth.clamp(qualGlow, 0.0f, 2.0f);
-                    float lr = (spiegelCore.isExposed() ? 1.15f : 0.72f) * cMult;
-                    float lg = (spiegelCore.isBlindspotActive() ? 0.85f : 0.34f) * cMult;
-                    float lb = 1.22f * cMult;
-                    float rad = spiegelCore.isExposed() ? 14.0f : 11.0f;
-                    double score = (1.1 * qualGlow * cFade) / Math.max(4.5, cDist);
-                    if (auxPoints == null) auxPoints = new ArrayList<>(6);
-                    auxPoints.add(new AuxPointLight(cPos, rad, lr, lg, lb, 0.42f * cFade, score));
+                    com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.SpiegelLightSample ls =
+                            com.frierenflight.zoltraakcinematic.logic.SpiegelVisualMath.evalCoreLight(
+                                    spiegelCore.isAlive(),
+                                    spiegelCore.deathTime,
+                                    partial,
+                                    spiegelCore.isExposed(),
+                                    spiegelCore.isBlindspotActive(),
+                                    spiegelCore.getDeflectFlashTicks(),
+                                    spiegelCore.getActiveCloneCount(),
+                                    (spiegelCore.tickCount + partial) / 20.0f,
+                                    qualGlow,
+                                    cFade,
+                                    1.1 * qualGlow * cFade
+                            );
+                    if (ls.active()) {
+                        double score = (1.1 * qualGlow * cFade + (spiegelCore.deathTime > 0 ? 1.5 : 0.0)) / Math.max(4.5, cDist);
+                        if (auxPoints == null) auxPoints = new ArrayList<>(6);
+                        auxPoints.add(new AuxPointLight(cPos, ls.radius(), ls.r(), ls.g(), ls.b(), ls.bloomWeight(), score));
+                    }
                 }
                 continue;
             }
@@ -1389,6 +1604,23 @@ public final class ZoltraakClientLightCollector {
                 if (pillar != null && (bestSeg == null || pillar.score() > bestSeg.score())) {
                     bestSeg = pillar;
                 }
+            }
+
+            List<SpiegelPedestalRenderer.ActiveAwakenLight> awakenings = SpiegelPedestalRenderer.getActiveAwakenLights();
+            for (int i = 0; i < awakenings.size(); i++) {
+                SpiegelPedestalRenderer.ActiveAwakenLight aw = awakenings.get(i);
+                double dist = camPos.distanceTo(aw.centerWorld());
+                if (dist >= 96.0) continue;
+                float p = Mth.clamp(aw.progress(), 0.0f, 1.0f);
+                float fade = distanceFade(dist, 96.0, 0.74, false);
+                float mult = fade * (0.85f + 0.55f * p) * Mth.clamp(qualGlow, 0.0f, 2.0f);
+                double score = (1.15 * qualGlow * fade) / Math.max(4.0, dist);
+                if (auxPoints == null) auxPoints = new ArrayList<>(6);
+                auxPoints.add(new AuxPointLight(
+                        aw.centerWorld(), 14.0f + 4.0f * p,
+                        0.74f * mult, 0.88f * mult, 1.28f * mult,
+                        0.48f * fade, score
+                ));
             }
         }
 
@@ -1482,7 +1714,7 @@ public final class ZoltraakClientLightCollector {
             float shot = visualAge - 14.0f;
             chargeProg = smooth01(visualAge / 14.0f);
             float tremor = SpellMath.animeAnticipationTremor(rawAge, chargeTicks);
-            float circleAlpha = SpellMath.animeResidualCircleAlpha(rawAge, shot);
+            float circleAlpha = beam.skipMagicCircle() ? 0.0f : SpellMath.animeResidualCircleAlpha(rawAge, shot);
             circlePow = circleAlpha * (0.45f + 0.45f * chargeProg + 0.35f * tremor);
             circleOuterR = (black ? 1.85f : 1.65f) * beam.scale() * SpellMath.animeCircleSnapScale(rawAge, chargeTicks);
 
@@ -1494,14 +1726,17 @@ public final class ZoltraakClientLightCollector {
                     : 0.0f;
 
             if (beam.fired() && beam.impact()) {
-                float impDt = visualAge - beam.impactAge();
-                if (impDt >= 0.0f && impDt < ZoltraakImpactFx.IMPACT_DURATION) {
-                    float impFade = 1.0f - smooth01(impDt / ZoltraakImpactFx.IMPACT_DURATION);
-                    impactPow = (float) Math.exp(-impDt * 0.18) * impFade * 1.25f;
-                    impactProg = Mth.clamp(impDt / ZoltraakImpactFx.IMPACT_DURATION, 0.0f, 1.0f);
+                float impDt = (beam.chargeRatio() >= 0.0f)
+                        ? ((visualAge - beam.impactAge()) * beam.beamDurationScale())
+                        : (visualAge - beam.impactAge());
+                float impDur = Math.max(1.0f, beam.impactDuration());
+                if (impDt >= 0.0f && impDt < impDur) {
+                    float impFade = 1.0f - smooth01(impDt / impDur);
+                    impactPow = (float) Math.exp(-impDt * 0.18) * impFade * (beam.isChargedShot() ? (1.15f + 0.45f * beam.chargeRatio()) : 1.25f);
+                    impactProg = Mth.clamp(impDt / impDur, 0.0f, 1.0f);
                 }
             }
-            lightScale = beam.scale();
+            lightScale = beam.isChargedShot() ? Math.min(3.15f, beam.scale() * 0.72f + 0.45f) : beam.scale();
             boolean localFirst = isFirstPersonCam && mc.player != null && beam.casterId() == mc.player.getId();
             float halfW = (localFirst ? 1.12f : 1.55f) * beam.scale() * Math.max(0.18f, widthScale);
             voidCoreR = halfW * 0.30f;

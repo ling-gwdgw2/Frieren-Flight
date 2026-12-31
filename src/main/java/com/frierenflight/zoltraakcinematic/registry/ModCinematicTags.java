@@ -41,4 +41,12 @@ public final class ModCinematicTags {
         private EntityTypes() {
         }
     }
+
+    public static final class Structures {
+        public static final TagKey<net.minecraft.world.level.levelgen.structure.Structure> KINGS_TOMB =
+                TagKey.create(Registries.STRUCTURE, ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "kings_tomb"));
+
+        private Structures() {
+        }
+    }
 }

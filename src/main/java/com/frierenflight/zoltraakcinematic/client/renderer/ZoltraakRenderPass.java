@@ -99,11 +99,20 @@ public final class ZoltraakRenderPass {
 
    public static void endBatchWithBloom(MultiBufferSource buffers, RenderType type, float bloomScale, float minAlphaFloor) {
       if (buffers instanceof BufferSource bufferSource) {
-         float[] prev = beginBloomColorScale(bloomScale, minAlphaFloor);
+         float clamped = Mth.clamp(bloomScale, 0.0F, 2.0F);
+         if (Math.abs(clamped - 1.0F) <= 0.002F) {
+            bufferSource.endBatch(type);
+            return;
+         }
+         float[] cur = RenderSystem.getShaderColor();
+         float r0 = cur[0], g0 = cur[1], b0 = cur[2], a0 = cur[3];
+         float rgbMod = clamped > 1.0F ? clamped : 1.0F;
+         float alphaMod = clamped >= 1.0F ? 1.0F : Mth.clamp(Mth.lerp(clamped, minAlphaFloor, 1.0F), 0.0F, 1.0F);
+         RenderSystem.setShaderColor(r0 * rgbMod, g0 * rgbMod, b0 * rgbMod, a0 * alphaMod);
          try {
             bufferSource.endBatch(type);
          } finally {
-            restoreShaderColor(prev);
+            RenderSystem.setShaderColor(r0, g0, b0, a0);
          }
       }
    }
@@ -132,10 +141,14 @@ public final class ZoltraakRenderPass {
       inLevelRender = false;
       DRAWS.clear();
       BARRAGE_BATCH.clear();
+      ZoltraakImpactFx.resetFrameBudget();
       ZoltraakBarrageArrayRenderer.clearDeferred();
+      ZoltraakChargeCircleRenderer.clearDeferred();
       QualSealingStoneRenderer.clearDeferred();
       GargantuaPreviewRenderer.clearDeferred();
       DefenseBarrierRenderer.clearDeferred();
+      MirrorRefractionRenderer.clearDeferred();
+      SpiegelCoreRenderer.clearDeferred();
       QualBossRenderer.clearDeferred();
       ExplosionMagicRenderer.clearDeferred();
       ExplosionChargeRenderer.clearDeferred();
@@ -191,13 +204,16 @@ public final class ZoltraakRenderPass {
       }
 
       boolean hasBarrage = ZoltraakBarrageArrayRenderer.hasDeferredDraw();
+      boolean hasChargeCircle = ZoltraakChargeCircleRenderer.hasDeferredDraw();
       boolean hasSealing = QualSealingStoneRenderer.hasDeferredDraw();
       boolean hasPreview = GargantuaPreviewRenderer.hasDeferredDraw();
       boolean hasBarrier = DefenseBarrierRenderer.hasDeferredDraw();
+      boolean hasMirrorRefraction = MirrorRefractionRenderer.hasDeferredDraw();
+      boolean hasSpiegelCore = SpiegelCoreRenderer.hasDeferredDraw();
       boolean hasQual = QualBossRenderer.hasDeferredDraw();
       boolean hasExplosionCharge = ExplosionChargeRenderer.hasDeferredDraw();
       boolean hasExplosionMagic = ExplosionMagicRenderer.hasDeferredDraw();
-      if (DRAWS.isEmpty() && !hasBarrage && !hasSealing && !hasPreview && !hasBarrier && !hasQual && !hasExplosionCharge && !hasExplosionMagic) {
+      if (DRAWS.isEmpty() && !hasBarrage && !hasChargeCircle && !hasSealing && !hasPreview && !hasBarrier && !hasMirrorRefraction && !hasSpiegelCore && !hasQual && !hasExplosionCharge && !hasExplosionMagic) {
          return;
       }
 
@@ -244,6 +260,10 @@ public final class ZoltraakRenderPass {
             ZoltraakBarrageArrayRenderer.renderIrisPhase1(BUFFERS, modelView);
             BUFFERS.endBatch();
          }
+         if (hasChargeCircle) {
+            ZoltraakChargeCircleRenderer.renderIrisPhase1(BUFFERS, modelView);
+            BUFFERS.endBatch();
+         }
          if (hasSealing) {
             QualSealingStoneRenderer.renderIrisPhase1(BUFFERS, modelView);
             BUFFERS.endBatch();
@@ -254,6 +274,14 @@ public final class ZoltraakRenderPass {
          }
          if (hasBarrier) {
             DefenseBarrierRenderer.renderIrisPhase1(BUFFERS, modelView);
+            BUFFERS.endBatch();
+         }
+         if (hasMirrorRefraction) {
+            MirrorRefractionRenderer.renderIrisPhase1(BUFFERS, modelView);
+            BUFFERS.endBatch();
+         }
+         if (hasSpiegelCore) {
+            SpiegelCoreRenderer.renderIrisPhase1(BUFFERS, modelView);
             BUFFERS.endBatch();
          }
          if (hasQual) {
@@ -304,6 +332,12 @@ public final class ZoltraakRenderPass {
       u = u.lengthSqr() < 0.01 ? new Vec3(1.0, 0.0, 0.0) : u.normalize();
       Vec3 v = u.cross(dir).normalize();
 
+      ZoltraakRenderer.ChargedBeamAnchor chargedAnchor = ZoltraakRenderer.resolveChargedBeamAnchor(entity, partial, origin, dir, u, v);
+      origin = chargedAnchor.origin();
+      dir = chargedAnchor.dir();
+      u = chargedAnchor.u();
+      v = chargedAnchor.v();
+
       Vec3 relOrigin = origin.subtract(entPos);
       Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
       Vec3 camVec = camPos.subtract(origin);
@@ -323,9 +357,8 @@ public final class ZoltraakRenderPass {
          } else if (entity.mode() == ZoltraakMode.RAPID) {
             emitRapidIris(entity, partial, mat, dir, u, v, origin, camPos, camRight, camUp, buffers);
          } else {
-            emitSingleOrBlackIris(entity, partial, mc, mat, dir, u, v, side, camRight, camUp, origin, buffers);
+            emitSingleOrBlackIris(entity, partial, mc, mat, dir, u, v, side, camRight, camUp, origin, chargedAnchor, buffers);
          }
-         ZoltraakRenderTypes.endIrisBatch(buffers, ZoltraakRenderTypes.irisEmissiveTextured(ZoltraakRenderTypes.TEX_MAGIC_CIRCLE));
          ZoltraakRenderTypes.endIrisBatch(buffers, ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
       } finally {
          pose.popPose();
@@ -335,7 +368,7 @@ public final class ZoltraakRenderPass {
    private static <T extends Entity & IZoltraakVisualEntity> void emitSingleOrBlackIris(
       T entity, float partial, Minecraft mc, Matrix4f mat,
       Vec3 dir, Vec3 u, Vec3 v, Vec3 side, Vec3 camRight, Vec3 camUp,
-      Vec3 origin, MultiBufferSource.BufferSource buffers
+      Vec3 origin, ZoltraakRenderer.ChargedBeamAnchor chargedAnchor, MultiBufferSource.BufferSource buffers
    ) {
       float rawAge = entity.rawAge(partial);
       float chargeTicks = (float) entity.chargeTicks();
@@ -358,7 +391,7 @@ public final class ZoltraakRenderPass {
       Vec3 beamU = u;
       Vec3 beamV = v;
       Vec3 beamSide = side;
-      double head = (entity.fired() && shot >= 0.0F) ? Math.min(entity.length(), entity.beamFront(partial)) : 0.0;
+      double head = (entity.fired() && shot >= 0.0F) ? chargedAnchor.weldedHead(entity.beamFront(partial)) : 0.0;
       double beamHalfWidthBase = black ? 1.55 : 1.60;
       double fpMuzzleScale = entity.mode() == ZoltraakMode.SINGLE ? fpCircle.irisMuzzleSizeScale() : (first ? 0.56 : 1.0);
       if (first && entity.mode() == ZoltraakMode.SINGLE) {
@@ -370,7 +403,9 @@ public final class ZoltraakRenderPass {
          beamDir = fpFrame.beamDir();
          beamU = fpFrame.beamU();
          beamV = fpFrame.beamV();
-         head = fpFrame.beamHead();
+         if (entity.chargeRatio() < 0.0F) {
+            head = fpFrame.beamHead();
+         }
          radius *= fpFrame.circleRadiusScale();
          beamHalfWidthBase = fpFrame.beamHalfWidthBase();
          fpMuzzleScale = fpFrame.muzzleSizeScale();
@@ -391,7 +426,7 @@ public final class ZoltraakRenderPass {
       float cg = black ? 0.780F : 0.922F;
       float cb = black ? 1.000F : 0.976F;
 
-      if (circleAlpha > 0.015F) {
+      if (!entity.skipMagicCircle() && circleAlpha > 0.015F) {
          float stageT = ProceduralMagicCircleEmitter.singleStageT(rawAge, chargeTicks, shot);
          ProceduralMagicCircleEmitter.emitIris3DProxy(
             buffers, mat, circleCenter, beamDir, beamU, beamV,
@@ -405,12 +440,15 @@ public final class ZoltraakRenderPass {
       float energy = entity.fired() && shot >= 0.0F ? SpellMath.animeBeamEnergy(shot) : 0.0F;
       float muzzle = shot < 0.0F ? charge * (0.55F + 0.25F * tremor) : Math.max((float) Math.exp(-Math.max(0.0F, shot) * 0.28), energy * 0.85F);
 
-      double beamStartOffset = first ? 0.0 : (black ? 0.10 : 0.0);
+      double beamStartOffset = (first || entity.chargeRatio() >= 0.0F) ? 0.0 : (black ? 0.10 : 0.0);
       boolean hasBeam = entity.fired() && shot >= 0.0F && head > beamStartOffset + 0.08 && energy > 0.01F && widthScale > 0.005F;
       float irisMuzzleScale = entity.mode() == ZoltraakMode.SINGLE ? fpCircle.irisMuzzleAlphaScale() : 1.0F;
       boolean hasMuzzle = muzzle > 0.02F && irisMuzzleScale > 0.005F;
-      float impactDt = t - entity.impactAge();
-      boolean hasImpact = entity.fired() && entity.impact() && impactDt >= 0.0F && impactDt < 26.0F;
+      float impactDt = (entity.chargeRatio() >= 0.0F)
+         ? ((t - entity.impactAge()) * entity.beamDurationScale())
+         : (t - entity.impactAge());
+      float impactDur = entity.impactDuration();
+      boolean hasImpact = entity.fired() && entity.impact() && impactDt >= 0.0F && impactDt < impactDur;
 
       if (!hasBeam && !hasMuzzle && !hasImpact) return;
 
@@ -492,8 +530,10 @@ public final class ZoltraakRenderPass {
       }
 
       if (hasImpact) {
-         float fade = 1.0F - ease(impactDt / ZoltraakImpactFx.IMPACT_DURATION);
-         float progress = Mth.clamp(impactDt / ZoltraakImpactFx.IMPACT_DURATION, 0.0F, 1.0F);
+         float impScale = entity.impactScale();
+         float safeImpactDur = Math.max(1.0F, impactDur);
+         float fade = 1.0F - ease(impactDt / safeImpactDur);
+         float progress = Mth.clamp(impactDt / safeImpactDur, 0.0F, 1.0F);
          float flash = (float) Math.exp(-impactDt * 0.22) * fade;
          float domeBloom = fade * (float) Math.exp(-progress * 2.15);
          if (flash > 0.015F || domeBloom > 0.015F) {
@@ -504,12 +544,12 @@ public final class ZoltraakRenderPass {
             Vec3 iv = normal.cross(iu).normalize();
 
             // A. Ground supersonic crater shockwave ring
-            double ringR = (2.4 + Math.pow(progress, 0.52) * 5.6) * entity.scale();
+            double ringR = (2.4 + Math.pow(progress, 0.52) * 5.6) * impScale;
             if (flash > 0.015F) {
                float fg = irisFadeGuard(flash);
                emitFeatheredRing(
                   quadVc, mat, center, iu, iv,
-                  Math.max(0.25, ringR - 1.15 * entity.scale()), ringR, ringR + 1.55 * entity.scale(), 28,
+                  Math.max(0.25, ringR - 1.15 * impScale), ringR, ringR + 1.55 * impScale, 28,
                   cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.72F, 0.0F, 0.76F)
                );
             }
@@ -517,11 +557,11 @@ public final class ZoltraakRenderPass {
             // B. Upright supersonic dome silhouette bloom halo matching ZoltraakImpactFx outerR
             if (domeBloom > 0.018F) {
                float dg = irisFadeGuard(domeBloom);
-               double domeR = (2.4 + Math.pow(progress, 0.48) * 9.8) * entity.scale();
+               double domeR = (2.4 + Math.pow(progress, 0.48) * 9.8) * impScale;
                Vec3 domeHaloCenter = center.add(normal.scale(domeR * 0.16));
                emitFeatheredRing(
                   quadVc, mat, domeHaloCenter, camRight, camUp,
-                  Math.max(0.4, domeR - 1.10 * entity.scale()), domeR, domeR + 1.30 * entity.scale(), 28,
+                  Math.max(0.4, domeR - 1.10 * impScale), domeR, domeR + 1.30 * impScale, 28,
                   cr * dg, cg * dg, cb * dg, Mth.clamp(domeBloom * 0.46F, 0.0F, 0.54F)
                );
             }
@@ -529,13 +569,13 @@ public final class ZoltraakRenderPass {
             // C. Core plasma eruption HDR starburst
             if (flash > 0.02F) {
                float fg = irisFadeGuard(flash);
-               Vec3 flashPos = center.add(normal.scale(0.32 * entity.scale()));
+               Vec3 flashPos = center.add(normal.scale(0.32 * impScale));
                emitFeatheredStarBurst(
-                  quadVc, mat, flashPos, camRight, camUp, (3.2 + impactDt * 0.16) * entity.scale(),
+                  quadVc, mat, flashPos, camRight, camUp, (3.2 + impactDt * 0.16) * impScale,
                   cr * fg, cg * fg, cb * fg, Mth.clamp(flash * 0.68F, 0.0F, 0.72F)
                );
                emitFeatheredStarBurst(
-                  quadVc, mat, flashPos, camRight, camUp, (1.6 + impactDt * 0.07) * entity.scale(),
+                  quadVc, mat, flashPos, camRight, camUp, (1.6 + impactDt * 0.07) * impScale,
                   (black ? 0.76F : 0.86F) * fg, (black ? 0.92F : 0.98F) * fg, 1.00F * fg, Mth.clamp(flash * 0.78F, 0.0F, 0.82F)
                );
             }
@@ -1192,6 +1232,37 @@ public final class ZoltraakRenderPass {
       }
    }
 
+   private static final double[] RING28_COS = buildCircleCos(28);
+   private static final double[] RING28_SIN = buildCircleSin(28);
+   private static final double[] RING24_COS = buildCircleCos(24);
+   private static final double[] RING24_SIN = buildCircleSin(24);
+   private static final double[] RING20_COS = buildCircleCos(20);
+   private static final double[] RING20_SIN = buildCircleSin(20);
+   private static final double[] RING16_COS = buildCircleCos(16);
+   private static final double[] RING16_SIN = buildCircleSin(16);
+   private static final double[] STAR12_COS = buildCircleCos(12);
+   private static final double[] STAR12_SIN = buildCircleSin(12);
+   private static final double[] STAR8_COS = buildCircleCos(8);
+   private static final double[] STAR8_SIN = buildCircleSin(8);
+   private static final double[] STAR6_COS = buildCircleCos(6);
+   private static final double[] STAR6_SIN = buildCircleSin(6);
+
+   private static double[] buildCircleCos(int n) {
+      double[] arr = new double[n + 1];
+      for (int i = 0; i <= n; i++) {
+         arr[i] = Math.cos((i * Math.PI * 2.0) / n);
+      }
+      return arr;
+   }
+
+   private static double[] buildCircleSin(int n) {
+      double[] arr = new double[n + 1];
+      for (int i = 0; i <= n; i++) {
+         arr[i] = Math.sin((i * Math.PI * 2.0) / n);
+      }
+      return arr;
+   }
+
    public static void emitFeatheredRing(
       VertexConsumer vc, Matrix4f mat, Vec3 center, Vec3 uAxis, Vec3 vAxis,
       double innerR, double midR, double outerR, int segments,
@@ -1199,30 +1270,59 @@ public final class ZoltraakRenderPass {
    ) {
       boolean hasInner = midR > innerR + 1.0E-4;
       boolean hasOuter = outerR > midR + 1.0E-4;
+      if (!hasInner && !hasOuter || segments <= 0) {
+         return;
+      }
+      double[] cosLut = null;
+      double[] sinLut = null;
+      if (segments == 28) { cosLut = RING28_COS; sinLut = RING28_SIN; }
+      else if (segments == 24) { cosLut = RING24_COS; sinLut = RING24_SIN; }
+      else if (segments == 20) { cosLut = RING20_COS; sinLut = RING20_SIN; }
+      else if (segments == 16) { cosLut = RING16_COS; sinLut = RING16_SIN; }
+
+      double cx = center.x, cy = center.y, cz = center.z;
+      double ux = uAxis.x, uy = uAxis.y, uz = uAxis.z;
+      double vx = vAxis.x, vy = vAxis.y, vz = vAxis.z;
+
+      double c1 = cosLut != null ? cosLut[0] : 1.0;
+      double s1 = sinLut != null ? sinLut[0] : 0.0;
+      double d1x = ux * c1 + vx * s1;
+      double d1y = uy * c1 + vy * s1;
+      double d1z = uz * c1 + vz * s1;
+
       for (int i = 0; i < segments; i++) {
-         double th1 = (i * Math.PI * 2.0) / segments;
-         double th2 = ((i + 1) * Math.PI * 2.0) / segments;
-         Vec3 d1 = uAxis.scale(Math.cos(th1)).add(vAxis.scale(Math.sin(th1)));
-         Vec3 d2 = uAxis.scale(Math.cos(th2)).add(vAxis.scale(Math.sin(th2)));
-         Vec3 m1 = center.add(d1.scale(midR));
-         Vec3 m2 = center.add(d2.scale(midR));
+         double c2;
+         double s2;
+         if (cosLut != null) {
+            c2 = cosLut[i + 1];
+            s2 = sinLut[i + 1];
+         } else {
+            double th2 = ((i + 1) * Math.PI * 2.0) / segments;
+            c2 = Math.cos(th2);
+            s2 = Math.sin(th2);
+         }
+         double d2x = ux * c2 + vx * s2;
+         double d2y = uy * c2 + vy * s2;
+         double d2z = uz * c2 + vz * s2;
+
+         double m1x = cx + d1x * midR, m1y = cy + d1y * midR, m1z = cz + d1z * midR;
+         double m2x = cx + d2x * midR, m2y = cy + d2y * midR, m2z = cz + d2z * midR;
 
          if (hasInner) {
-            Vec3 i1 = center.add(d1.scale(innerR));
-            Vec3 i2 = center.add(d2.scale(innerR));
-            addColorVertex(vc, mat, i1, 0.0F, 0.0F, 0.0F, 0.0F);
-            addColorVertex(vc, mat, m1, r, g, b, a);
-            addColorVertex(vc, mat, m2, r, g, b, a);
-            addColorVertex(vc, mat, i2, 0.0F, 0.0F, 0.0F, 0.0F);
+            addColorVertex(vc, mat, cx + d1x * innerR, cy + d1y * innerR, cz + d1z * innerR, 0.0F, 0.0F, 0.0F, 0.0F);
+            addColorVertex(vc, mat, m1x, m1y, m1z, r, g, b, a);
+            addColorVertex(vc, mat, m2x, m2y, m2z, r, g, b, a);
+            addColorVertex(vc, mat, cx + d2x * innerR, cy + d2y * innerR, cz + d2z * innerR, 0.0F, 0.0F, 0.0F, 0.0F);
          }
          if (hasOuter) {
-            Vec3 o1 = center.add(d1.scale(outerR));
-            Vec3 o2 = center.add(d2.scale(outerR));
-            addColorVertex(vc, mat, m1, r, g, b, a);
-            addColorVertex(vc, mat, o1, 0.0F, 0.0F, 0.0F, 0.0F);
-            addColorVertex(vc, mat, o2, 0.0F, 0.0F, 0.0F, 0.0F);
-            addColorVertex(vc, mat, m2, r, g, b, a);
+            addColorVertex(vc, mat, m1x, m1y, m1z, r, g, b, a);
+            addColorVertex(vc, mat, cx + d1x * outerR, cy + d1y * outerR, cz + d1z * outerR, 0.0F, 0.0F, 0.0F, 0.0F);
+            addColorVertex(vc, mat, cx + d2x * outerR, cy + d2y * outerR, cz + d2z * outerR, 0.0F, 0.0F, 0.0F, 0.0F);
+            addColorVertex(vc, mat, m2x, m2y, m2z, r, g, b, a);
          }
+         d1x = d2x;
+         d1y = d2y;
+         d1z = d2z;
       }
    }
 
@@ -1230,16 +1330,51 @@ public final class ZoltraakRenderPass {
       VertexConsumer vc, Matrix4f mat, Vec3 center, Vec3 right, Vec3 up,
       double radius, float r, float g, float b, float a
    ) {
-      int segments = 12;
-      for (int i = 0; i < segments; i++) {
-         double th1 = (i * Math.PI * 2.0) / segments;
-         double th2 = ((i + 1) * Math.PI * 2.0) / segments;
-         Vec3 p1 = center.add(right.scale(Math.cos(th1) * radius)).add(up.scale(Math.sin(th1) * radius));
-         Vec3 p2 = center.add(right.scale(Math.cos(th2) * radius)).add(up.scale(Math.sin(th2) * radius));
-         addColorVertex(vc, mat, center, r, g, b, a);
-         addColorVertex(vc, mat, p1, 0.0F, 0.0F, 0.0F, 0.0F);
-         addColorVertex(vc, mat, p2, 0.0F, 0.0F, 0.0F, 0.0F);
-         addColorVertex(vc, mat, center, r, g, b, a);
+      emitFeatheredStarBurstRaw(vc, mat, center.x, center.y, center.z, right.x, right.y, right.z, up.x, up.y, up.z, radius, 12, r, g, b, a);
+   }
+
+   public static void emitFeatheredStarBurst(
+      VertexConsumer vc, Matrix4f mat, Vec3 center, Vec3 right, Vec3 up,
+      double radius, int segments, float r, float g, float b, float a
+   ) {
+      emitFeatheredStarBurstRaw(vc, mat, center.x, center.y, center.z, right.x, right.y, right.z, up.x, up.y, up.z, radius, segments, r, g, b, a);
+   }
+
+   public static void emitFeatheredStarBurstRaw(
+      VertexConsumer vc, Matrix4f mat,
+      double cx, double cy, double cz,
+      double rx, double ry, double rz,
+      double ux, double uy, double uz,
+      double radius, int segments, float r, float g, float b, float a
+   ) {
+      double[] cosLut;
+      double[] sinLut;
+      int segs;
+      if (segments <= 6) {
+         segs = 6; cosLut = STAR6_COS; sinLut = STAR6_SIN;
+      } else if (segments <= 8) {
+         segs = 8; cosLut = STAR8_COS; sinLut = STAR8_SIN;
+      } else {
+         segs = 12; cosLut = STAR12_COS; sinLut = STAR12_SIN;
+      }
+      double rrx = rx * radius, rry = ry * radius, rrz = rz * radius;
+      double rux = ux * radius, ruy = uy * radius, ruz = uz * radius;
+      double p1x = cx + rrx * cosLut[0] + rux * sinLut[0];
+      double p1y = cy + rry * cosLut[0] + ruy * sinLut[0];
+      double p1z = cz + rrz * cosLut[0] + ruz * sinLut[0];
+      for (int i = 0; i < segs; i++) {
+         double c2 = cosLut[i + 1];
+         double s2 = sinLut[i + 1];
+         double p2x = cx + rrx * c2 + rux * s2;
+         double p2y = cy + rry * c2 + ruy * s2;
+         double p2z = cz + rrz * c2 + ruz * s2;
+         addColorVertex(vc, mat, cx, cy, cz, r, g, b, a);
+         addColorVertex(vc, mat, p1x, p1y, p1z, 0.0F, 0.0F, 0.0F, 0.0F);
+         addColorVertex(vc, mat, p2x, p2y, p2z, 0.0F, 0.0F, 0.0F, 0.0F);
+         addColorVertex(vc, mat, cx, cy, cz, r, g, b, a);
+         p1x = p2x;
+         p1y = p2y;
+         p1z = p2z;
       }
    }
 
@@ -1275,19 +1410,26 @@ public final class ZoltraakRenderPass {
       );
 
       public static FirstPersonCircleView resolve(IZoltraakVisualEntity entity) {
+         if (entity.mode() != ZoltraakMode.SINGLE) {
+            return INACTIVE;
+         }
+         return resolveForOwner(entity.casterId(), entity.length());
+      }
+
+      public static FirstPersonCircleView resolveForOwner(int ownerId, double reachEstimate) {
          Minecraft mc = Minecraft.getInstance();
          boolean first = mc.player != null
             && mc.options != null
-            && entity.casterId() == mc.player.getId()
+            && ownerId == mc.player.getId()
             && mc.getCameraEntity() == mc.player
             && mc.options.getCameraType().isFirstPerson()
             && !CinematicRigController.isPlaying();
-         if (!first || entity.mode() != ZoltraakMode.SINGLE) {
+         if (!first) {
             return INACTIVE;
          }
 
          String viewMode = ZoltraakCinematicClientConfig.getCircleView();
-         double safeLength = Math.max(0.25, entity.length());
+         double safeLength = Math.max(0.25, reachEstimate);
          if ("FULL".equals(viewMode)) {
             return new FirstPersonCircleView(
                false, true, "FULL", 1.0F, Math.min(0.70, Math.max(0.15, safeLength * 0.45)), 0.75,
@@ -1490,8 +1632,12 @@ public final class ZoltraakRenderPass {
    }
 
    public static void addProxyVertex(VertexConsumer vc, Matrix4f mat, Vec3 p, float u, float v, float r, float g, float b, float a, float nx, float ny, float nz) {
+      addProxyVertex(vc, mat, p.x, p.y, p.z, u, v, r, g, b, a, nx, ny, nz);
+   }
+
+   public static void addProxyVertex(VertexConsumer vc, Matrix4f mat, double x, double y, double z, float u, float v, float r, float g, float b, float a, float nx, float ny, float nz) {
       float scaledA = Mth.clamp(a * activeIrisBloomScale, 0.0F, 1.0F);
-      vc.addVertex(mat, (float) p.x, (float) p.y, (float) p.z).setColor(r, g, b, scaledA).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(nx, ny, nz);
+      vc.addVertex(mat, (float) x, (float) y, (float) z).setColor(r, g, b, scaledA).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(nx, ny, nz);
    }
 
    public static void finish() {
@@ -1501,20 +1647,26 @@ public final class ZoltraakRenderPass {
          GargantuaPostProcessor.renderDeferredIrisPass();
 
          boolean hasBarrageDeferred = ZoltraakBarrageArrayRenderer.hasDeferredDraw();
+         boolean hasChargeCircleDeferred = ZoltraakChargeCircleRenderer.hasDeferredDraw();
          boolean hasSealingDeferred = QualSealingStoneRenderer.hasDeferredDraw();
          boolean hasGargantuaPreviewDeferred = GargantuaPreviewRenderer.hasDeferredDraw();
          boolean hasBarrierDeferred = DefenseBarrierRenderer.hasDeferredDraw();
+         boolean hasMirrorRefractionDeferred = MirrorRefractionRenderer.hasDeferredDraw();
+         boolean hasSpiegelCoreDeferred = SpiegelCoreRenderer.hasDeferredDraw();
          boolean hasQualVfxDeferred = QualBossRenderer.hasDeferredDraw();
          boolean hasExplosionChargeDeferred = ExplosionChargeRenderer.hasDeferredDraw();
          boolean hasExplosionMagicDeferred = ExplosionMagicRenderer.hasDeferredDraw();
-         if (!DRAWS.isEmpty() || hasBarrageDeferred || hasSealingDeferred || hasGargantuaPreviewDeferred || hasBarrierDeferred || hasQualVfxDeferred || hasExplosionChargeDeferred || hasExplosionMagicDeferred) {
+         if (!DRAWS.isEmpty() || hasBarrageDeferred || hasChargeCircleDeferred || hasSealingDeferred || hasGargantuaPreviewDeferred || hasBarrierDeferred || hasMirrorRefractionDeferred || hasSpiegelCoreDeferred || hasQualVfxDeferred || hasExplosionChargeDeferred || hasExplosionMagicDeferred) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null) {
                DRAWS.clear();
                ZoltraakBarrageArrayRenderer.clearDeferred();
+               ZoltraakChargeCircleRenderer.clearDeferred();
                QualSealingStoneRenderer.clearDeferred();
                GargantuaPreviewRenderer.clearDeferred();
                DefenseBarrierRenderer.clearDeferred();
+               MirrorRefractionRenderer.clearDeferred();
+               SpiegelCoreRenderer.clearDeferred();
                QualBossRenderer.clearDeferred();
                ExplosionMagicRenderer.clearDeferred();
                ExplosionChargeRenderer.clearDeferred();
@@ -1579,6 +1731,10 @@ public final class ZoltraakRenderPass {
                      ZoltraakBarrageArrayRenderer.renderDeferred(BUFFERS, modelView);
                   }
 
+                  if (hasChargeCircleDeferred) {
+                     ZoltraakChargeCircleRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
                   if (hasSealingDeferred) {
                      QualSealingStoneRenderer.renderDeferred(BUFFERS, modelView);
                   }
@@ -1589,6 +1745,14 @@ public final class ZoltraakRenderPass {
 
                   if (hasBarrierDeferred) {
                      DefenseBarrierRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  if (hasMirrorRefractionDeferred) {
+                     MirrorRefractionRenderer.renderDeferred(BUFFERS, modelView);
+                  }
+
+                  if (hasSpiegelCoreDeferred) {
+                     SpiegelCoreRenderer.renderDeferred(BUFFERS, modelView);
                   }
 
                   if (hasQualVfxDeferred) {
@@ -1609,9 +1773,12 @@ public final class ZoltraakRenderPass {
                   DRAWS.clear();
                   BARRAGE_BATCH.clear();
                   ZoltraakBarrageArrayRenderer.clearDeferred();
+                  ZoltraakChargeCircleRenderer.clearDeferred();
                   QualSealingStoneRenderer.clearDeferred();
                   GargantuaPreviewRenderer.clearDeferred();
                   DefenseBarrierRenderer.clearDeferred();
+                  MirrorRefractionRenderer.clearDeferred();
+                  SpiegelCoreRenderer.clearDeferred();
                   QualBossRenderer.clearDeferred();
                   ExplosionMagicRenderer.clearDeferred();
                   ExplosionChargeRenderer.clearDeferred();

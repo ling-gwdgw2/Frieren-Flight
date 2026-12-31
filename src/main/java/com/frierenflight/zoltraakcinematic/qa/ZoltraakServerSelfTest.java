@@ -8,6 +8,7 @@ import com.frierenflight.zoltraakcinematic.api.event.DefenseBarrierBreakEvent;
 import com.frierenflight.zoltraakcinematic.api.event.ExplosionDetonateEvent;
 import com.frierenflight.zoltraakcinematic.api.event.FlightManaDrainEvent;
 import com.frierenflight.zoltraakcinematic.api.event.GargantuaDetonateEvent;
+import com.frierenflight.zoltraakcinematic.api.event.KingsVaultUnlockEvent;
 import com.frierenflight.zoltraakcinematic.api.event.MirrorRefractionReflectEvent;
 import com.frierenflight.zoltraakcinematic.api.event.QualPhaseChangeEvent;
 import com.frierenflight.zoltraakcinematic.api.event.QualUnsealEvent;
@@ -15,8 +16,12 @@ import com.frierenflight.zoltraakcinematic.api.event.SpiegelAwakenEvent;
 import com.frierenflight.zoltraakcinematic.api.event.SpiegelCloneSpawnEvent;
 import com.frierenflight.zoltraakcinematic.api.event.SpiegelCoreShatterEvent;
 import com.frierenflight.zoltraakcinematic.api.event.ZoltraakBeamImpactEvent;
+import com.frierenflight.zoltraakcinematic.block.KingsVaultDoorBlock;
+import com.frierenflight.zoltraakcinematic.block.KingsVaultDoorHelper;
 import com.frierenflight.zoltraakcinematic.block.QualUnsealHelper;
+import com.frierenflight.zoltraakcinematic.block.SpiegelPedestalBlock;
 import com.frierenflight.zoltraakcinematic.block.SpiegelPedestalHelper;
+import com.frierenflight.zoltraakcinematic.block.entity.KingsVaultDoorBlockEntity;
 import com.frierenflight.zoltraakcinematic.block.entity.QualSealingStoneBlockEntity;
 import com.frierenflight.zoltraakcinematic.block.entity.SpiegelPedestalBlockEntity;
 import com.frierenflight.zoltraakcinematic.compat.IronsSpellSnapshotProvider;
@@ -25,6 +30,7 @@ import com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity;
 import com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity;
 import com.frierenflight.zoltraakcinematic.entity.GargantuaEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity;
+import com.frierenflight.zoltraakcinematic.entity.ZoltraakChargeCircleEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakCinematicBeamEntity;
 import com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
 import com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity;
@@ -33,6 +39,7 @@ import com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity
 import com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity;
 import com.frierenflight.zoltraakcinematic.event.DefenseBarrierInterceptor;
 import com.frierenflight.zoltraakcinematic.event.SpiegelEvents;
+import com.frierenflight.zoltraakcinematic.event.ZoltraakChargeEvents;
 import com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem;
 import com.frierenflight.zoltraakcinematic.item.FirstClassPrivilegeItem;
 import com.frierenflight.zoltraakcinematic.logic.MirrorCloneProfile;
@@ -44,16 +51,21 @@ import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicItems;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSpells;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicTags;
+import com.frierenflight.zoltraakcinematic.spell.ConvergentZoltraakSpell;
 import com.frierenflight.zoltraakcinematic.spell.ExplosionSpell;
 import com.frierenflight.zoltraakcinematic.spell.GargantuaSpell;
 import com.frierenflight.zoltraakcinematic.spell.ZoltraakCinematicSpell;
 import io.redspace.ironsspellbooks.api.config.SpellConfigManager;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
+import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
+import io.redspace.ironsspellbooks.api.spells.CastSource;
 import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
 import io.redspace.ironsspellbooks.api.spells.SpellData;
+import io.redspace.ironsspellbooks.api.spells.SpellRarity;
 import io.redspace.ironsspellbooks.gui.inscription_table.InscriptionTableMenu;
 import io.redspace.ironsspellbooks.registries.ItemRegistry;
 import net.minecraft.world.inventory.ContainerLevelAccess;
@@ -104,7 +116,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Automated Live-Server QA & Stress Harness for NeoForge 1.21.1 and Forge 1.20.1.
  *
- * Driven by {@code /zoltraak selftest} (9 end-to-end ServerLevel functional integration cases)
+ * Driven by {@code /zoltraak selftest} (14 end-to-end ServerLevel functional integration cases)
  * and {@code /zoltraak stress <standard|raid>} (200-tick multi-entity MSPT & cleanup benchmark).
  * Emits structured {@code [ZOLTRAAK-QA]} log markers parsed by {@code tools/run_server_test.py}.
  */
@@ -309,7 +321,7 @@ public final class ZoltraakServerSelfTest {
             this.savedMobGriefing = this.level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
         }
 
-        private void assertAirVolume(BlockPos min, BlockPos max) {
+        void assertAirVolume(BlockPos min, BlockPos max) {
             BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
             for (int x = min.getX(); x <= max.getX(); x++) {
                 for (int y = min.getY(); y <= max.getY(); y++) {
@@ -530,20 +542,21 @@ public final class ZoltraakServerSelfTest {
     }
 
     // =========================================================================
-    // Functional Integration Suite: /zoltraak selftest (11 Live Server Cases)
+    // Functional Integration Suite: /zoltraak selftest (14 Live Server Cases)
     // =========================================================================
     private static final class SelfTestSession extends ActiveSession {
-        private static final int TOTAL_CASES = 11;
+        private static final int TOTAL_CASES = 14;
         private int stage = 0;
         private int waitTicks = 0;
         private int passed = 0;
         private int failed = 0;
 
-        // Multi-tick state for async cases 4, 5, 6, 8
+        // Multi-tick state for async cases 4, 5, 6, 8, 14
         private BeamTestState beamState;
         private ExplosionTestState explosionState;
         private GargantuaTestState gargantuaState;
         private QualTestState qualState;
+        private ConvergentTestState convergentState;
 
         SelfTestSession(CommandSourceStack source, ServerLevel level) {
             super(source, level);
@@ -609,11 +622,17 @@ public final class ZoltraakServerSelfTest {
                 case 10:
                     runSyncCase("spiegel_phase_b_spells_and_relic", () -> testSpiegelPhaseBSpellsAndRelic(server));
                     this.stage = 11;
-                    emit(this.source, "SELFTEST_COMPLETE passed=" + this.passed
-                            + " failed=" + this.failed
-                            + " total=" + TOTAL_CASES
-                            + " status=" + (this.failed == 0 ? "PASS" : "FAIL"));
-                    return true;
+                    return false;
+                case 11:
+                    runSyncCase("spiegel_phase_c_d_live_hooks", () -> testSpiegelPhaseCDLiveHooks(server));
+                    this.stage = 12;
+                    return false;
+                case 12:
+                    runSyncCase("kings_tomb_worldgen_and_vault_door", () -> testKingsTombWorldgenAndVaultDoor(server));
+                    this.stage = 13;
+                    return false;
+                case 13:
+                    return tickConvergentCase(server);
                 default:
                     return true;
             }
@@ -658,6 +677,12 @@ public final class ZoltraakServerSelfTest {
             ResourceLocation qualLoot = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "entities/qual_boss");
             check(Services.PLATFORM.hasLootTable(server, qualLoot),
                     "Missing or empty loot table " + qualLoot);
+            ResourceLocation tombAnteLoot = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "chests/kings_tomb_antechamber");
+            check(Services.PLATFORM.hasLootTable(server, tombAnteLoot),
+                    "Missing or empty chest loot table " + tombAnteLoot);
+            ResourceLocation tombTreasLoot = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "chests/kings_tomb_treasury");
+            check(Services.PLATFORM.hasLootTable(server, tombTreasLoot),
+                    "Missing or empty chest loot table " + tombTreasLoot);
 
             // Verify custom Scroll Forge focus tags (Tier 1 Arcane Mana Crystal / Tier 3 Singularity Shard)
             Registry<Item> itemReg = server.registryAccess().registryOrThrow(Registries.ITEM);
@@ -687,6 +712,8 @@ public final class ZoltraakServerSelfTest {
             assertSpellRules(ModCinematicSpells.CORRUPTED_BARRAGE.get(), false, false);
             assertSpellRules(ModCinematicSpells.EXPLOSION.get(), false, false);
             assertSpellRules(ModCinematicSpells.GARGANTUA.get(), false, true);
+            assertSpellRules(ModCinematicSpells.MIRROR_REFRACTION.get(), false, false);
+            assertSpellRules(ModCinematicSpells.MIRROR_CLONE.get(), false, false);
 
             // Verify dedicated bound scroll items & crafting recipes produce Inscription Table-compatible irons_spellbooks:scroll stacks
             SelfTestPlayerHandle scrollTester = Services.PLATFORM.createSelfTestPlayer(
@@ -1911,6 +1938,801 @@ public final class ZoltraakServerSelfTest {
             }
             SpiegelEvents.clearPlayerMirrorClone(this.level, p.getUUID(), true);
             attacker.discard();
+        }
+
+        // Case 12: Spiegel Phase C & D Live Hooks (6 Spiegel SoundEvents, GeoEntity + ServerBossEvent,
+        // 3-State Pedestal Awakening/Dormant/Crystal-Recharge Cycle, and Live Beam Reflection + Bounce Cap)
+        private void testSpiegelPhaseCDLiveHooks(MinecraftServer server) {
+            // 1. Verify all 6 Phase C Spiegel/Mirror SoundEvents resolve cleanly on Dedicated Server
+            net.minecraft.sounds.SoundEvent[] spiegelSounds = {
+                    ModCinematicSounds.SPIEGEL_AWAKEN.get(),
+                    ModCinematicSounds.SPIEGEL_SHIELD_DEFLECT.get(),
+                    ModCinematicSounds.SPIEGEL_BLINDSPOT_CHIME.get(),
+                    ModCinematicSounds.SPIEGEL_CORE_SHATTER.get(),
+                    ModCinematicSounds.MIRROR_REFRACTION_CAST.get(),
+                    ModCinematicSounds.MIRROR_CLONE_SWAP.get()
+            };
+            String[] expectedSoundPaths = {
+                    "spiegel_awaken",
+                    "spiegel_shield_deflect",
+                    "spiegel_blindspot_chime",
+                    "spiegel_core_shatter",
+                    "mirror_refraction_cast",
+                    "mirror_clone_swap"
+            };
+            for (int i = 0; i < spiegelSounds.length; i++) {
+                check(spiegelSounds[i] != null, "Missing SoundEvent for " + expectedSoundPaths[i]);
+                ResourceLocation loc = spiegelSounds[i].getLocation();
+                check(ZoltraakCinematicMod.MODID.equals(loc.getNamespace())
+                                && expectedSoundPaths[i].equals(loc.getPath()),
+                        "Unexpected SoundEvent ID: " + loc + " (expected " + expectedSoundPaths[i] + ")");
+            }
+
+            // 2. Verify SpiegelPedestalBlock full 3-state cycle: SEALED(0) -> 60t Awakening -> ACTIVE(1)
+            //    -> Core GeoEntity + ServerBossEvent -> Shatter -> DORMANT(2) -> ArcaneManaCrystal Recharge -> SEALED(0)
+            SelfTestPlayerHandle handle = Services.PLATFORM.createSelfTestPlayer(
+                    this.level, UUID.randomUUID(), "ZoltraakQaSpiegelCD");
+            ServerPlayer p = handle.player();
+            handle.setCreativeMode().accept(false);
+            p.setPos(this.arenaOrigin.getX() + 0.5, this.arenaOrigin.getY() + 2.0, this.arenaOrigin.getZ() - 10.0);
+
+            BlockPos pedPos = this.arenaOrigin.offset(0, 0, -12);
+            setTempBlock(pedPos, ModCinematicBlocks.SPIEGEL_PEDESTAL.get().defaultBlockState());
+            check(this.level.getBlockState(pedPos).getValue(SpiegelPedestalBlock.STATE) == SpiegelPedestalHelper.STATE_SEALED,
+                    "Fresh SpiegelPedestalBlock must start in STATE_SEALED (0)");
+            BlockEntity be = this.level.getBlockEntity(pedPos);
+            check(be instanceof SpiegelPedestalBlockEntity, "SpiegelPedestalBlock must host SpiegelPedestalBlockEntity");
+            SpiegelPedestalBlockEntity tile = (SpiegelPedestalBlockEntity) be;
+
+            int baseCores = SpiegelEvents.countActiveCores(this.level);
+            boolean started = SpiegelPedestalHelper.handleInteract(this.level, pedPos, p, ItemStack.EMPTY, tile);
+            check(started && tile.isAwakening(), "SpiegelPedestalHelper.handleInteract must start 60t awakening ritual");
+
+            for (int t = 0; t < SpiegelPedestalHelper.TOTAL_AWAKEN_TICKS; t++) {
+                SpiegelPedestalHelper.serverTick(this.level, pedPos, this.level.getBlockState(pedPos), tile);
+            }
+            check(!tile.isAwakening() && tile.getPedestalState() == SpiegelPedestalHelper.STATE_ACTIVE,
+                    "Pedestal must enter STATE_ACTIVE after 60t ritual, got " + tile.getPedestalState());
+            check(this.level.getBlockState(pedPos).getValue(SpiegelPedestalBlock.STATE) == SpiegelPedestalHelper.STATE_ACTIVE,
+                    "SpiegelPedestalBlock blockstate must sync to state=1 (ACTIVE)");
+            check(tile.getActiveCoreUuid() != null, "Active pedestal must record spawned SpiegelCore UUID");
+
+            Entity spawnedEnt = this.level.getEntity(tile.getActiveCoreUuid());
+            check(spawnedEnt instanceof SpiegelCoreEntity, "Active pedestal must spawn a live SpiegelCoreEntity");
+            SpiegelCoreEntity spawnedCore = track((SpiegelCoreEntity) spawnedEnt);
+            // Track any linked FrierenEchoEntity or MirrorCloneEntity spawned during awakening so exceptions leak nothing
+            net.minecraft.world.phys.AABB spiegelArenaBox = new net.minecraft.world.phys.AABB(pedPos).inflate(40.0d);
+            for (Entity helper : this.level.getEntitiesOfClass(Entity.class, spiegelArenaBox,
+                    e -> e instanceof FrierenEchoEntity || e instanceof MirrorCloneEntity)) {
+                track(helper);
+            }
+
+            // Verify SDF v3 synced state fields + ServerBossEvent lifecycle safely on Dedicated Server
+            check(spawnedCore.getActiveCloneCount() >= 0 && spawnedCore.getDeflectFlashTicks() >= 0
+                            && spawnedCore.getExposedTicks() >= 0 && !spawnedCore.isExposed(),
+                    "Fresh SpiegelCoreEntity SDF v3 synced state must be initialized & sealed");
+            spawnedCore.startSeenByPlayer(p);
+            spawnedCore.tick();
+            spawnedCore.stopSeenByPlayer(p);
+
+            // Shatter spawned core -> pedestal must automatically transition to DORMANT (2) with cooldown > 0
+            spawnedCore.onFrierenEchoDefeated();
+            spawnedCore.invulnerableTime = 0;
+            boolean killed = spawnedCore.hurt(this.level.damageSources().playerAttack(p), spawnedCore.getMaxHealth() + 20.0f);
+            check(killed && !spawnedCore.isAlive(), "Exposed SpiegelCore spawned by pedestal must shatter cleanly");
+            check(tile.getPedestalState() == SpiegelPedestalHelper.STATE_DORMANT,
+                    "Pedestal must transition to STATE_DORMANT after linked core shatters, got " + tile.getPedestalState());
+            check(this.level.getBlockState(pedPos).getValue(SpiegelPedestalBlock.STATE) == SpiegelPedestalHelper.STATE_DORMANT,
+                    "SpiegelPedestalBlock blockstate must sync to state=2 (DORMANT)");
+            check(tile.getDormantCooldownTicks() > 0, "DORMANT pedestal must enforce non-zero SMP cooldown");
+            check(!SpiegelPedestalHelper.handleInteract(this.level, pedPos, p,
+                            new ItemStack(ModCinematicItems.ARCANE_MANA_CRYSTAL.get()), tile),
+                    "DORMANT pedestal must reject recharge before cooldown expires");
+
+            // Expire cooldown: Survival empty hand rejected; Survival ArcaneManaCrystal consumed & resets to SEALED(0)
+            tile.enterDormantState(0);
+            check(!SpiegelPedestalHelper.handleInteract(this.level, pedPos, p, ItemStack.EMPTY, tile),
+                    "Survival recharge without ArcaneManaCrystal must be rejected");
+            ItemStack crystal = new ItemStack(ModCinematicItems.ARCANE_MANA_CRYSTAL.get(), 1);
+            check(SpiegelPedestalHelper.handleInteract(this.level, pedPos, p, crystal, tile),
+                    "Survival recharge with ArcaneManaCrystal must succeed once cooldown reaches 0");
+            check(crystal.isEmpty(), "Survival recharge must consume 1 ArcaneManaCrystal");
+            check(tile.getPedestalState() == SpiegelPedestalHelper.STATE_SEALED
+                            && this.level.getBlockState(pedPos).getValue(SpiegelPedestalBlock.STATE) == SpiegelPedestalHelper.STATE_SEALED,
+                    "Recharged pedestal must return to STATE_SEALED (0)");
+            check(SpiegelEvents.countActiveCores(this.level) <= baseCores,
+                    "SpiegelEvents active core count must return to baseline after pedestal cycle");
+
+            // 3. Verify live ZoltraakCinematicBeamEntity reflection via MirrorRefractionEntity + Bounce Cap (<= 2)
+            p.setPos(this.arenaOrigin.getX() + 0.5, this.arenaOrigin.getY() + 2.0, this.arenaOrigin.getZ() + 2.0);
+            p.setYRot(0.0f); // Facing +Z
+            p.setXRot(0.0f);
+
+            MirrorRefractionEntity mirror = track(MirrorRefractionEntity.create(this.level, p, 1, 80));
+            this.level.addFreshEntity(mirror);
+            mirror.tick(); // Registers mirror in SpiegelEvents and aligns normal along +Z
+
+            IronGolem hostileCaster = track(spawnDummyGolem(this.level, p.getX(), p.getY(), p.getZ() + 9.0d));
+            Vec3 beamStart = new Vec3(hostileCaster.getX(), mirror.getY(), hostileCaster.getZ());
+            Vec3 beamDir = new Vec3(0.0d, 0.0d, -1.0d); // Aimed straight at mirror front face
+
+            MirrorRefractionEntity.BeamMirrorHit hitDepth0 = MirrorRefractionEntity.findBlockingMirror(
+                    this.level, beamStart, beamDir, 32.0f, hostileCaster, 0);
+            check(hitDepth0 != null && hitDepth0.mirror() == mirror,
+                    "findBlockingMirror must detect active MirrorRefractionEntity at reflectionDepth=0");
+            MirrorRefractionEntity.BeamMirrorHit hitDepthCap = MirrorRefractionEntity.findBlockingMirror(
+                    this.level, beamStart, beamDir, 32.0f, hostileCaster, 2);
+            check(hitDepthCap == null,
+                    "findBlockingMirror must return null at reflectionDepth=2 (MAX_BEAM_REFLECTION_BOUNCES)");
+
+            AtomicInteger beamEventCalls = new AtomicInteger();
+            boolean[] cancelBeamReflect = {true};
+            registerListener(new Object() {
+                @SubscribeEvent
+                public void onBeamReflect(MirrorRefractionReflectEvent event) {
+                    if (event.getMirrorOwner() == p && event.isBeamReflection()) {
+                        beamEventCalls.incrementAndGet();
+                        event.setDamageMultiplier(1.5f);
+                        if (cancelBeamReflect[0]) {
+                            event.setCanceled(true);
+                        }
+                    }
+                }
+            });
+
+            ZoltraakCinematicBeamEntity incomingBeam = track(new ZoltraakCinematicBeamEntity(
+                    this.level, hostileCaster, 16.0f, 32.0f, 0));
+            incomingBeam.setPos(beamStart.x, beamStart.y, beamStart.z);
+            this.level.addFreshEntity(incomingBeam);
+
+            // Canceled event: must not reflect or shatter mirror
+            boolean canceledReflect = mirror.reflectBeam(this.level, incomingBeam, hostileCaster, hitDepth0.contactPoint(), 16.0f);
+            check(!canceledReflect && !mirror.isShattering(),
+                    "Canceled MirrorRefractionReflectEvent(beamReflection=true) must leave mirror intact");
+            check(beamEventCalls.get() == 1, "Expected 1 beam reflection event on cancel, got " + beamEventCalls.get());
+
+            // Allowed event: must shatter mirror and spawn a counter ZoltraakCinematicBeamEntity with reflectionDepth == 1
+            cancelBeamReflect[0] = false;
+            boolean allowedReflect = mirror.reflectBeam(this.level, incomingBeam, hostileCaster, hitDepth0.contactPoint(), 16.0f);
+            check(allowedReflect && mirror.isShattering(),
+                    "Allowed MirrorRefractionReflectEvent(beamReflection=true) must reflect beam and shatter mirror");
+            check(beamEventCalls.get() == 2, "Expected 2 beam reflection events total, got " + beamEventCalls.get());
+
+            net.minecraft.world.phys.AABB scanBox = new net.minecraft.world.phys.AABB(this.arenaOrigin).inflate(32.0d);
+            List<ZoltraakCinematicBeamEntity> reflectedBeams = this.level.getEntitiesOfClass(
+                    ZoltraakCinematicBeamEntity.class, scanBox,
+                    b -> b != incomingBeam && b.getReflectionDepth() == 1 && b.getOwner() == p);
+            for (ZoltraakCinematicBeamEntity rb : reflectedBeams) {
+                track(rb);
+            }
+            check(reflectedBeams.size() == 1,
+                    "Expected 1 reflected counter-beam (reflectionDepth=1, owner=defender), found " + reflectedBeams.size());
+        }
+
+        // Case 13: Ruins of the King's Tomb, Vault Gate, Anti-Cheese & Recovery Hardening
+        private void testKingsTombWorldgenAndVaultDoor(MinecraftServer server) {
+            // 1. Verify structure tag & unique placement resolve cleanly in Overworld strictly within [1500, 1700] (chunk center)
+            BlockPos tombPos = server.overworld().findNearestMapStructure(
+                    ModCinematicTags.Structures.KINGS_TOMB, BlockPos.ZERO, 150, false);
+            check(tombPos != null, "findNearestMapStructure must locate unique Ruins of the King's Tomb");
+            int centerX = (tombPos.getX() & ~15) + 8;
+            int centerZ = (tombPos.getZ() & ~15) + 8;
+            double centerDist = Math.hypot(centerX, centerZ);
+            check(centerDist >= 1500.0d && centerDist <= 1700.0d,
+                    "Unique King's Tomb chunk center must lie within [1500, 1700] blocks from (0,0), got " + centerDist + " at " + tombPos);
+
+            // 2. Verify chest loot tables, blocks in unbreakable/wither/dragon/push tags, sounds & locator recipe
+            check(Services.PLATFORM.hasLootTable(server,
+                            ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "chests/kings_tomb_antechamber")),
+                    "Missing chest loot table chests/kings_tomb_antechamber");
+            check(Services.PLATFORM.hasLootTable(server,
+                            ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "chests/kings_tomb_treasury")),
+                    "Missing chest loot table chests/kings_tomb_treasury");
+            check(ModCinematicSounds.KINGS_VAULT_LOCKED.get() != null
+                            && ModCinematicSounds.KINGS_VAULT_UNSEAL.get() != null,
+                    "King's Tomb SoundEvents must be registered");
+            ResourceLocation locatorRecipeId = ResourceLocation.fromNamespaceAndPath(
+                    ZoltraakCinematicMod.MODID, "kings_tomb_locator");
+            ItemStack locatorStack = Services.PLATFORM.getRecipeResult(server, locatorRecipeId);
+            check(!locatorStack.isEmpty() && locatorStack.is(ModCinematicItems.KINGS_TOMB_LOCATOR.get()),
+                    "kings_tomb_locator recipe must produce King's Tomb Divining Mirror");
+
+            BlockState wardedSt = ModCinematicBlocks.TOMB_WARDED_STONE.get().defaultBlockState();
+            BlockState pedSt = ModCinematicBlocks.SPIEGEL_PEDESTAL.get().defaultBlockState();
+            BlockState doorSt = ModCinematicBlocks.KINGS_VAULT_DOOR.get().defaultBlockState();
+            BlockState partSt = ModCinematicBlocks.KINGS_VAULT_DOOR_PART.get().defaultBlockState();
+            check(wardedSt.is(ModCinematicTags.Blocks.BEAM_UNBREAKABLE)
+                            && wardedSt.is(ModCinematicTags.Blocks.EXPLOSION_UNBREAKABLE)
+                            && wardedSt.is(net.minecraft.tags.BlockTags.WITHER_IMMUNE)
+                            && wardedSt.is(net.minecraft.tags.BlockTags.DRAGON_IMMUNE)
+                            && wardedSt.getPistonPushReaction() == net.minecraft.world.level.material.PushReaction.BLOCK,
+                    "TombWardedStone must be beam/explosion/wither/dragon immune and PushReaction.BLOCK");
+            check(pedSt.is(net.minecraft.tags.BlockTags.WITHER_IMMUNE)
+                            && pedSt.is(net.minecraft.tags.BlockTags.DRAGON_IMMUNE),
+                    "SpiegelPedestal must belong to #wither_immune and #dragon_immune");
+            check(doorSt.is(ModCinematicTags.Blocks.BEAM_UNBREAKABLE)
+                            && partSt.is(ModCinematicTags.Blocks.EXPLOSION_UNBREAKABLE)
+                            && doorSt.is(net.minecraft.tags.BlockTags.WITHER_IMMUNE)
+                            && partSt.is(net.minecraft.tags.BlockTags.DRAGON_IMMUNE),
+                    "King's Vault Gate blocks must belong to unbreakable/wither/dragon immunity tags");
+
+            // 3. Reserve & snapshot arena region so ANY failed check leaks 0 blocks
+            BlockPos doorPos = this.arenaOrigin.offset(0, 1, 6);
+            BlockPos pedPos = this.arenaOrigin.offset(0, 1, -2);
+            BlockPos pedCapPos = this.arenaOrigin.offset(0, 1, -5);
+            BlockPos gateMin = doorPos.offset(-3, 0, 0);
+            BlockPos gateMax = doorPos.offset(3, 8, 0);
+            assertAirVolume(gateMin, gateMax);
+            assertAirVolume(pedPos, pedPos);
+            assertAirVolume(pedCapPos, pedCapPos);
+            saveBlockRegion(gateMin, gateMax);
+            saveBlockRegion(pedPos, pedPos);
+            saveBlockRegion(pedCapPos, pedCapPos);
+
+            KingsVaultDoorHelper.placeGateBlocks(this.level, doorPos, net.minecraft.core.Direction.SOUTH, false);
+            List<BlockPos> gatePositions = KingsVaultDoorHelper.getAllGatePositions(doorPos, net.minecraft.core.Direction.SOUTH);
+            check(gatePositions.size() == 63, "Expected 63 Vault Gate blocks, got " + gatePositions.size());
+
+            setTempBlock(pedPos, pedSt.setValue(SpiegelPedestalBlock.STATE, SpiegelPedestalHelper.STATE_SEALED));
+            BlockEntity doorBe = this.level.getBlockEntity(doorPos);
+            BlockEntity pedBe = this.level.getBlockEntity(pedPos);
+            check(doorBe instanceof KingsVaultDoorBlockEntity, "Controller block must create KingsVaultDoorBlockEntity");
+            check(pedBe instanceof SpiegelPedestalBlockEntity, "Pedestal block must create SpiegelPedestalBlockEntity");
+            KingsVaultDoorBlockEntity doorTile = (KingsVaultDoorBlockEntity) doorBe;
+            SpiegelPedestalBlockEntity pedTile = (SpiegelPedestalBlockEntity) pedBe;
+            doorTile.bindToPedestal(pedPos);
+            pedTile.bindToDungeon(doorPos);
+
+            // Check part block collision when sealed
+            BlockPos partPos = doorPos.offset(2, 3, 0);
+            check(!this.level.getBlockState(partPos).getCollisionShape(this.level, partPos).isEmpty(),
+                    "Closed KingsVaultDoorPartBlock must have solid collision");
+
+            // Check MirrorCloneSpell cannot summon/swap straight through the closed 1-block Vault Gate
+            SelfTestPlayerHandle antiCheese = Services.PLATFORM.createSelfTestPlayer(
+                    this.level, UUID.randomUUID(), "ZoltraakQaGateCheese");
+            ServerPlayer acp = antiCheese.player();
+            acp.setPos(doorPos.getX() + 0.5, doorPos.getY() + 1.0, doorPos.getZ() - 0.6);
+            acp.setYRot(0.0f); // facing +Z straight into gate
+            acp.setXRot(0.0f);
+            MagicData acMd = MagicData.getPlayerMagicData(acp);
+            AbstractSpell mcSpell = ModCinematicSpells.MIRROR_CLONE.get();
+            mcSpell.onCast(this.level, 1, acp, io.redspace.ironsspellbooks.api.spells.CastSource.SPELLBOOK, acMd);
+            MirrorCloneEntity cheeseClone = SpiegelEvents.getPlayerMirrorClone(this.level, acp.getUUID());
+            if (cheeseClone != null) {
+                track(cheeseClone);
+                check(cheeseClone.getZ() < doorPos.getZ(),
+                        "MirrorCloneSpell must NOT spawn clone past closed Vault Gate (cloneZ=" + cheeseClone.getZ() + ", gateZ=" + doorPos.getZ() + ")");
+                mcSpell.onCast(this.level, 1, acp, io.redspace.ironsspellbooks.api.spells.CastSource.SPELLBOOK, acMd);
+                check(acp.getZ() < doorPos.getZ(),
+                        "MirrorCloneSpell Recast Swap must NOT teleport player past closed Vault Gate (playerZ=" + acp.getZ() + ")");
+            }
+            var cheeseRecast = acMd.getPlayerRecasts().getRecastInstance(mcSpell.getSpellId());
+            if (cheeseRecast != null) {
+                acMd.getPlayerRecasts().removeRecast(cheeseRecast, io.redspace.ironsspellbooks.capabilities.magic.RecastResult.COMMAND);
+            }
+            SpiegelEvents.clearPlayerMirrorClone(this.level, acp.getUUID(), true);
+
+            // Check MirrorRefractionEntity projectile bounce cap (<= 2)
+            MirrorRefractionEntity mirror = track(MirrorRefractionEntity.create(this.level, acp, 1, 60));
+            this.level.addFreshEntity(mirror);
+            net.minecraft.world.entity.projectile.Arrow cappedArrow = track(
+                    new net.minecraft.world.entity.projectile.Arrow(EntityType.ARROW, this.level));
+            cappedArrow.setOwner(acp);
+            cappedArrow.getPersistentData().putInt("zoltraak_mirror_bounces", 2);
+            cappedArrow.setPos(mirror.getX(), mirror.getY(), mirror.getZ() + 0.4d);
+            cappedArrow.setDeltaMovement(0.0d, 0.0d, -1.5d);
+            this.level.addFreshEntity(cappedArrow);
+            mirror.tick();
+            check(cappedArrow.getDeltaMovement().z < 0.0d
+                            && cappedArrow.getPersistentData().getInt("zoltraak_mirror_bounces") == 2,
+                    "MirrorRefractionEntity must enforce projectile bounce cap <= 2");
+            mirror.discard();
+            cappedArrow.discard();
+
+            // Check unlockVaultWithResult cancel -> STARTED -> 50t OPEN -> ALREADY_OPEN -> relockVaultIfLoaded
+            AtomicInteger unlockCalls = new AtomicInteger();
+            boolean[] cancelUnlock = {true};
+            registerListener(new Object() {
+                @SubscribeEvent
+                public void onUnlock(KingsVaultUnlockEvent event) {
+                    if (event.getDoorPos().equals(doorPos)) {
+                        unlockCalls.incrementAndGet();
+                        if (cancelUnlock[0]) {
+                            event.setCanceled(true);
+                        }
+                    }
+                }
+            });
+
+            check(KingsVaultDoorHelper.unlockVaultWithResult(this.level, doorPos, pedPos)
+                            == KingsVaultDoorHelper.UnlockResult.CANCELED,
+                    "Canceled KingsVaultUnlockEvent must return UnlockResult.CANCELED");
+            check(!doorTile.isOpening() && !doorTile.isUnlocked() && unlockCalls.get() == 1,
+                    "Canceled unlock must keep Vault Gate sealed");
+
+            cancelUnlock[0] = false;
+            check(KingsVaultDoorHelper.unlockVaultWithResult(this.level, doorPos, pedPos)
+                            == KingsVaultDoorHelper.UnlockResult.STARTED,
+                    "Allowed KingsVaultUnlockEvent must return UnlockResult.STARTED");
+            check(doorTile.isOpening() && unlockCalls.get() == 2,
+                    "Allowed unlock must enter opening state");
+            for (int t = 0; t < KingsVaultDoorHelper.OPENING_DURATION_TICKS; t++) {
+                KingsVaultDoorHelper.serverTick(this.level, doorPos, this.level.getBlockState(doorPos), doorTile);
+            }
+            check(doorTile.isUnlocked() && !doorTile.isOpening(), "Gate must be unlocked after 50 ticks");
+            check(KingsVaultDoorHelper.unlockVaultWithResult(this.level, doorPos, pedPos)
+                            == KingsVaultDoorHelper.UnlockResult.ALREADY_OPEN,
+                    "Re-unlocking an open gate must return UnlockResult.ALREADY_OPEN");
+            for (BlockPos gp : gatePositions) {
+                var st = this.level.getBlockState(gp);
+                check(st.getValue(KingsVaultDoorBlock.OPEN), "Gate block at " + gp + " must be OPEN=true after unseal");
+            }
+            check(this.level.getBlockState(partPos).getCollisionShape(this.level, partPos).isEmpty(),
+                    "Open KingsVaultDoorPartBlock must release collision");
+
+            check(KingsVaultDoorHelper.relockVaultIfLoaded(this.level, doorPos),
+                    "relockVaultIfLoaded must succeed when door chunk is loaded");
+            check(!doorTile.isUnlocked() && !doorTile.isOpening(), "Relocked gate must be sealed");
+            for (BlockPos gp : gatePositions) {
+                check(!this.level.getBlockState(gp).getValue(KingsVaultDoorBlock.OPEN),
+                        "Relocked gate block at " + gp + " must be OPEN=false");
+            }
+            check(!this.level.getBlockState(partPos).getCollisionShape(this.level, partPos).isEmpty(),
+                    "Relocked KingsVaultDoorPartBlock must restore solid collision");
+
+            // 4. Verify SpiegelPedestalHelper missing-core self-heal (100 loaded ticks) without unlocking vault
+            check(SpiegelPedestalHelper.handleInteract(this.level, pedPos, acp, ItemStack.EMPTY, pedTile),
+                    "Pedestal must start awakening ritual");
+            for (int t = 0; t < SpiegelPedestalHelper.TOTAL_AWAKEN_TICKS; t++) {
+                SpiegelPedestalHelper.serverTick(this.level, pedPos, this.level.getBlockState(pedPos), pedTile);
+            }
+            check(pedTile.getPedestalState() == SpiegelPedestalHelper.STATE_ACTIVE && pedTile.getActiveCoreUuid() != null,
+                    "Pedestal must reach STATE_ACTIVE after ritual");
+            Entity spawnedCoreEnt = this.level.getEntity(pedTile.getActiveCoreUuid());
+            check(spawnedCoreEnt instanceof SpiegelCoreEntity, "Active pedestal must spawn SpiegelCoreEntity");
+            SpiegelCoreEntity activeCore = track((SpiegelCoreEntity) spawnedCoreEnt);
+            for (int t = 0; t < 6; t++) {
+                activeCore.tickCount++;
+                activeCore.tick(); // Allow initial Echo spawn (SpiegelCoreEntity triggers at tickCount >= 5)
+            }
+            net.minecraft.world.phys.AABB recoveryBox = new net.minecraft.world.phys.AABB(pedPos).inflate(40.0d);
+            for (Entity helper : this.level.getEntitiesOfClass(Entity.class, recoveryBox,
+                    e -> e instanceof FrierenEchoEntity || e instanceof MirrorCloneEntity)) {
+                track(helper);
+            }
+            // Test SpiegelCoreEntity Echo-missing recovery (120t) before discarding core
+            FrierenEchoEntity linkedEcho = activeCore.resolveFrierenEcho(this.level);
+            check(linkedEcho != null, "SpiegelCoreEntity must spawn a linked FrierenEchoEntity within its initial 6 ticks");
+            linkedEcho.discard();
+            for (int t = 0; t < 130; t++) {
+                activeCore.tickCount++;
+                activeCore.tick();
+            }
+            FrierenEchoEntity reformed = activeCore.resolveFrierenEcho(this.level);
+            if (reformed != null) {
+                track(reformed);
+            }
+            check(reformed != null || activeCore.isExposed(),
+                    "SpiegelCoreEntity must reform Echo or expose itself after Echo vanishes");
+            activeCore.discard();
+            for (int t = 0; t < 105; t++) {
+                SpiegelPedestalHelper.serverTick(this.level, pedPos, this.level.getBlockState(pedPos), pedTile);
+            }
+            check(pedTile.getPedestalState() == SpiegelPedestalHelper.STATE_SEALED,
+                    "Pedestal must self-heal to STATE_SEALED after core disappears for 100 loaded ticks");
+            check(!doorTile.isOpening() && !doorTile.isUnlocked(),
+                    "Missing-core self-heal must NOT unlock the Vault Gate");
+
+            // 5. Verify concurrent-ritual active core cap (> 0; 0 = unlimited) aborts second pedestal cleanly to STATE_SEALED
+            int prevMaxCores = ZoltraakCinematicConfig.MAX_ACTIVE_SPIEGEL_CORES_PER_LEVEL.get();
+            try {
+                int baseCores = SpiegelEvents.countActiveCores(this.level);
+                ZoltraakCinematicConfig.MAX_ACTIVE_SPIEGEL_CORES_PER_LEVEL.set(baseCores + 1);
+                setTempBlock(pedCapPos, pedSt.setValue(SpiegelPedestalBlock.STATE, SpiegelPedestalHelper.STATE_SEALED));
+                SpiegelPedestalBlockEntity capTile = (SpiegelPedestalBlockEntity) this.level.getBlockEntity(pedCapPos);
+                check(SpiegelPedestalHelper.handleInteract(this.level, pedPos, acp, ItemStack.EMPTY, pedTile),
+                        "First concurrent pedestal must start awakening under cap " + (baseCores + 1));
+                check(SpiegelPedestalHelper.handleInteract(this.level, pedCapPos, acp, ItemStack.EMPTY, capTile),
+                        "Second concurrent pedestal must pass initial interaction before first completes");
+                for (int t = 0; t < SpiegelPedestalHelper.TOTAL_AWAKEN_TICKS; t++) {
+                    SpiegelPedestalHelper.serverTick(this.level, pedPos, this.level.getBlockState(pedPos), pedTile);
+                }
+                if (pedTile.getActiveCoreUuid() != null) {
+                    Entity firstCore = this.level.getEntity(pedTile.getActiveCoreUuid());
+                    if (firstCore != null) {
+                        track(firstCore);
+                    }
+                }
+                check(pedTile.getPedestalState() == SpiegelPedestalHelper.STATE_ACTIVE,
+                        "First concurrent pedestal must reach STATE_ACTIVE");
+                for (int t = 0; t < SpiegelPedestalHelper.TOTAL_AWAKEN_TICKS; t++) {
+                    SpiegelPedestalHelper.serverTick(this.level, pedCapPos, this.level.getBlockState(pedCapPos), capTile);
+                }
+                check(capTile.getPedestalState() == SpiegelPedestalHelper.STATE_SEALED && !capTile.isAwakening(),
+                        "Active Spiegel cap must abort concurrent completion and keep second pedestal STATE_SEALED");
+                if (capTile.getActiveCoreUuid() != null) {
+                    Entity strayCore = this.level.getEntity(capTile.getActiveCoreUuid());
+                    if (strayCore != null) {
+                        track(strayCore);
+                    }
+                    throw new AssertionError("Aborted concurrent pedestal must not hold an active core UUID");
+                }
+            } finally {
+                ZoltraakCinematicConfig.MAX_ACTIVE_SPIEGEL_CORES_PER_LEVEL.set(prevMaxCores);
+            }
+            // Note: savedBlocks & spawnedEntities cleaned up unconditionally by cleanupStepResources() in runSyncCase finally
+        }
+
+        // Case 14: Convergent Zoltraak (Lv.1 Legendary, Inscription, RMB-only, Per-Player 0.5s Cooldown, Hitbox/Occlusion/Barrier/Mirror Parity)
+        private static final class ConvergentTestState {
+            int subPhase = 0;
+            SelfTestPlayerHandle caster;
+            ZoltraakChargeCircleEntity circle;
+            MagicData magicData;
+            float manaAfterShot1;
+            int chargeDuringCd;
+            float shot2ManaSpent;
+            IronGolem pointBlankGolem;
+            IronGolem shelteredGolem;
+            IronGolem humanDefender;
+            DefenseBarrierEntity humanBarrier;
+            IronGolem corruptDefender;
+            DefenseBarrierEntity corruptBarrier;
+            IronGolem mirrorOwner;
+            MirrorRefractionEntity mirrorPane;
+        }
+
+        private void assertRecipeScrollInscribes(
+                MinecraftServer server,
+                InscriptionTableMenu inscriptionMenu,
+                String recipeName,
+                AbstractSpell expectedSpell
+        ) {
+            ResourceLocation recipeId = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, recipeName);
+            ItemStack recipeResult = Services.PLATFORM.getRecipeResult(server, recipeId);
+            check(!recipeResult.isEmpty(), "Missing recipe result for " + recipeId);
+            check(recipeResult.is(ItemRegistry.SCROLL.get()),
+                    recipeId + " must output irons_spellbooks:scroll, got " + recipeResult.getItem());
+            check(ISpellContainer.isSpellContainer(recipeResult),
+                    recipeId + " must satisfy ISpellContainer.isSpellContainer");
+            ISpellContainer recipeContainer = ISpellContainer.get(recipeResult);
+            check(recipeContainer != null && !recipeContainer.isEmpty(), recipeId + " missing ISpellContainer");
+            SpellData recipeSpell = recipeContainer.getSpellAtIndex(0);
+            check(recipeSpell != null
+                            && expectedSpell.getSpellId().equals(recipeSpell.getSpell().getSpellId())
+                            && recipeSpell.getLevel() == 1,
+                    recipeId + " spell mismatch: " + recipeSpell);
+            check(inscriptionMenu.getScrollSlot().mayPlace(recipeResult),
+                    recipeId + " rejected by InscriptionTableMenu scroll slot");
+            ItemStack referenceScroll = BoundSpellScrollItem.createVanillaScrollStack(expectedSpell, 1, 1);
+            check(Services.PLATFORM.canStacksMerge(recipeResult, referenceScroll),
+                    recipeId + " does not merge cleanly with ISpellContainer.createScrollContainer");
+
+            ItemStack grimoire = new ItemStack(ModCinematicItems.ELDER_SAGE_GRIMOIRE.get());
+            ((io.redspace.ironsspellbooks.item.SpellBook) grimoire.getItem()).initializeSpellContainer(grimoire);
+            inscriptionMenu.getSpellBookSlot().set(grimoire);
+            inscriptionMenu.getScrollSlot().set(recipeResult.copy());
+            inscriptionMenu.doInscription(0);
+            ItemStack inscribedBook = inscriptionMenu.getSpellBookSlot().getItem();
+            SpellData inscribed = ISpellContainer.get(inscribedBook).getSpellAtIndex(0);
+            check(inscribed != null
+                            && expectedSpell.getSpellId().equals(inscribed.getSpell().getSpellId())
+                            && inscribed.getLevel() == 1,
+                    recipeId + " failed InscriptionTableMenu.doInscription(0): " + inscribed);
+            check(inscriptionMenu.getScrollSlot().getItem().isEmpty(),
+                    recipeId + " scroll was not consumed by InscriptionTableMenu.doInscription(0)");
+            inscriptionMenu.getSpellBookSlot().set(ItemStack.EMPTY);
+            inscriptionMenu.getScrollSlot().set(ItemStack.EMPTY);
+        }
+
+        private void cleanupConvergentArenaEntities(SelfTestPlayerHandle caster) {
+            if (caster != null) {
+                ZoltraakChargeEvents.clearShotCooldown(caster.player().getUUID());
+            }
+            net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(this.arenaOrigin).inflate(48.0d);
+            for (Entity e : this.level.getEntitiesOfClass(Entity.class, box,
+                    ent -> ent instanceof ZoltraakChargeCircleEntity
+                            || ent instanceof ZoltraakCinematicBeamEntity
+                            || ent instanceof DefenseBarrierEntity
+                            || ent instanceof MirrorRefractionEntity)) {
+                e.discard();
+            }
+        }
+
+        private boolean tickConvergentCase(MinecraftServer server) {
+            if (this.convergentState == null) {
+                try {
+                    this.convergentState = new ConvergentTestState();
+
+                    // 1. Verify Lv.1 Legendary metadata, base power (16 / 20), mana (54 / 72), config defaults & MirrorClone blacklist
+                    ConvergentZoltraakSpell humanSpell = (ConvergentZoltraakSpell) ModCinematicSpells.CONVERGENT_ZOLTRAAK.get();
+                    ConvergentZoltraakSpell corruptSpell = (ConvergentZoltraakSpell) ModCinematicSpells.CORRUPTED_CONVERGENT_ZOLTRAAK.get();
+                    assertSpellRules(humanSpell, false, false);
+                    assertSpellRules(corruptSpell, false, false);
+                    check(humanSpell.getMaxLevel() == 1 && corruptSpell.getMaxLevel() == 1,
+                            "Convergent spells must be maxLevel=1 (got " + humanSpell.getMaxLevel() + "/" + corruptSpell.getMaxLevel() + ")");
+                    check(humanSpell.getRarity(1) == SpellRarity.LEGENDARY && corruptSpell.getRarity(1) == SpellRarity.LEGENDARY,
+                            "Convergent spells must be SpellRarity.LEGENDARY");
+                    check(Math.abs(humanSpell.getSpellPower(1, null) - 16.0f) < 0.01f,
+                            "Convergent Human baseSpellPower must be 16.0, got " + humanSpell.getSpellPower(1, null));
+                    check(Math.abs(corruptSpell.getSpellPower(1, null) - 20.0f) < 0.01f,
+                            "Convergent Corrupted baseSpellPower must be 20.0, got " + corruptSpell.getSpellPower(1, null));
+                    check(humanSpell.getManaCost(1) == 54 && corruptSpell.getManaCost(1) == 72,
+                            "Convergent Lv.1 base mana must be 54/72, got " + humanSpell.getManaCost(1) + "/" + corruptSpell.getManaCost(1));
+                    check(ZoltraakCinematicConfig.getConvergentMinFireIntervalTicks() == 10,
+                            "Default convergentMinFireIntervalTicks must be 10 (0.5s), got " + ZoltraakCinematicConfig.getConvergentMinFireIntervalTicks());
+                    check(Math.abs(ZoltraakCinematicConfig.getConvergentMaxSplashMultiplier() - 1.35d) < 1.0e-6d,
+                            "Default convergentMaxSplashMultiplier must be 1.35, got " + ZoltraakCinematicConfig.getConvergentMaxSplashMultiplier());
+                    check(MirrorCloneProfile.isBlacklisted(humanSpell.getSpellId(), Collections.emptySet())
+                                    && MirrorCloneProfile.isBlacklisted(corruptSpell.getSpellId(), Collections.emptySet()),
+                            "MirrorCloneProfile must blacklist both Convergent Zoltraak spells");
+
+                    // 2. Verify craftable scroll recipes inscribe cleanly via real InscriptionTableMenu
+                    SelfTestPlayerHandle caster = Services.PLATFORM.createSelfTestPlayer(
+                            this.level, UUID.randomUUID(), "ZoltraakQaConv");
+                    this.convergentState.caster = caster;
+                    ServerPlayer sp = caster.player();
+                    sp.setPos(this.arenaOrigin.getX() + 0.5, this.arenaOrigin.getY() + 2.0, this.arenaOrigin.getZ() + 0.5);
+                    sp.setYRot(0.0f);
+                    sp.setXRot(0.0f);
+                    sp.yRotO = 0.0f;
+                    sp.xRotO = 0.0f;
+                    ZoltraakChargeEvents.clearShotCooldown(sp.getUUID());
+
+                    InscriptionTableMenu menu = new InscriptionTableMenu(0, sp.getInventory(), ContainerLevelAccess.NULL);
+                    assertRecipeScrollInscribes(server, menu, "convergent_zoltraak_scroll", humanSpell);
+                    assertRecipeScrollInscribes(server, menu, "corrupted_convergent_zoltraak_scroll", corruptSpell);
+
+                    // 3. Verify RMB-only casting enforcement (rejects R Cast Key / empty stack & direct Scroll clicks)
+                    AttributeInstance maxManaAttr = sp.getAttribute(AttributeRegistry.MAX_MANA);
+                    if (maxManaAttr != null) {
+                        maxManaAttr.setBaseValue(300.0d);
+                    }
+                    MagicData md = MagicData.getPlayerMagicData(sp);
+                    md.setMana(200.0f);
+                    this.convergentState.magicData = md;
+                    sp.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    check(!humanSpell.attemptInitiateCast(ItemStack.EMPTY, 1, this.level, sp, CastSource.SPELLBOOK, true, "mainhand"),
+                            "R Cast Key / empty stack must be rejected by ConvergentZoltraakSpell");
+                    check(!humanSpell.attemptInitiateCast(new ItemStack(ItemRegistry.SCROLL.get()), 1, this.level, sp, CastSource.SCROLL, true, "mainhand"),
+                            "Direct CastSource.SCROLL must be rejected by ConvergentZoltraakSpell");
+
+                    // 4. Open RMB stance with Frieren Staff -> 0 upfront mana deducted
+                    ItemStack staff = new ItemStack(ModCinematicItems.FRIEREN_STAFF.get());
+                    sp.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, staff);
+                    check(humanSpell.attemptInitiateCast(staff, 1, this.level, sp, CastSource.SPELLBOOK, true, "mainhand"),
+                            "Staff RMB attemptInitiateCast must open Convergent stance");
+                    check(Math.abs(md.getMana() - 200.0f) < 0.01f,
+                            "Opening Convergent stance must spend 0 mana, remaining=" + md.getMana());
+                    ZoltraakChargeCircleEntity circle1 = track(ZoltraakChargeEvents.findActiveStance(sp));
+                    check(circle1 != null && circle1.isCharging() && circle1.getFireCooldownTicks() == 0,
+                            "Active Convergent stance circle must exist with 0 initial cooldown");
+
+                    // 5. Fire Shot #1 -> deducts 54 MP (1.2x), spawns charged beam, engages 10-tick (0.5s) per-player cooldown
+                    check(circle1.tryFireBeam(sp), "First Convergent LMB shot must succeed");
+                    check(Math.abs(md.getMana() - 146.0f) < 0.1f,
+                            "Shot #1 at 0% charge must deduct 54 MP (200 -> 146), remaining=" + md.getMana());
+                    check(ZoltraakChargeEvents.getRemainingShotCooldownTicks(sp) == 10,
+                            "Shot #1 must engage 10-tick per-player cooldown, got " + ZoltraakChargeEvents.getRemainingShotCooldownTicks(sp));
+                    List<ZoltraakCinematicBeamEntity> beams1 = this.level.getEntitiesOfClass(
+                            ZoltraakCinematicBeamEntity.class,
+                            new net.minecraft.world.phys.AABB(this.arenaOrigin).inflate(24.0d),
+                            b -> b.isChargedShot() && b.skipMagicCircle());
+                    check(!beams1.isEmpty(), "Shot #1 must spawn a charged ZoltraakCinematicBeamEntity with skipMagicCircle=true");
+                    for (ZoltraakCinematicBeamEntity b : beams1) {
+                        track(b);
+                    }
+
+                    // 6. Immediate repeat LMB click on same circle must be blocked by 0.5s cooldown
+                    check(!circle1.tryFireBeam(sp), "Immediate 2nd LMB shot within 0.5s cooldown must be blocked");
+                    check(Math.abs(md.getMana() - 146.0f) < 0.1f, "Blocked 2nd shot must spend 0 mana");
+
+                    // 7. Disperse + immediately re-open RMB stance must NOT bypass per-player 0.5s cooldown
+                    circle1.beginDisperse();
+                    check(humanSpell.attemptInitiateCast(staff, 1, this.level, sp, CastSource.SPELLBOOK, true, "mainhand"),
+                            "Re-opening RMB stance during 0.5s shot cooldown must succeed so charging can begin");
+                    ZoltraakChargeCircleEntity circle2 = track(ZoltraakChargeEvents.findActiveStance(sp));
+                    check(circle2 != null && circle2 != circle1, "Re-opened stance must be a fresh ZoltraakChargeCircleEntity");
+                    check(circle2.getFireCooldownTicks() == 10,
+                            "Fresh stance circle must inherit 10-tick per-player shot cooldown, got " + circle2.getFireCooldownTicks());
+                    check(!circle2.tryFireBeam(sp), "RMB release/re-open macro must NOT bypass 0.5s per-player shot cooldown");
+                    check(Math.abs(md.getMana() - 146.0f) < 0.1f, "Blocked macro bypass shot must spend 0 mana");
+
+                    this.convergentState.circle = circle2;
+                    this.convergentState.manaAfterShot1 = md.getMana();
+                    this.waitTicks = 11;
+                } catch (Throwable t) {
+                    fail("convergent_zoltraak_live_hooks", t.getMessage() != null ? t.getMessage() : t.toString());
+                    cleanupConvergentArenaEntities(this.convergentState != null ? this.convergentState.caster : null);
+                    this.convergentState = null;
+                    cleanupStepResources();
+                    this.stage = 14;
+                    emit(this.source, "SELFTEST_COMPLETE passed=" + this.passed
+                            + " failed=" + this.failed
+                            + " total=" + TOTAL_CASES
+                            + " status=" + (this.failed == 0 ? "PASS" : "FAIL"));
+                    return true;
+                }
+                return false;
+            }
+
+            if (--this.waitTicks > 0) {
+                return false;
+            }
+
+            boolean finished = true;
+            try {
+                if (this.convergentState.subPhase == 0) {
+                    ServerPlayer sp = this.convergentState.caster.player();
+                    ZoltraakChargeCircleEntity circle2 = this.convergentState.circle;
+                    MagicData md = this.convergentState.magicData;
+
+                    check(ZoltraakChargeEvents.getRemainingShotCooldownTicks(sp) == 0,
+                            "Per-player 0.5s cooldown must expire after 11 server ticks, remaining="
+                                    + ZoltraakChargeEvents.getRemainingShotCooldownTicks(sp));
+                    int chargeDuringCd = circle2.getChargeTicks();
+                    check(circle2.isCharging() && chargeDuringCd >= 8,
+                            "Charge must keep climbing uninterrupted during 0.5s cooldown (expected >=8 ticks, got "
+                                    + chargeDuringCd + ")");
+                    check(circle2.getFireCooldownTicks() == 0,
+                            "Synced circle fireCooldownTicks must reach 0 once cooldown expires, got " + circle2.getFireCooldownTicks());
+                    check(circle2.tryFireBeam(sp), "Shot #2 must succeed cleanly after 0.5s cooldown expires");
+                    float spent2 = this.convergentState.manaAfterShot1 - md.getMana();
+                    check(spent2 >= 54.0f && spent2 <= 70.0f,
+                            "Shot #2 after ~0.55s charge must spend ~59-60 MP (54..70), spent=" + spent2);
+
+                    this.convergentState.chargeDuringCd = chargeDuringCd;
+                    this.convergentState.shot2ManaSpent = spent2;
+                    circle2.beginDisperse();
+                    // Clear Sub-phase 0 beams so Sub-phase 1 damage assertions are 100% isolated
+                    cleanupConvergentArenaEntities(null);
+
+                    // Sub-phase 1: Live verification of point-blank throat hit, 2-point solid-wall occlusion,
+                    // 1-HP Human barrier zero-splash stop vs. Corrupted barrier shatter+overflow, and 100% charged Mirror reflection.
+                    this.convergentState.subPhase = 1;
+                    ZoltraakCinematicConfig.BEAM_BREAK_BLOCKS.set(false);
+                    ZoltraakCinematicConfig.PROTECT_ALLIES.set(false);
+
+                    double ox = this.arenaOrigin.getX() + 0.5;
+                    double oy = this.arenaOrigin.getY() + 2.0;
+                    double oz = this.arenaOrigin.getZ() + 0.5;
+
+                    // 1) Point-blank Convergent hit (target 1.0m directly ahead of eyes, inside old 2.05m blind spot)
+                    sp.setPos(ox, oy, oz);
+                    sp.setYRot(0.0f);
+                    sp.setXRot(0.0f);
+                    sp.yRotO = 0.0f;
+                    sp.xRotO = 0.0f;
+                    IronGolem pbGolem = track(spawnDummyGolem(this.level, ox, oy, oz + 1.0));
+                    pbGolem.setHealth(100.0f);
+                    this.convergentState.pointBlankGolem = pbGolem;
+                    ZoltraakCinematicBeamEntity pbBeam = track(new ZoltraakCinematicBeamEntity(this.level, sp, 16.0f, 32.0f, 0));
+                    pbBeam.configureChargedShot(ZoltraakChargeCircleEntity.getChargedAnchorPos(sp, 0.0f, 1.0f), new Vec3(0.0, 0.0, 1.0), 0.0f);
+                    this.level.addFreshEntity(pbBeam);
+
+                    // 2) Solid-block wall occlusion (5x4 stone wall between 100% charged beam impact and sheltered target, >30m away from Lane 1)
+                    BlockPos wallCenter = BlockPos.containing(ox + 24.0, oy + 1.0, oz + 26.0);
+                    for (int dx = -2; dx <= 2; dx++) {
+                        for (int dy = -1; dy <= 2; dy++) {
+                            setTempBlock(wallCenter.offset(dx, dy, 0), Blocks.STONE.defaultBlockState());
+                        }
+                    }
+                    IronGolem sheltered = track(spawnDummyGolem(this.level, ox + 24.0, oy, oz + 28.0));
+                    sheltered.setHealth(100.0f);
+                    this.convergentState.shelteredGolem = sheltered;
+                    ZoltraakCinematicBeamEntity wallBeam = track(new ZoltraakCinematicBeamEntity(this.level, sp, 30.0f, 32.0f, 0));
+                    wallBeam.configureChargedShot(new Vec3(ox + 24.0, oy + 1.5, oz + 22.0), new Vec3(0.0, 0.0, 1.0), 1.0f);
+                    this.level.addFreshEntity(wallBeam);
+
+                    // 3a) Human Zoltraak vs. 1-HP Defense Barrier -> barrier shatters, 0 direct & 0 splash leak onto owner
+                    IronGolem hDef = track(spawnDummyGolem(this.level, ox - 16.0, oy, oz + 8.0));
+                    hDef.setHealth(100.0f);
+                    DefenseBarrierEntity hBar = track(DefenseBarrierEntity.create(
+                            this.level, hDef, 1.0f, DefenseBarrierEntity.MODE_DOME, 120));
+                    this.level.addFreshEntity(hBar);
+                    this.convergentState.humanDefender = hDef;
+                    this.convergentState.humanBarrier = hBar;
+                    ZoltraakCinematicBeamEntity hBeam = track(new ZoltraakCinematicBeamEntity(this.level, sp, 20.0f, 32.0f, 0));
+                    hBeam.configureChargedShot(new Vec3(ox - 16.0, oy + 1.5, oz + 2.0), new Vec3(0.0, 0.0, 1.0), 0.0f);
+                    this.level.addFreshEntity(hBeam);
+
+                    // 3b) Corrupted Zoltraak vs. 6-HP Defense Barrier (4.0 equiv @ 1.5x) -> shatters AND pierces overflow onto owner
+                    IronGolem cDef = track(spawnDummyGolem(this.level, ox - 32.0, oy, oz + 8.0));
+                    cDef.setHealth(100.0f);
+                    DefenseBarrierEntity cBar = track(DefenseBarrierEntity.create(
+                            this.level, cDef, 6.0f, DefenseBarrierEntity.MODE_DOME, 120));
+                    this.level.addFreshEntity(cBar);
+                    this.convergentState.corruptDefender = cDef;
+                    this.convergentState.corruptBarrier = cBar;
+                    ZoltraakCinematicBeamEntity cBeam = track(new ZoltraakCinematicBeamEntity(this.level, sp, 20.0f, 32.0f, 1));
+                    cBeam.configureChargedShot(new Vec3(ox - 32.0, oy + 1.5, oz + 2.0), new Vec3(0.0, 0.0, 1.0), 0.0f);
+                    this.level.addFreshEntity(cBeam);
+
+                    // 4) Mirror Refraction reflecting a 100% charged Convergent beam -> counter-beam preserves chargeRatio=1.0 & scale=4.85
+                    SelfTestPlayerHandle mirrorCaster = Services.PLATFORM.createSelfTestPlayer(
+                            this.level, UUID.randomUUID(), "ZoltraakQaConvMir");
+                    mirrorCaster.player().setPos(ox + 24.0, oy, oz - 20.0);
+                    mirrorCaster.player().setYRot(0.0f);
+                    mirrorCaster.player().setXRot(0.0f);
+                    mirrorCaster.player().yRotO = 0.0f;
+                    mirrorCaster.player().xRotO = 0.0f;
+                    IronGolem mOwner = track(spawnDummyGolem(this.level, ox + 24.0, oy, oz - 12.0));
+                    mOwner.setHealth(100.0f);
+                    mOwner.setYRot(180.0f);
+                    mOwner.setYHeadRot(180.0f);
+                    mOwner.yRotO = 180.0f;
+                    mOwner.setXRot(0.0f);
+                    mOwner.xRotO = 0.0f;
+                    MirrorRefractionEntity mirror = track(MirrorRefractionEntity.create(this.level, mOwner, 1, 80));
+                    this.level.addFreshEntity(mirror);
+                    this.convergentState.mirrorOwner = mOwner;
+                    this.convergentState.mirrorPane = mirror;
+                    ZoltraakCinematicBeamEntity mBeam = track(new ZoltraakCinematicBeamEntity(this.level, mirrorCaster.player(), 20.0f, 32.0f, 0));
+                    mBeam.configureChargedShot(new Vec3(ox + 24.0, mirror.getY(), oz - 19.0), new Vec3(0.0, 0.0, 1.0), 1.0f);
+                    this.level.addFreshEntity(mBeam);
+
+                    this.waitTicks = 6;
+                    finished = false;
+                    return false;
+                }
+
+                // Verify Sub-phase 1 results
+                float pbDealt = 100.0f - this.convergentState.pointBlankGolem.getHealth();
+                check(Math.abs(pbDealt - 16.0f) <= 0.5f,
+                        "Point-blank target 1.0m in front of eyes must take exact ~16.0 Convergent damage, dealt=" + pbDealt);
+
+                float shelteredHp = this.convergentState.shelteredGolem.getHealth();
+                check(Math.abs(shelteredHp - 100.0f) < 0.01f,
+                        "Target sheltered behind solid 5x4 stone wall must take 0 direct & 0 splash damage, hp=" + shelteredHp);
+
+                check(!this.convergentState.humanBarrier.active(),
+                        "Human 20-dmg beam must shatter 1-HP Defense Barrier");
+                float hDefHp = this.convergentState.humanDefender.getHealth();
+                check(Math.abs(hDefHp - 100.0f) < 0.01f,
+                        "Human beam stopped by shattered 1-HP barrier must leak 0 direct & 0 splash damage, hp=" + hDefHp);
+
+                check(!this.convergentState.corruptBarrier.active(),
+                        "Corrupted 20-dmg beam must shatter 6-HP Defense Barrier");
+                float cDealt = 100.0f - this.convergentState.corruptDefender.getHealth();
+                check(Math.abs(cDealt - 16.0f) <= 0.5f,
+                        "Corrupted beam shattering 6-HP barrier must pierce exact ~16.0 overflow damage onto defender, dealt=" + cDealt);
+
+                List<ZoltraakCinematicBeamEntity> reflectedBeams = this.level.getEntitiesOfClass(
+                        ZoltraakCinematicBeamEntity.class,
+                        new net.minecraft.world.phys.AABB(this.arenaOrigin).inflate(48.0d),
+                        b -> b.getReflectionDepth() >= 1 && b.isChargedShot());
+                check(!reflectedBeams.isEmpty(),
+                        "Reflecting a 100% Convergent beam must spawn a charged counter-beam with reflectionDepth>=1");
+                ZoltraakCinematicBeamEntity reflected = reflectedBeams.get(0);
+                check(Math.abs(reflected.chargeRatio() - 1.0f) < 0.01f,
+                        "Reflected 100% Convergent counter-beam must preserve chargeRatio=1.0, got " + reflected.chargeRatio());
+                check(Math.abs(reflected.scale() - 4.85f) < 0.02f,
+                        "Reflected 100% Convergent counter-beam must preserve scale=4.85, got " + reflected.scale());
+                check(reflected.chargeTicks() == 2,
+                        "Reflected charged counter-beam must keep 2-tick snap reflection pause, got " + reflected.chargeTicks());
+
+                pass("convergent_zoltraak_live_hooks",
+                        "lv1=16/20 cd10t=ok chargeDuringCd=" + this.convergentState.chargeDuringCd
+                                + "t shot2Mana=" + Math.round(this.convergentState.shot2ManaSpent)
+                                + " pointBlank=" + Math.round(pbDealt)
+                                + " wallBlock=0dmg humanBarLeak=0dmg corruptPierce=" + Math.round(cDealt)
+                                + " reflectScale=" + reflected.scale());
+            } catch (Throwable t) {
+                fail("convergent_zoltraak_live_hooks", t.getMessage() != null ? t.getMessage() : t.toString());
+            } finally {
+                if (finished) {
+                    cleanupConvergentArenaEntities(this.convergentState != null ? this.convergentState.caster : null);
+                    this.convergentState = null;
+                    cleanupStepResources();
+                    this.stage = 14;
+                    emit(this.source, "SELFTEST_COMPLETE passed=" + this.passed
+                            + " failed=" + this.failed
+                            + " total=" + TOTAL_CASES
+                            + " status=" + (this.failed == 0 ? "PASS" : "FAIL"));
+                }
+            }
+            return finished;
         }
     }
 

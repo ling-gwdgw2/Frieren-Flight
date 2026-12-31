@@ -35,6 +35,7 @@ public final class SpiegelPedestalHelper {
     public static final int STATE_ACTIVE = 1;
     public static final int STATE_DORMANT = 2;
     public static final int TOTAL_AWAKEN_TICKS = 60; // 3.0s water-mirror resonance ritual
+    public static final int MISSING_CORE_RESET_TICKS = 100; // 5.0s grace before self-healing active pedestal
 
     private SpiegelPedestalHelper() {}
 
@@ -125,10 +126,29 @@ public final class SpiegelPedestalHelper {
      * Advances server-side awakening ritual, active core liveness checks, and SMP dormant cooldowns.
      */
     public static void serverTick(ServerLevel serverLevel, BlockPos pos, BlockState state, SpiegelPedestalBlockEntity tile) {
+        // Retry deferred vault unlock/relock once the linked Vault Gate chunk finishes loading
+        if (tile.isDungeonBound() && tile.getVaultDoorPos() != null && serverLevel.getGameTime() % 20L == 0L) {
+            BlockPos doorPos = tile.getVaultDoorPos();
+            if (tile.isPendingVaultUnlock() && serverLevel.isLoaded(doorPos)) {
+                KingsVaultDoorHelper.UnlockResult res = KingsVaultDoorHelper.unlockVaultWithResult(serverLevel, doorPos, pos);
+                if (res != KingsVaultDoorHelper.UnlockResult.UNLOADED) {
+                    tile.clearPendingVaultUnlock();
+                }
+            } else if (tile.isPendingVaultRelock()) {
+                if (!ZoltraakCinematicConfig.isKingsTombRelockVaultOnReset()) {
+                    tile.clearPendingVaultRelock();
+                } else if (serverLevel.isLoaded(doorPos) && KingsVaultDoorHelper.relockVaultIfLoaded(serverLevel, doorPos)) {
+                    tile.clearPendingVaultRelock();
+                }
+            }
+        }
+
         if (tile.isAwakening()) {
             int ticks = tile.incrementRitualTicks();
-            if (ticks == 1 || ticks == 20 || ticks == 40) {
-                serverLevel.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.BLOCKS, 1.5f, 0.85f + ticks * 0.01f);
+            if (ticks == 1) {
+                serverLevel.playSound(null, pos, ModCinematicSounds.SPIEGEL_AWAKEN.get(), SoundSource.BLOCKS, 1.8f, 1.0f);
+            } else if (ticks == 20 || ticks == 40) {
+                serverLevel.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.BLOCKS, 1.2f, 0.90f + ticks * 0.01f);
             }
             if (ticks >= TOTAL_AWAKEN_TICKS) {
                 completeAwakening(serverLevel, pos, state, tile);
@@ -138,16 +158,18 @@ public final class SpiegelPedestalHelper {
 
         int pedState = tile.getPedestalState();
         if (pedState == STATE_ACTIVE) {
-            // Verify every 2s that linked core still exists (recovers cleanly if killed via /kill or cleared)
-            if (serverLevel.getGameTime() % 40L == 0L) {
-                UUID coreId = tile.getActiveCoreUuid();
-                if (coreId == null) {
-                    tile.enterDormantState(ZoltraakCinematicConfig.getSpiegelPedestalResetSeconds() * 20);
-                } else {
-                    Entity e = serverLevel.getEntity(coreId);
-                    if (e != null && (!e.isAlive() || e.isRemoved())) {
-                        tile.enterDormantState(ZoltraakCinematicConfig.getSpiegelPedestalResetSeconds() * 20);
-                    }
+            // Self-heal if linked core was cleared via discard/crash or canceled join (never falsely unlocks vault)
+            UUID coreId = tile.getActiveCoreUuid();
+            if (coreId == null) {
+                tile.abortAwakeningToSealed();
+            } else {
+                Entity e = serverLevel.getEntity(coreId);
+                if (e != null && e.isAlive() && !e.isRemoved()) {
+                    tile.resetMissingCoreTicks();
+                } else if (e != null && (!e.isAlive() || e.isRemoved())) {
+                    tile.abortAwakeningToSealed();
+                } else if (serverLevel.isLoaded(pos) && tile.addMissingCoreTicks(1) >= MISSING_CORE_RESET_TICKS) {
+                    tile.abortAwakeningToSealed();
                 }
             }
         } else if (pedState == STATE_DORMANT) {
@@ -156,18 +178,26 @@ public final class SpiegelPedestalHelper {
     }
 
     private static void completeAwakening(ServerLevel serverLevel, BlockPos pos, BlockState state, SpiegelPedestalBlockEntity tile) {
+        int maxCores = ZoltraakCinematicConfig.getMaxActiveSpiegelCoresPerLevel();
+        if (maxCores > 0 && SpiegelEvents.countActiveCores(serverLevel) >= maxCores) {
+            tile.abortAwakeningToSealed();
+            return;
+        }
         SpiegelCoreEntity core = ModCinematicEntities.SPIEGEL_CORE.get().create(serverLevel);
         if (core == null) {
-            tile.resetToSealed();
+            tile.abortAwakeningToSealed();
             return;
         }
         Vec3 anchor = new Vec3(pos.getX() + 0.5d, pos.getY() + 2.35d, pos.getZ() + 0.5d);
         core.initializeAnchor(anchor, pos);
-        serverLevel.addFreshEntity(core);
+        if (!serverLevel.addFreshEntity(core)) {
+            tile.abortAwakeningToSealed();
+            return;
+        }
 
         tile.markActive(core.getUUID());
         syncBlockState(serverLevel, pos, state, STATE_ACTIVE);
-        serverLevel.playSound(null, pos, ModCinematicSounds.QUAL_PHASE_TRANSITION.get(), SoundSource.HOSTILE, 2.0f, 1.25f);
+        serverLevel.playSound(null, pos, ModCinematicSounds.SPIEGEL_AWAKEN.get(), SoundSource.HOSTILE, 2.0f, 1.15f);
     }
 
     public static void syncBlockState(ServerLevel serverLevel, BlockPos pos, BlockState current, int newStateValue) {

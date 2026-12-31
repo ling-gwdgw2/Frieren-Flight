@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "zoltraak_cinematic:spiegel_pedestal",
+    "zoltraak_cinematic:tomb_warded_stone",
+    "zoltraak_cinematic:kings_vault_door",
+    "zoltraak_cinematic:kings_vault_door_part"
+  ]
+}

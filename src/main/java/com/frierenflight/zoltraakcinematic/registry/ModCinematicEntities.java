@@ -23,6 +23,16 @@ public class ModCinematicEntities {
                     .fireImmune()
                     .build(ZoltraakCinematicMod.MODID + ":zoltraak_beam"));
 
+    public static final DeferredHolder<EntityType<?>, EntityType<com.frierenflight.zoltraakcinematic.entity.ZoltraakChargeCircleEntity>> ZOLTRAAK_CHARGE_CIRCLE =
+            ENTITIES.register("zoltraak_charge_circle", () -> EntityType.Builder.<com.frierenflight.zoltraakcinematic.entity.ZoltraakChargeCircleEntity>of(
+                            com.frierenflight.zoltraakcinematic.entity.ZoltraakChargeCircleEntity::new, MobCategory.MISC)
+                    .sized(1.5f, 1.5f)
+                    .clientTrackingRange(16)
+                    .updateInterval(1)
+                    .fireImmune()
+                    .noSave()
+                    .build(ZoltraakCinematicMod.MODID + ":zoltraak_charge_circle"));
+
     public static final DeferredHolder<EntityType<?>, EntityType<com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity>> ZOLTRAAK_BARRAGE_PROJECTILE =
             ENTITIES.register("zoltraak_barrage_projectile", () -> EntityType.Builder.<com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity>of(
                             com.frierenflight.zoltraakcinematic.entity.ZoltraakBarrageProjectileEntity::new, MobCategory.MISC)

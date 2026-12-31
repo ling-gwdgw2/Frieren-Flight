@@ -117,6 +117,8 @@ public class SpiegelPhaseATest {
                 new MirrorCloneProfile.MirrorSpellEntry("zoltraak_cinematic:zoltraak", 9, MirrorCloneProfile.SpellCategory.ATTACK), // duplicate, higher level -> clamped to 6
                 new MirrorCloneProfile.MirrorSpellEntry("zoltraak_cinematic:gargantua", 5, MirrorCloneProfile.SpellCategory.ATTACK), // default blacklisted
                 new MirrorCloneProfile.MirrorSpellEntry("zoltraak_cinematic:explosion", 1, MirrorCloneProfile.SpellCategory.ATTACK), // default blacklisted
+                new MirrorCloneProfile.MirrorSpellEntry("zoltraak_cinematic:convergent_zoltraak", 1, MirrorCloneProfile.SpellCategory.ATTACK), // default blacklisted
+                new MirrorCloneProfile.MirrorSpellEntry("zoltraak_cinematic:corrupted_convergent_zoltraak", 1, MirrorCloneProfile.SpellCategory.ATTACK), // default blacklisted
                 new MirrorCloneProfile.MirrorSpellEntry("irons_spellbooks:recall", 1, MirrorCloneProfile.SpellCategory.MOVEMENT), // default blacklisted
                 new MirrorCloneProfile.MirrorSpellEntry("irons_spellbooks:summon_skeleton", 3, MirrorCloneProfile.SpellCategory.SUPPORT), // summon_ prefix blacklisted
                 new MirrorCloneProfile.MirrorSpellEntry("irons_spellbooks:fireball", 4, MirrorCloneProfile.SpellCategory.ATTACK),

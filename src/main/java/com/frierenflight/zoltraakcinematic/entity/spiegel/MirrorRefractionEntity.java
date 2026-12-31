@@ -9,6 +9,7 @@ import com.frierenflight.zoltraakcinematic.event.SpiegelEvents;
 import com.frierenflight.zoltraakcinematic.item.FirstClassPrivilegeItem;
 import com.frierenflight.zoltraakcinematic.logic.MirrorSpellMath;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import io.redspace.ironsspellbooks.damage.DamageSources;
 import io.redspace.ironsspellbooks.entity.spells.AbstractMagicProjectile;
 import net.minecraft.nbt.CompoundTag;
@@ -60,6 +61,8 @@ public class MirrorRefractionEntity extends Entity {
 
     private static final double FORWARD_OFFSET = 1.90d;
     private static final int SHATTER_ANIM_TICKS = 6;
+    private static final String TAG_MIRROR_BOUNCES = "zoltraak_mirror_bounces";
+    private static final double MAX_MELEE_PARRY_DIST_SQR = 5.5d * 5.5d;
 
     @Nullable
     private LivingEntity cachedOwner;
@@ -279,6 +282,12 @@ public class MirrorRefractionEntity extends Entity {
             if (distSq > hitRad * hitRad) {
                 continue;
             }
+            CompoundTag pData = proj.getPersistentData();
+            int priorBounces = pData.getInt(TAG_MIRROR_BOUNCES);
+            if (!MirrorSpellMath.canReflectBeam(priorBounces, MirrorSpellMath.MAX_BEAM_REFLECTION_BOUNCES)) {
+                this.reflectedEntityIds.add(proj.getId());
+                continue;
+            }
 
             MirrorRefractionReflectEvent event = new MirrorRefractionReflectEvent(
                     sl, owner, proj, shooter, false, false, baseMult);
@@ -289,11 +298,16 @@ public class MirrorRefractionEntity extends Entity {
             }
 
             float mult = event.getDamageMultiplier();
-            Vec3 reflectDir = (shooter != null && shooter.isAlive() && shooter != owner)
-                    ? shooter.getEyePosition().subtract(proj.position()).normalize()
-                    : normal;
+            Vec3 reflectDir;
+            if (shooter != null && shooter.isAlive() && shooter != owner) {
+                Vec3 toShooter = shooter.getEyePosition().subtract(proj.position());
+                reflectDir = toShooter.lengthSqr() > 1.0e-6d ? toShooter.normalize() : normal;
+            } else {
+                reflectDir = normal;
+            }
             Vec3 newVel = reflectDir.scale(Math.max(1.25d, speed * 1.15d));
 
+            pData.putInt(TAG_MIRROR_BOUNCES, priorBounces + 1);
             proj.setOwner(owner);
             proj.setDeltaMovement(newVel);
             proj.hurtMarked = true;
@@ -312,7 +326,7 @@ public class MirrorRefractionEntity extends Entity {
             this.reflectedEntityIds.add(proj.getId());
             this.reflectedProjectileCount++;
             this.entityData.set(DATA_REFLECT_FLASH_TICKS, 8);
-            sl.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 1.5f, 1.45f);
+            sl.playSound(null, this.blockPosition(), ModCinematicSounds.MIRROR_REFRACTION_CAST.get(), SoundSource.PLAYERS, 1.5f, 1.22f);
             FirstClassPrivilegeItem.onDefensiveSuccess(owner);
 
             if (this.reflectedProjectileCount >= MirrorSpellMath.MAX_RAPID_PROJECTILE_REFLECTS) {
@@ -396,19 +410,25 @@ public class MirrorRefractionEntity extends Entity {
             return false;
         }
 
-        Vec3 reflectDir = (incomingCaster != null && incomingCaster.isAlive() && incomingCaster != owner)
-                ? incomingCaster.getEyePosition().subtract(contactPoint).normalize()
-                : getNormal();
+        Vec3 reflectDir;
+        if (incomingCaster != null && incomingCaster.isAlive() && incomingCaster != owner) {
+            Vec3 toCaster = incomingCaster.getEyePosition().subtract(contactPoint);
+            reflectDir = toCaster.lengthSqr() > 1.0e-6d ? toCaster.normalize() : getNormal();
+        } else {
+            reflectDir = getNormal();
+        }
         float reflectedDamage = Math.max(1.0f, incomingDamage * event.getDamageMultiplier());
         float range = (float) ZoltraakCinematicConfig.getBeamRange();
 
         ZoltraakCinematicBeamEntity counterBeam = new ZoltraakCinematicBeamEntity(
                 sl, owner, reflectedDamage, range, incomingBeam.black() ? 1 : 0);
         Vec3 spawnPos = contactPoint.add(reflectDir.scale(0.35d));
-        counterBeam.configureReflectedBeam(spawnPos, reflectDir, incomingBeam.getReflectionDepth() + 1);
+        counterBeam.configureReflectedBeam(
+                spawnPos, reflectDir, incomingBeam.getReflectionDepth() + 1,
+                incomingBeam.chargeRatio(), incomingBeam.mode());
         sl.addFreshEntity(counterBeam);
 
-        sl.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 1.8f, 1.55f);
+        sl.playSound(null, this.blockPosition(), ModCinematicSounds.MIRROR_REFRACTION_CAST.get(), SoundSource.PLAYERS, 1.85f, 1.32f);
         FirstClassPrivilegeItem.onDefensiveSuccess(owner);
         triggerShatter(sl);
         return true;
@@ -424,8 +444,16 @@ public class MirrorRefractionEntity extends Entity {
                 || !SpiegelEvents.hasActiveRefractions(sl)) {
             return incomingAmount;
         }
+        if (!(source.is(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK)
+                || source.is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)
+                || source.is(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK_NO_AGGRO))) {
+            return incomingAmount;
+        }
         Entity direct = source.getDirectEntity();
-        if (!(direct instanceof LivingEntity attacker) || attacker == target) {
+        if (!(direct instanceof LivingEntity attacker) || attacker == target || source.getEntity() != attacker) {
+            return incomingAmount;
+        }
+        if (attacker.distanceToSqr(target) > MAX_MELEE_PARRY_DIST_SQR) {
             return incomingAmount;
         }
         MirrorRefractionEntity mirror = findActiveFor(target);
@@ -453,7 +481,7 @@ public class MirrorRefractionEntity extends Entity {
         attacker.push(pushDir.x * 0.85d, 0.28d, pushDir.z * 0.85d);
         attacker.hurtMarked = true;
 
-        sl.playSound(null, mirror.blockPosition(), SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 1.5f, 1.25f);
+        sl.playSound(null, mirror.blockPosition(), ModCinematicSounds.SPIEGEL_SHIELD_DEFLECT.get(), SoundSource.PLAYERS, 1.5f, 1.12f);
         FirstClassPrivilegeItem.onDefensiveSuccess(target);
         mirror.triggerShatter(sl);
         return remaining;

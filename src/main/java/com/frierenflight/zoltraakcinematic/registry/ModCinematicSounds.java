@@ -84,6 +84,40 @@ public class ModCinematicSounds {
             SOUND_EVENTS.register("explosion_detonate", () ->
                     SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "explosion_detonate")));
 
+    // --- Spiegel (Water-Mirror Demon) & Mirror Spell Sound Events ---
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPIEGEL_AWAKEN =
+            SOUND_EVENTS.register("spiegel_awaken", () ->
+                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "spiegel_awaken")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPIEGEL_SHIELD_DEFLECT =
+            SOUND_EVENTS.register("spiegel_shield_deflect", () ->
+                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "spiegel_shield_deflect")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPIEGEL_BLINDSPOT_CHIME =
+            SOUND_EVENTS.register("spiegel_blindspot_chime", () ->
+                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "spiegel_blindspot_chime")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPIEGEL_CORE_SHATTER =
+            SOUND_EVENTS.register("spiegel_core_shatter", () ->
+                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "spiegel_core_shatter")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> MIRROR_REFRACTION_CAST =
+            SOUND_EVENTS.register("mirror_refraction_cast", () ->
+                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "mirror_refraction_cast")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> MIRROR_CLONE_SWAP =
+            SOUND_EVENTS.register("mirror_clone_swap", () ->
+                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "mirror_clone_swap")));
+
+    // --- Ruins of the King's Tomb Vault Gate Sound Events ---
+    public static final DeferredHolder<SoundEvent, SoundEvent> KINGS_VAULT_LOCKED =
+            SOUND_EVENTS.register("kings_vault_locked", () ->
+                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "kings_vault_locked")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> KINGS_VAULT_UNSEAL =
+            SOUND_EVENTS.register("kings_vault_unseal", () ->
+                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "kings_vault_unseal")));
+
     public static void register(IEventBus eventBus) {
         SOUND_EVENTS.register(eventBus);
     }

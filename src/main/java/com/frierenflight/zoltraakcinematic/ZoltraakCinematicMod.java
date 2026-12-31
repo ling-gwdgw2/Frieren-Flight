@@ -41,9 +41,12 @@ public class ZoltraakCinematicMod {
         com.frierenflight.zoltraakcinematic.registry.ModCinematicMobEffects.register(modEventBus);
         ModCinematicEntities.register(modEventBus);
         ModCinematicSpells.register(modEventBus);
+        com.frierenflight.zoltraakcinematic.registry.ModCinematicWorldgen.register(modEventBus);
         com.frierenflight.zoltraakcinematic.event.DefenseEvents.register();
         com.frierenflight.zoltraakcinematic.event.FlightEvents.register();
+        com.frierenflight.zoltraakcinematic.event.ZoltraakChargeEvents.register();
         com.frierenflight.zoltraakcinematic.event.SpiegelEvents.register();
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(com.frierenflight.zoltraakcinematic.event.KingsTombProtectionEvents.class);
         com.frierenflight.zoltraakcinematic.command.GargantuaCommands.register();
         modEventBus.addListener(com.frierenflight.zoltraakcinematic.network.ModCinematicNetworking::register);
         modEventBus.addListener(this::onConfigLoading);
@@ -91,6 +94,8 @@ public class ZoltraakCinematicMod {
             event.accept(ModCinematicItems.ARCANE_MANA_CRYSTAL.get());
             event.accept(ModCinematicItems.SINGULARITY_SHARD.get());
             event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.CORRUPTED_ZOLTRAAK.get(), 1, 1));
+            event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.CONVERGENT_ZOLTRAAK.get(), 1, 1));
+            event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.CORRUPTED_CONVERGENT_ZOLTRAAK.get(), 1, 1));
             event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.CORRUPTED_BARRAGE.get(), 1, 1));
             event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.EXPLOSION.get(), 1, 1));
             event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.GARGANTUA.get(), 1, 1));
@@ -99,6 +104,9 @@ public class ZoltraakCinematicMod {
             event.accept(ModCinematicItems.SPIEGEL_PEDESTAL.get());
             event.accept(ModCinematicItems.SPIEGEL_SHARD.get());
             event.accept(ModCinematicItems.FIRST_CLASS_PRIVILEGE.get());
+            event.accept(ModCinematicItems.TOMB_WARDED_STONE.get());
+            event.accept(ModCinematicItems.KINGS_VAULT_DOOR.get());
+            event.accept(ModCinematicItems.KINGS_TOMB_LOCATOR.get());
             event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.MIRROR_REFRACTION.get(), 1, 1));
             event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.MIRROR_CLONE.get(), 1, 1));
             event.accept(ModCinematicItems.SPIEGEL_SPAWN_EGG.get());

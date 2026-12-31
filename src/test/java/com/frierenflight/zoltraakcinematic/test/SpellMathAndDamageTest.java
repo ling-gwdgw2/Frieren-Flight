@@ -561,4 +561,82 @@ public final class SpellMathAndDamageTest {
         assertNear(0.00f, SpellMath.computeBarrageVisualFade(true, 4.0f, 0.70f), 1.0e-5f, "Impact dt=4.0t clears visually despite 12t server life");
         assertNear(0.00f, SpellMath.computeBarrageVisualFade(true, 6.0f, 0.50f), 1.0e-5f, "Impact dt>4.0t stays 0");
     }
+
+    @UnitTest
+    public void beamHitboxRadiiCapsuleThroatAndDamageOriginOverrideFollowContract() {
+        // 1. Visual-synced standard & Great beam radii
+        assertNear(1.41d, SpellMath.computeStandardBeamHitboxRadius(ZoltraakMode.SINGLE), 1.0e-5d,
+                "Standard SINGLE hitbox matches 0.94 * 1.50 = 1.41m luminous shoulder");
+        assertNear(0.94d, SpellMath.computeStandardBeamHitboxRadius(ZoltraakMode.RAPID), 1.0e-5d,
+                "RAPID hitbox matches 0.94 * 1.00 = 0.94m luminous shoulder");
+        assertNear(6.65d, SpellMath.computeStandardBeamHitboxRadius(ZoltraakMode.LARGE), 1.0e-5d,
+                "Great LARGE hitbox matches 6.65m solid 3D pillar");
+
+        // 2. Point-blank throat reach clamping
+        assertNear(1.70d, SpellMath.computeBeamNearBackReach(2.05d), 1.0e-5d, "Convergent 2.05m anchor yields 1.70m throat");
+        assertNear(0.90d, SpellMath.computeBeamNearBackReach(1.25d), 1.0e-5d, "Standard 1.25m anchor yields 0.90m throat");
+        assertNear(0.00d, SpellMath.computeBeamNearBackReach(0.35d), 1.0e-5d, "0.35m eye safety margin yields 0 throat");
+        assertNear(0.00d, SpellMath.computeBeamNearBackReach(0.10d), 1.0e-5d, "Wall-clipped anchor yields 0 throat");
+        assertNear(2.25d, SpellMath.computeBeamNearBackReach(5.00d), 1.0e-5d, "Extreme offset clamps cleanly to 2.25m");
+        assertNear(0.00d, SpellMath.computeBeamNearBackReach(Double.NaN), 1.0e-5d, "NaN offset yields 0 throat");
+
+        // 3. EvaluateBeamAabbHit: point-blank melee hit, zero behind-circle protrusion, behind-caster miss, wall-flush boss hit
+        double startZ = 2.05d;
+        double backReach = 1.70d;
+        double fullConvergentRadius = 4.559d;
+
+        // Melee target directly in front of caster at z=1.0 (inside old 2.05m blind spot) -> HIT via narrow throat
+        SpellMath.BeamAabbHit meleeHit = SpellMath.evaluateBeamAabbHit(
+                0.0, 64.0, startZ, 0.0, 0.0, 1.0, 32.0, backReach, fullConvergentRadius,
+                -0.3, 63.1, 0.7, 0.3, 64.9, 1.3);
+        assertTrue(meleeHit.hit(), "Point-blank melee target inside [0.35..2.05m] must hit cleanly");
+        assertNear(-1.05d, meleeHit.clampedProj(), 1.0e-5d, "Melee hit clamps onto point-blank throat axis");
+
+        // Side target 2.5m off-axis behind the magic circle plane (z=1.0) -> MUST MISS even at 4.56m main radius!
+        SpellMath.BeamAabbHit sideBehindCircle = SpellMath.evaluateBeamAabbHit(
+                0.0, 64.0, startZ, 0.0, 0.0, 1.0, 32.0, backReach, fullConvergentRadius,
+                2.2, 63.1, 0.7, 2.8, 64.9, 1.3);
+        assertFalse(sideBehindCircle.hit(), "Wide 4.56m main capsule must NOT protrude backward behind the magic circle plane");
+
+        // Target behind caster's head (z=-0.5) -> MUST MISS
+        SpellMath.BeamAabbHit behindCaster = SpellMath.evaluateBeamAabbHit(
+                0.0, 64.0, startZ, 0.0, 0.0, 1.0, 32.0, backReach, fullConvergentRadius,
+                -0.3, 63.1, -0.8, 0.3, 64.9, -0.2);
+        assertFalse(behindCaster.hit(), "Target behind caster head must miss");
+
+        // Wall-flush boss whose AABB center sits past beamLength (10.4 > 10.0) while front overlaps 9.7..10.0 -> HIT
+        SpellMath.BeamAabbHit wallFlushBoss = SpellMath.evaluateBeamAabbHit(
+                0.0, 64.0, 0.0, 0.0, 0.0, 1.0, 10.0, 0.90, 1.41d,
+                -0.7, 63.0, 9.7, 0.7, 65.7, 11.1);
+        assertTrue(wallFlushBoss.hit(), "Wall-flush boss overlapping beam tip must register direct hit");
+        assertNear(10.0d, wallFlushBoss.clampedProj(), 1.0e-5d, "Wall-flush hit clamps probe cleanly to beamLength");
+
+        // Off-axis precision: 2.0m center (1.7m AABB edge) misses 1.41m SINGLE, hits 4.56m Convergent & 6.65m Great
+        SpellMath.BeamAabbHit singleOffAxis = SpellMath.evaluateBeamAabbHit(
+                0.0, 64.0, 0.0, 0.0, 0.0, 1.0, 20.0, 0.90, 1.41d,
+                1.7, 63.1, 7.7, 2.3, 64.9, 8.3);
+        assertFalse(singleOffAxis.hit(), "Target 1.7m off-axis outside 1.41m SINGLE shoulder must miss");
+        SpellMath.BeamAabbHit greatOffAxis = SpellMath.evaluateBeamAabbHit(
+                0.0, 64.0, 0.0, 0.0, 0.0, 1.0, 20.0, 0.90, 6.65d,
+                5.5, 63.1, 7.7, 6.1, 64.9, 8.3);
+        assertTrue(greatOffAxis.hit(), "Target 5.5m off-axis inside 6.65m Great solid pillar must hit");
+
+        // 4. ZoltraakDamage.runWithOrigin nested + exception-safe ThreadLocal restore invariant
+        assertNull(ZoltraakDamage.getDamageOriginOverride(), "Default damage origin override must be null");
+        Vec3 outerOrigin = new Vec3(1.0, 2.0, 3.0);
+        Vec3 innerOrigin = new Vec3(9.0, 8.0, 7.0);
+        ZoltraakDamage.runWithOrigin(outerOrigin, () -> {
+            assertEquals(outerOrigin, ZoltraakDamage.getDamageOriginOverride(), "Outer origin active");
+            try {
+                ZoltraakDamage.runWithOrigin(innerOrigin, () -> {
+                    assertEquals(innerOrigin, ZoltraakDamage.getDamageOriginOverride(), "Inner origin overrides outer");
+                    throw new IllegalStateException("simulated splash error");
+                });
+                fail("Inner exception must propagate");
+            } catch (IllegalStateException expected) {
+                assertEquals(outerOrigin, ZoltraakDamage.getDamageOriginOverride(), "Outer origin restored after inner throw");
+            }
+        });
+        assertNull(ZoltraakDamage.getDamageOriginOverride(), "Origin override must restore to null on exit");
+    }
 }

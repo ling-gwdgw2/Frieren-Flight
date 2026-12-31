@@ -4,13 +4,14 @@ Procedural Clean-Room 16-Bit Pixel-Art Custom Tooltip Frame Atlas Generator
 for Zoltraak: Cinematic Edition.
 
 Generates:
-  src/main/resources/assets/zoltraak_cinematic/textures/gui/tooltip_frames.png (128x128 RGBA)
+  src/main/resources/assets/zoltraak_cinematic/textures/gui/tooltip_frames.png (128x256 RGBA)
 
-Atlas Layout (4 horizontal 128x32 bands, 1 band per mod theme):
-  Band 0 (y=0..31):   FRIEREN   — Ordinary Magic & Frieren's Relics (Gold Crescent + Ruby + Cyan)
-  Band 1 (y=32..63):  QUAL      — Corrupted Demon & Elder Sage (Obsidian + Bone Horns + Magenta Void)
-  Band 2 (y=64..95):  GARGANTUA — Black Hole & Chronos (Brass Astrolabe + Event Horizon + Gold Disk)
-  Band 3 (y=96..127): EXPLOSION — Crimson Demon Magic (Crimson-Gold + Sky Ring + Flame Spire)
+Atlas Layout (5 horizontal 128x32 bands in power-of-two 128x256 sheet, 1 band per mod theme):
+  Band 0 (y=0..31):    FRIEREN   — Ordinary Magic & Frieren's Relics (Gold Crescent + Ruby + Cyan)
+  Band 1 (y=32..63):   QUAL      — Corrupted Demon & Elder Sage (Obsidian + Bone Horns + Magenta Void)
+  Band 2 (y=64..95):   GARGANTUA — Black Hole & Chronos (Brass Astrolabe + Event Horizon + Gold Disk)
+  Band 3 (y=96..127):  EXPLOSION — Crimson Demon Magic (Crimson-Gold + Sky Ring + Flame Spire)
+  Band 4 (y=128..159): SPIEGEL   — Water-Mirror Demon & First-Class Privilege (Mirror Silver + Amethyst + Gold)
 
 Per-band sprite regions (local to y0 = band * 32):
   - Top Center Crown    : (0, 0)   48x11  (top rail at local y=6; protrudes 6px up, 4px down -> Thai-safe)
@@ -400,6 +401,94 @@ EXPLOSION_SIDE_L = [
     "..KKK..",
 ]
 
+# ==============================================================================
+# Band 4: SPIEGEL — Water-Mirror Silver + Faceted Amethyst Prism + Antique Gold
+# ==============================================================================
+
+SPIEGEL_PAL = {
+    "K": "#140D26",  # deep mirror-violet ink outline
+    "s": "#4A5C7A",  # cool mirror silver shadow
+    "S": "#8AA4C7",  # liquid mirror silver mid
+    "L": "#CDE2F7",  # bright mirror silver highlight
+    "W": "#F5FAFF",  # diamond white specular
+    "a": "#3F1A6E",  # deep amethyst shadow
+    "A": "#7C3CC7",  # royal amethyst
+    "P": "#BD7CFF",  # bright lavender prism
+    "c": "#44C2F2",  # water-mirror cyan
+    "C": "#A8F2FF",  # bright cyan spark
+    "g": "#7A4314",  # antique gold shadow
+    "G": "#E0A634",  # ceremonial gold mid
+    "Y": "#FFF09C",  # gold highlight
+}
+
+# 24 chars half -> 48 chars symmetric (top rail at local y=6)
+SPIEGEL_TOP_HALF = [
+    "......................KK",
+    "....................KKPW",
+    "............KK.....KPaCW",
+    "..........KKLSK...KPaCCW",
+    "....KK...KLSssKK.KPaPCCW",
+    "..KKLSK.KLSSaPaKKKGYCCWW",
+    "KKWLSSKKLSSaAPPKGGYGCWCW",
+    "KKsSLLKKsSsaPPaKKgGGcCCW",
+    "..KKKsKKK.KaaAaKKKsScCCC",
+    "...........KKKK.KKKsaPPC",
+    "....................KKPK",
+]
+
+# 17 chars half -> 34 chars symmetric (bottom rail at local y=3)
+SPIEGEL_BOT_HALF = [
+    ".............KKKK",
+    "....KK......KLSKa",
+    "..KKLSK...KKLLKPC",
+    "KKWLSSSKKWLSSsKWC",
+    "KKsSSLLKKsSSKKcCW",
+    "..KKKsKKK.KsKPaCC",
+    "...........KKKAPC",
+    ".............KGWY",
+    "..............KPP",
+    "...............KK",
+]
+
+# 11x11 Top-Left Corner (metallic arm intersection at local (3,3))
+SPIEGEL_CORNER_TL = [
+    "..KKKKKK...",
+    ".KWLSSsKK..",
+    "KWLPaaLSKK.",
+    "KLSaCGaSSKK",
+    "KSsaGaaKKKK",
+    "KKssKKK....",
+    ".KLSK......",
+    "..KSK......",
+    "..KsK......",
+    "..KKK......",
+    "...........",
+]
+
+# 8 chars half (odd mirror -> 15 chars)
+SPIEGEL_DIV_HALF = [
+    "......KK",
+    "....KKPW",
+    "KKSLKPCW",
+    "....KKaC",
+    "......KK",
+]
+
+# 7x11 Left Side Clasp (vertical rail strictly at local x=3)
+SPIEGEL_SIDE_L = [
+    "..KKK..",
+    "..KSK..",
+    ".KWLK..",
+    "KSPCK..",
+    "KAPWK..",
+    "KSPCK..",
+    "KAGLK..",
+    ".KsSK..",
+    "..KSK..",
+    "..KsK..",
+    "..KKK..",
+]
+
 
 def _build_gargantua_top() -> List[str]:
     rows = _build_sym_rows(GARGANTUA_TOP_HALF, True)
@@ -418,11 +507,12 @@ BANDS = [
     (1, "QUAL", QUAL_PAL, _build_sym_rows(QUAL_TOP_HALF, True), _build_sym_rows(QUAL_BOT_HALF, True), QUAL_CORNER_TL, _build_sym_rows(QUAL_DIV_HALF, False), QUAL_SIDE_L),
     (2, "GARGANTUA", GARGANTUA_PAL, _build_gargantua_top(), _build_sym_rows(GARGANTUA_BOT_HALF, True), GARGANTUA_CORNER_TL, _build_sym_rows(GARGANTUA_DIV_HALF, False), GARGANTUA_SIDE_L),
     (3, "EXPLOSION", EXPLOSION_PAL, _build_sym_rows(EXPLOSION_TOP_HALF, True), _build_sym_rows(EXPLOSION_BOT_HALF, True), EXPLOSION_CORNER_TL, _build_sym_rows(EXPLOSION_DIV_HALF, False), EXPLOSION_SIDE_L),
+    (4, "SPIEGEL", SPIEGEL_PAL, _build_sym_rows(SPIEGEL_TOP_HALF, True), _build_sym_rows(SPIEGEL_BOT_HALF, True), SPIEGEL_CORNER_TL, _build_sym_rows(SPIEGEL_DIV_HALF, False), SPIEGEL_SIDE_L),
 ]
 
 
 def generate_atlas() -> PixelCanvas:
-    atlas = PixelCanvas(128, 128)
+    atlas = PixelCanvas(128, 256)
     for band, name, pal, top, bot, tl, div, side_l in BANDS:
         y0 = band * 32
         assert len(top) == 11 and all(len(r) == 48 for r in top), f"Invalid top crown dims for {name}"
@@ -446,7 +536,7 @@ def generate_atlas() -> PixelCanvas:
 
     atlas.binarize_alpha(128)
     px = atlas.img.load()
-    for y in range(128):
+    for y in range(256):
         for x in range(128):
             if px[x, y][3] == 0:
                 px[x, y] = (0, 0, 0, 0)
@@ -460,7 +550,7 @@ def main() -> int:
     px = atlas.img.load()
     colors = set()
     semi = 0
-    for y in range(128):
+    for y in range(256):
         for x in range(128):
             r, g, b, a = px[x, y]
             if a == 0:
@@ -468,7 +558,7 @@ def main() -> int:
             if a < 255:
                 semi += 1
             colors.add((r, g, b))
-    print(f"[PASS] {OUT_PATH.relative_to(BASE_DIR)} (128x128, colors={len(colors)}, semiAlpha={semi})")
+    print(f"[PASS] {OUT_PATH.relative_to(BASE_DIR)} (128x256, colors={len(colors)}, semiAlpha={semi})")
     return 1 if semi > 0 else 0
 
 

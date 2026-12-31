@@ -14,6 +14,127 @@ public final class SpellMath {
     public static final int DEFAULT_BEAM_LIFETIME = 46;
     public static final int LARGE_BEAM_LIFETIME = 126;
 
+    /** Exact solid 3D pillar radius of Great Zoltraak ({@code 22.5 * 0.295 = 6.6375m -> 6.65m}). */
+    public static final double GREAT_BEAM_PILLAR_HITBOX_RADIUS = 6.65d;
+
+    /** Maximum radius of the narrow point-blank throat between caster eyes and the magic circle plane. */
+    public static final double POINT_BLANK_THROAT_MAX_RADIUS = 0.95d;
+
+    /**
+     * Immutable result of testing a target AABB against a Zoltraak beam's main capsule and point-blank throat.
+     */
+    public record BeamAabbHit(
+            boolean hit,
+            double proj,
+            double clampedProj,
+            double closestX,
+            double closestY,
+            double closestZ
+    ) {
+        public static final BeamAabbHit MISS = new BeamAabbHit(false, 0.0d, 0.0d, 0.0d, 0.0d, 0.0d);
+    }
+
+    /**
+     * Computes visual-synced piercing beam hitbox radius for non-Convergent modes:
+     * {@code LARGE = 6.65m} (solid 3D pillar), {@code SINGLE = 1.41m} ({@code 0.94 * 1.5}),
+     * {@code RAPID = 0.94m} ({@code 0.94 * 1.0}).
+     */
+    public static double computeStandardBeamHitboxRadius(ZoltraakMode mode) {
+        if (mode == ZoltraakMode.LARGE) {
+            return GREAT_BEAM_PILLAR_HITBOX_RADIUS;
+        }
+        double scale = mode != null ? (double) mode.scale : 1.5d;
+        return ZoltraakChargeMath.BEAM_SHOULDER_RADIUS_PER_SCALE * scale;
+    }
+
+    /**
+     * Computes how far backward from the magic circle plane ({@code start}) the narrow point-blank throat
+     * reaches toward the caster's eyes, keeping a {@code 0.35m} forward margin in front of the eyes and
+     * clamping safely to {@code [0.0, 2.25]}.
+     */
+    public static double computeBeamNearBackReach(double eyeToStartDot) {
+        if (!Double.isFinite(eyeToStartDot) || eyeToStartDot <= 0.35d) {
+            return 0.0d;
+        }
+        return Math.min(2.25d, eyeToStartDot - 0.35d);
+    }
+
+    /**
+     * Pure-Java beam-vs-AABB hit evaluator combining:
+     * <ol>
+     *   <li>Main Beam Capsule ({@code [0..beamLength]}, radius {@code hitRadius}) strictly active when the
+     *       AABB extends in front of the magic circle plane ({@code proj + boxHalfAlongLook >= 0}) so wide
+     *       beams never protrude backward behind the circle, while clamping {@code mainProj} to
+     *       {@code [0, beamLength]} so wall-flush bosses/targets whose center sits past {@code beamLength}
+     *       still register clean direct hits;</li>
+     *   <li>Narrow Point-Blank Throat ({@code [-nearBackReach..0]}, radius {@code min(hitRadius, 0.95m)})
+     *       bridging caster eyes to the magic circle plane so melee-range enemies under the crosshair
+     *       never fall into a blind spot.</li>
+     * </ol>
+     */
+    public static BeamAabbHit evaluateBeamAabbHit(
+            double startX, double startY, double startZ,
+            double lookX, double lookY, double lookZ,
+            double beamLength,
+            double nearBackReach,
+            double hitRadius,
+            double minX, double minY, double minZ,
+            double maxX, double maxY, double maxZ
+    ) {
+        if (!Double.isFinite(beamLength) || beamLength < 0.0d
+                || !Double.isFinite(hitRadius) || hitRadius <= 0.0d) {
+            return BeamAabbHit.MISS;
+        }
+        double cx = 0.5d * (minX + maxX);
+        double cy = 0.5d * (minY + maxY);
+        double cz = 0.5d * (minZ + maxZ);
+        double hx = Math.max(0.0d, 0.5d * (maxX - minX));
+        double hy = Math.max(0.0d, 0.5d * (maxY - minY));
+        double hz = Math.max(0.0d, 0.5d * (maxZ - minZ));
+
+        double proj = (cx - startX) * lookX + (cy - startY) * lookY + (cz - startZ) * lookZ;
+        double boxHalfAlongLook = hx * Math.abs(lookX) + hy * Math.abs(lookY) + hz * Math.abs(lookZ);
+
+        // 1. Main Beam Capsule [0..beamLength] strictly in front of the magic circle plane (z >= 0)
+        if (proj + boxHalfAlongLook >= 0.0d && proj - boxHalfAlongLook <= beamLength + hitRadius) {
+            double mainProj = Mth.clamp(proj, 0.0d, beamLength);
+            double ax = startX + lookX * mainProj;
+            double ay = startY + lookY * mainProj;
+            double az = startZ + lookZ * mainProj;
+            if (pointToAabbDistSq(ax, ay, az, minX, minY, minZ, maxX, maxY, maxZ) <= hitRadius * hitRadius) {
+                return new BeamAabbHit(true, proj, mainProj, ax, ay, az);
+            }
+        }
+
+        // 2. Narrow Point-Blank Throat [-nearBackReach..0] bridging caster eyes to the magic circle plane
+        double safeBack = Double.isFinite(nearBackReach) ? Math.max(0.0d, nearBackReach) : 0.0d;
+        if (safeBack > 0.0d
+                && proj + boxHalfAlongLook >= -safeBack
+                && proj - boxHalfAlongLook <= 0.0d) {
+            double throatRadius = Math.min(hitRadius, POINT_BLANK_THROAT_MAX_RADIUS);
+            double throatProj = Mth.clamp(proj, -safeBack, 0.0d);
+            double ax = startX + lookX * throatProj;
+            double ay = startY + lookY * throatProj;
+            double az = startZ + lookZ * throatProj;
+            if (pointToAabbDistSq(ax, ay, az, minX, minY, minZ, maxX, maxY, maxZ) <= throatRadius * throatRadius) {
+                return new BeamAabbHit(true, proj, throatProj, ax, ay, az);
+            }
+        }
+
+        return BeamAabbHit.MISS;
+    }
+
+    private static double pointToAabbDistSq(
+            double px, double py, double pz,
+            double minX, double minY, double minZ,
+            double maxX, double maxY, double maxZ
+    ) {
+        double dx = px < minX ? (minX - px) : (px > maxX ? (px - maxX) : 0.0d);
+        double dy = py < minY ? (minY - py) : (py > maxY ? (py - maxY) : 0.0d);
+        double dz = pz < minZ ? (minZ - pz) : (pz > maxZ ? (pz - maxZ) : 0.0d);
+        return dx * dx + dy * dy + dz * dz;
+    }
+
     // 24-Circle Wide Celestial Wing Array (3 Concentric Sweeping Arcs: 5 Inner + 9 Mid + 10 Outer)
     // Spans 14.10m wide x 6.30m tall, concave forward sweep Z=+0.45..+1.75m, min 2D rim-to-rim gap >= 0.59m.
     public static final int BARRAGE_CIRCLE_COUNT = 24;
@@ -964,10 +1085,59 @@ public final class SpellMath {
     }
 
     // =========================================================================
-    // 16-Bit Pixel-Art HUD Helpers (Qual Boss Bar & Flight Magic Status HUD)
+    // 16-Bit Pixel-Art HUD Helpers (Qual Boss Bar, Unified Spiegel Bar & Flight HUD)
     // =========================================================================
 
+    /** Compact 0.80x boss bar GUI scale (228px * 0.80 = 182.4px, matching Vanilla's 182px boss bar & hotbar column). */
+    public static final float BOSS_HUD_SCALE = 0.80f;
+
+    /** Vertical BossHealthOverlay increment for compact 0.80x boss bars (fits 2+ stacked bosses inside guiHeight / 3). */
+    public static final int COMPACT_BOSS_STACK_INCREMENT = 38;
+
     private static final float BOSS_TRAIL_DECAY_PER_SEC = 0.36f;
+
+    /**
+     * Computes the flush-top vertical anchor for a compact boss bar from Vanilla's {@code event.getY()} (starts at 12).
+     */
+    public static int computeCompactBossTopY(int eventY) {
+        return Math.max(2, eventY - 10);
+    }
+
+    /**
+     * Decides whether the unified single Spiegel encounter bar should spotlight {@code SpiegelCoreEntity}
+     * as the primary gauge instead of {@code FrierenEchoEntity}:
+     * <ul>
+     *   <li>{@code true} when Core is {@code EXPOSED}, when no Echo is currently active, or briefly right after
+     *       a stealth Blindspot Strike damages the Core;</li>
+     *   <li>{@code false} while Echo is active and Core is merely shielded or waiting in an untouched Blindspot window.</li>
+     * </ul>
+     */
+    public static boolean shouldFocusSpiegelCoreInUnifiedBar(
+            boolean coreExposed,
+            boolean echoActive,
+            boolean coreBlindspotHitFocus
+    ) {
+        return coreExposed || !echoActive || coreBlindspotHitFocus;
+    }
+
+    /**
+     * Formats the inline secondary HP readout paired with the 5x7 pixel-art crystal gem on the right wing
+     * of the unified Spiegel boss bar (e.g. {@code "30/30"}, {@code "30"} when horizontal space is tight,
+     * or {@code "100%"} when only progress percentage is available).
+     */
+    public static String formatUnifiedSpiegelSecondaryHp(
+            int curHp,
+            int maxHp,
+            int fallbackPct,
+            boolean compactTight
+    ) {
+        if (curHp < 0 || maxHp <= 0) {
+            return Mth.clamp(fallbackPct, 0, 100) + "%";
+        }
+        int safeCur = Math.max(0, curHp);
+        int safeMax = Math.max(1, maxHp);
+        return compactTight ? Integer.toString(safeCur) : (safeCur + "/" + safeMax);
+    }
 
     /**
      * Advances a boss bar delayed damage trail cleanly toward {@code currentProgress}
@@ -1005,6 +1175,38 @@ public final class SpellMath {
     }
 
     /**
+     * Resolves the Frieren Echo Boss Bar status label for the Spiegel crystal Phase Pill badge.
+     */
+    public static String resolveFrierenEchoPhaseLabel(int phase, boolean blindspot, boolean heightOfMagic) {
+        if (blindspot) {
+            return "BLINDSPOT";
+        }
+        if (heightOfMagic) {
+            return "HEIGHT OF MAGIC";
+        }
+        if (phase <= 1) {
+            return "PHASE I";
+        }
+        if (phase == 2) {
+            return "PHASE II";
+        }
+        return "PHASE III";
+    }
+
+    /**
+     * Resolves the Spiegel Core Crystal Boss Bar status label for the crystal integrity Pill badge.
+     */
+    public static String resolveSpiegelCoreStatusLabel(boolean exposed, int exposedSeconds, boolean blindspot) {
+        if (exposed) {
+            return "EXPOSED " + Math.max(1, exposedSeconds) + "s";
+        }
+        if (blindspot) {
+            return "BLINDSPOT!";
+        }
+        return "SHIELDED";
+    }
+
+    /**
      * Selects the Flight HUD mana state tier: 0 = healthy cyan, 1 = warning amber, 2 = critical crimson.
      */
     public static int resolveFlightManaTier(float manaRatio, boolean creative) {
@@ -1035,7 +1237,7 @@ public final class SpellMath {
     /**
      * Resolves the 16-bit custom tooltip frame theme band index for an item or spell scroll:
      * {@code 0 = FRIEREN}, {@code 1 = QUAL}, {@code 2 = GARGANTUA}, {@code 3 = EXPLOSION},
-     * or {@code -1} for non-mod items (which must retain default tooltips untouched).
+     * {@code 4 = SPIEGEL}, or {@code -1} for non-mod items (which must retain default tooltips untouched).
      */
     public static int resolveTooltipThemeBand(
             String modId,
@@ -1050,6 +1252,15 @@ public final class SpellMath {
         if (modId.equals(itemNamespace)) {
             if (itemPath == null) {
                 return 0;
+            }
+            if ("spiegel_pedestal".equals(itemPath)
+                    || "spiegel_shard".equals(itemPath)
+                    || "spiegel_spawn_egg".equals(itemPath)
+                    || "first_class_privilege".equals(itemPath)
+                    || "tomb_warded_stone".equals(itemPath)
+                    || "kings_vault_door".equals(itemPath)
+                    || "kings_tomb_locator".equals(itemPath)) {
+                return 4;
             }
             if ("explosion_scroll".equals(itemPath)) {
                 return 3;
@@ -1074,13 +1285,18 @@ public final class SpellMath {
         String prefix = modId + ":";
         if (isScrollItem && boundSpellId != null && boundSpellId.startsWith(prefix)) {
             String spellPath = boundSpellId.substring(prefix.length());
+            if ("mirror_refraction".equals(spellPath) || "mirror_clone".equals(spellPath)) {
+                return 4;
+            }
             if ("explosion".equals(spellPath)) {
                 return 3;
             }
             if ("gargantua".equals(spellPath)) {
                 return 2;
             }
-            if ("corrupted_zoltraak".equals(spellPath) || "corrupted_barrage".equals(spellPath)) {
+            if ("corrupted_zoltraak".equals(spellPath)
+                    || "corrupted_barrage".equals(spellPath)
+                    || "corrupted_convergent_zoltraak".equals(spellPath)) {
                 return 1;
             }
             return 0;

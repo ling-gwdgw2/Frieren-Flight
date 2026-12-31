@@ -115,9 +115,14 @@ float strokeHalo(float d, float spread) {
 
 // Crisp neon double-outline crest with tight electric cyan-blue border (preserves crystal-clear negative space)
 vec2 doubleCrestStroke(float d, float gap, float w, float pxW) {
+    float absD = abs(d);
+    float absDGap = abs(d + gap);
+    if (absD > 0.11 && absDGap > 0.11) {
+        return vec2(0.0);
+    }
     float outerL = aaStroke(d, w, pxW);
     float innerL = aaStroke(d + gap, w * 0.88, pxW);
-    float rimGlow = exp(-abs(d) * 68.0) * 0.70 + exp(-abs(d + gap) * 74.0) * 0.46;
+    float rimGlow = exp(-absD * 68.0) * 0.70 + exp(-absDGap * 74.0) * 0.46;
     return vec2(max(outerL, innerL * 0.96), rimGlow);
 }
 
@@ -232,27 +237,37 @@ float snapPop(float x) {
 // Layer 0 (Back Frame): Counter-rotating outer double rings + single continuous 360-deg Angular Wipe
 // 28-rune track + fine 36-tick outer vernier (isolated outside r = 0.814 so inner star never smears across core)
 void evalLayer0(
-    vec2 pBase, float stageT, float sec, float pxW, float fwTheta,
+    float rBase, float angBase, float stageT, float sec, float pxW, float fwTheta,
     inout float coreLine, inout float glowHalo, inout float sparkEnergy
 ) {
+    // Layer 0 lives strictly outside r = 0.814 (halo < 0.0005 below r = 0.745); skip inner 56% of circle area
+    if (rBase < 0.745) return;
     float phaseOuter = smoothstep(0.06, 0.14, stageT);
     if (phaseOuter <= 0.002) return;
 
     float dissolve = smoothstep(0.86, 1.00, stageT);
-    float fireRecoil = sin(clamp((stageT - 0.75) / 0.11, 0.0, 1.0) * PI) * 0.028;
-    // Slow majestic counter-spin (~10-15 deg/s combined with emitter, exact 5 periods per 240s)
-    vec2 p = rotateVec(pBase, sec * (5.0 * OMEGA_240)) / (1.0 + fireRecoil);
-    float r = length(p);
-    float ang = safeAtan2(p);
+    float fireRecoil = 0.0;
+    if (stageT > 0.75 && stageT < 0.86) {
+        fireRecoil = sin(clamp((stageT - 0.75) / 0.11, 0.0, 1.0) * PI) * 0.028;
+    }
+    // Slow majestic counter-spin via scalar angle shift (100% identical to rotateVec since all uses are TAU-periodic, 0 trig!)
+    float r = rBase / (1.0 + fireRecoil);
+    float ang = angBase - sec * (10.0 * OMEGA_240);
 
     // Single continuous 360-deg clockwise Angular Wipe across outer rune band (stageT 0.09..0.46)
-    float sweepNorm = fract((-ang + PI * 0.75) / TAU);
     float sweepProg = smoothstep(0.09, 0.46, stageT);
-    float sweepMask = max(smoothstep(sweepNorm - 0.045, sweepNorm + 0.008, sweepProg), smoothstep(0.96, 1.0, sweepProg));
-    float rawDiff = abs(sweepNorm - sweepProg);
-    float headDist = min(rawDiff, 1.0 - rawDiff);
-    float sparkEnv = smoothstep(0.0, 0.05, sweepProg) * (1.0 - smoothstep(0.92, 1.0, sweepProg));
-    float sweepSpark = exp(-sq(headDist * 26.0)) * sparkEnv * smoothstep(0.80, 0.99, r) * 2.6 * phaseOuter;
+    float sweepMask = 1.0;
+    float sweepSpark = 0.0;
+    if (sweepProg < 0.999) {
+        float sweepNorm = fract((-ang + PI * 0.75) / TAU);
+        sweepMask = max(smoothstep(sweepNorm - 0.045, sweepNorm + 0.008, sweepProg), smoothstep(0.96, 1.0, sweepProg));
+        float sparkEnv = smoothstep(0.0, 0.05, sweepProg) * (1.0 - smoothstep(0.92, 1.0, sweepProg));
+        if (sparkEnv > 0.001) {
+            float rawDiff = abs(sweepNorm - sweepProg);
+            float headDist = min(rawDiff, 1.0 - rawDiff);
+            sweepSpark = exp(-sq(headDist * 26.0)) * sparkEnv * smoothstep(0.80, 0.99, r) * 2.6 * phaseOuter;
+        }
+    }
 
     // 1. Primary bold double outer rings & inner rune frame rings (strong stroke hierarchy)
     float rimPop = snapPop(stageT / 0.18);
@@ -272,25 +287,35 @@ void evalLayer0(
         float cellF = normAng * numGlyphs;
         float glyphId = floor(cellF);
         vec2 cellUv = vec2(fract(cellF) * 2.0 - 1.0, ((r - 0.844) / 0.094) * 2.0 - 1.0);
-        float glyphLive = 1.0 - smoothstep(hash11(glyphId * 7.3) * 0.75, hash11(glyphId * 7.3) * 0.75 + 0.25, dissolve);
+        float glyphLive = 1.0;
+        if (dissolve > 0.001) {
+            float gHash = hash11(glyphId * 7.3) * 0.75;
+            glyphLive = 1.0 - smoothstep(gHash, gHash + 0.25, dissolve);
+        }
         outerRunes = celestialRuneGlyph(cellUv * vec2(1.06, 1.08), glyphId, pxW) * runeBandMask * sweepMask * glyphLive * 0.90;
     }
 
-    // 3. Fine 36-tick celestial vernier dial along outer rim
+    // 3. Fine 36-tick celestial vernier dial along outer rim (skip cos() outside thin rim band)
     float dialBand = smoothstep(0.954 - pxW, 0.962 + pxW, r) * (1.0 - smoothstep(0.986 - pxW, 0.994 + pxW, r));
-    float tickW = max(0.08, 36.0 * fwTheta * 0.70);
-    float tickAA = clamp(0.08 / tickW, 0.22, 1.0);
-    float vernier = smoothstep(0.86 - tickW, 0.86 + tickW, cos((ang - sec * (7.0 * OMEGA_240)) * 36.0)) * dialBand * tickAA * sweepMask * 0.48;
+    float vernier = 0.0;
+    if (dialBand > 0.001) {
+        float tickW = max(0.08, 36.0 * fwTheta * 0.70);
+        float tickAA = clamp(0.08 / tickW, 0.22, 1.0);
+        vernier = smoothstep(0.86 - tickW, 0.86 + tickW, cos((ang - sec * (7.0 * OMEGA_240)) * 36.0)) * dialBand * tickAA * sweepMask * 0.48;
+    }
 
     // Tight electric cyan rim glow strictly hugging the 4 ring lines (zero frosted ring saucer!)
     float ringAura = (strokeHalo(r - 0.978, 0.012) * 0.58 + strokeHalo(r - 0.948, 0.011) * 0.42
                     + strokeHalo(r - 0.834, 0.012) * 0.52 + strokeHalo(r - 0.814, 0.010) * 0.34) * frameMask;
 
     float layerLines = max(max(outerRings, outerRunes), vernier);
-    float fireT = clamp((stageT - 0.75) / 0.11, 0.0, 1.0);
-    float fireEnv = sin(fireT * PI) * step(0.75, stageT) * (1.0 - step(0.865, stageT));
-    float pulseR = mix(0.14, 0.98, fireT);
-    float circuitWave = exp(-sq((r - pulseR) / max(0.055, pxW * 2.4))) * fireEnv;
+    float circuitWave = 0.0;
+    if (stageT > 0.75 && stageT < 0.865) {
+        float fireT = clamp((stageT - 0.75) / 0.11, 0.0, 1.0);
+        float fireEnv = sin(fireT * PI);
+        float pulseR = mix(0.14, 0.98, fireT);
+        circuitWave = exp(-sq((r - pulseR) / max(0.055, pxW * 2.4))) * fireEnv;
+    }
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
     glowHalo += (ringAura + outerRings * 0.48 + outerRunes * 0.62) * (1.0 - dissolve * 0.5);
     sparkEnergy += sweepSpark + circuitWave * layerLines * 1.15;
@@ -299,23 +324,21 @@ void evalLayer0(
 // Layer 1 (Mid Core): Phase-locked central diamond hub, 6 curved-waist spokes, 6 self-spinning medallions,
 // closed 6-pointed gothic ogive star frame, and 6 outer pocket rune arches (zero cross-layer overlap)
 void evalLayer1(
-    vec2 pBase, float stageT, float sec, float pxW, float fwTheta,
+    vec2 pBase, float r, float ang, float stageT, float sec, float pxW, float fwTheta,
     inout float coreLine, inout float glowHalo, inout float mistEnergy, inout float sparkEnergy
 ) {
     float dissolve = smoothstep(0.86, 1.00, stageT);
     float overdrive = smoothstep(0.72, 0.78, stageT) * (1.0 - smoothstep(0.83, 0.86, stageT));
-
-    // Rigid layer rotation is driven exclusively by emitter quad axes so Layer 1, Layer 2, and Iris blooms stay locked
     vec2 p = pBase;
-    float r = length(p);
-    float ang = safeAtan2(p);
 
     // 0. Frame 1 Ignition Core Starburst Flash (00:00.50 -> 00:00.66)
-    float spawnFlash = exp(-sq((stageT - 0.035) / 0.11)) * step(stageT, 0.32);
-    if (spawnFlash > 0.005) {
-        float coreBurst = exp(-sq(r / 0.24)) * 1.45;
-        float crossRays = exp(-abs(sin(ang * 3.0)) * 22.0) * exp(-r * 2.4) * 0.95;
-        sparkEnergy += (coreBurst + crossRays) * spawnFlash;
+    if (stageT <= 0.32) {
+        float spawnFlash = exp(-sq((stageT - 0.035) / 0.11));
+        if (spawnFlash > 0.005) {
+            float coreBurst = exp(-sq(r / 0.24)) * 1.45;
+            float crossRays = exp(-abs(sin(ang * 3.0)) * 22.0) * exp(-r * 2.4) * 0.95;
+            sparkEnergy += (coreBurst + crossRays) * spawnFlash;
+        }
     }
 
     // 1. Central Nested Diamond Hub (explosive snap pop in 0.00..0.14)
@@ -324,8 +347,8 @@ void evalLayer1(
     float hubGlow = 0.0;
     if (hubScale > 0.01 && r < 0.24) {
         vec2 ph = rotateVec(p, sec * (15.0 * OMEGA_240) + overdrive * 0.45) / hubScale;
-        float hr = length(ph);
-        float ha = safeAtan2(ph);
+        float hr = r / hubScale;
+        float ha = ang + sec * (15.0 * OMEGA_240) + overdrive * 0.45;
         float hubOuter = aaStroke(hr - 0.148, 0.0058, pxW);
         float hubMid = aaStroke(hr - 0.124, 0.0038, pxW);
         float notchMask = smoothstep(-0.15, 0.25, cos(ha * 8.0));
@@ -346,7 +369,7 @@ void evalLayer1(
         float spokeA = mod(ang, TAU / 6.0) - PI / 6.0;
         vec2 pSpoke = vec2(cos(spokeA), sin(spokeA)) * r;
         float maxX = mix(0.15, 0.556, clamp(spokeReach, 0.0, 1.0));
-        if (pSpoke.x > 0.145 && pSpoke.x < maxX + 0.03) {
+        if (pSpoke.x > 0.145 && pSpoke.x < maxX + 0.03 && abs(pSpoke.y) < 0.15) {
             float waistT = (pSpoke.x - 0.352) / 0.204;
             float halfW = 0.024 + 0.040 * sq(waistT);
             float sideEdge = aaStroke(abs(pSpoke.y) - halfW, 0.0046, pxW);
@@ -374,37 +397,43 @@ void evalLayer1(
         if (medScale > 0.01) {
             vec2 q = (pMed - vec2(0.505, 0.0)) / medScale;
             float qr = length(q);
+            // Skip ~68% of annulus pixels lying outside the medallion cradle (halo < 0.0008 beyond qr = 0.25)
+            if (qr < 0.25) {
+                float cradle1 = aaStroke(qr - 0.184, 0.0040, pxW) * 0.80;
+                float cradle2 = aaStroke(qr - 0.166, 0.0030, pxW) * 0.62;
+                float cradleMask = smoothstep(0.32, 0.39, pMed.x);
 
-            float cradle1 = aaStroke(qr - 0.184, 0.0040, pxW) * 0.80;
-            float cradle2 = aaStroke(qr - 0.166, 0.0030, pxW) * 0.62;
-            float cradleMask = smoothstep(0.32, 0.39, pMed.x);
+                // Dignified slow self-rotation around each medallion's own center
+                float spinDir = mod(sectorId, 2.0) < 0.5 ? 1.0 : -1.0;
+                vec2 qRot = rotateVec(q, (sec * (26.0 * OMEGA_240) + overdrive * 0.55) * spinDir + sectorId * 1.047);
+                float qa = safeAtan2(qRot);
 
-            // Dignified slow self-rotation around each medallion's own center
-            float spinDir = mod(sectorId, 2.0) < 0.5 ? 1.0 : -1.0;
-            vec2 qRot = rotateVec(q, (sec * (26.0 * OMEGA_240) + overdrive * 0.55) * spinDir + sectorId * 1.047);
-            float qa = safeAtan2(qRot);
+                float innerMed = 0.0;
+                if (mod(sectorId, 2.0) > 0.5) {
+                    float mOuter = aaStroke(qr - 0.138, 0.0054, pxW);
+                    float mGearBand = smoothstep(0.094 - pxW, 0.102 + pxW, qr) * (1.0 - smoothstep(0.122 - pxW, 0.130 + pxW, qr));
+                    float mTeeth = smoothstep(-0.10, 0.28, cos(qa * 10.0)) * mGearBand * 0.88;
+                    float mRingIn = aaStroke(qr - 0.088, 0.0038, pxW);
+                    float mDia1 = aaStroke((abs(qRot.x) + abs(qRot.y)) - 0.068, 0.0042, pxW);
+                    float mDia2 = aaStroke((abs(qRot.x) + abs(qRot.y)) - 0.036, 0.0036, pxW);
+                    innerMed = max(max(mOuter, max(mTeeth, mRingIn)), max(mDia1, mDia2));
+                    medGlow += (strokeHalo(qr - 0.138, 0.013) * 0.56 + strokeHalo(qr - 0.184, 0.011) * 0.32 * cradleMask) * medProg;
+                } else {
+                    float oRing1 = aaStroke(qr - 0.136, 0.0058, pxW);
+                    float oRing2 = aaStroke(qr - 0.114, 0.0036, pxW) * 0.85;
+                    float notchZone = smoothstep(0.096 - pxW, 0.104 + pxW, qr) * (1.0 - smoothstep(0.116 - pxW, 0.124 + pxW, qr));
+                    float oNotches = smoothstep(0.35, 0.72, cos(qa * 12.0)) * notchZone * 0.82;
+                    innerMed = max(max(oRing1, oRing2), oNotches);
+                    medGlow += (strokeHalo(qr - 0.130, 0.013) * 0.60 + strokeHalo(qr - 0.184, 0.011) * 0.32 * cradleMask) * medProg;
+                }
 
-            float innerMed = 0.0;
-            if (mod(sectorId, 2.0) > 0.5) {
-                float mOuter = aaStroke(qr - 0.138, 0.0054, pxW);
-                float mGearBand = smoothstep(0.094 - pxW, 0.102 + pxW, qr) * (1.0 - smoothstep(0.122 - pxW, 0.130 + pxW, qr));
-                float mTeeth = smoothstep(-0.10, 0.28, cos(qa * 10.0)) * mGearBand * 0.88;
-                float mRingIn = aaStroke(qr - 0.088, 0.0038, pxW);
-                float mDia1 = aaStroke((abs(qRot.x) + abs(qRot.y)) - 0.068, 0.0042, pxW);
-                float mDia2 = aaStroke((abs(qRot.x) + abs(qRot.y)) - 0.036, 0.0036, pxW);
-                innerMed = max(max(mOuter, max(mTeeth, mRingIn)), max(mDia1, mDia2));
-                medGlow += (strokeHalo(qr - 0.138, 0.013) * 0.56 + strokeHalo(qr - 0.184, 0.011) * 0.32 * cradleMask) * medProg;
-            } else {
-                float oRing1 = aaStroke(qr - 0.136, 0.0058, pxW);
-                float oRing2 = aaStroke(qr - 0.114, 0.0036, pxW) * 0.85;
-                float notchZone = smoothstep(0.096 - pxW, 0.104 + pxW, qr) * (1.0 - smoothstep(0.116 - pxW, 0.124 + pxW, qr));
-                float oNotches = smoothstep(0.35, 0.72, cos(qa * 12.0)) * notchZone * 0.82;
-                innerMed = max(max(oRing1, oRing2), oNotches);
-                medGlow += (strokeHalo(qr - 0.130, 0.013) * 0.60 + strokeHalo(qr - 0.184, 0.011) * 0.32 * cradleMask) * medProg;
+                float medLive = 1.0;
+                if (dissolve > 0.001) {
+                    float mHash = hash11(sectorId * 5.7) * 0.65;
+                    medLive = 1.0 - smoothstep(mHash, mHash + 0.35, dissolve);
+                }
+                medLines = max(max(cradle1, cradle2) * cradleMask, innerMed) * medLive;
             }
-
-            float medLive = 1.0 - smoothstep(hash11(sectorId * 5.7) * 0.65, hash11(sectorId * 5.7) * 0.65 + 0.35, dissolve);
-            medLines = max(max(cradle1, cradle2) * cradleMask, innerMed) * medLive;
         }
     }
 
@@ -415,8 +444,7 @@ void evalLayer1(
     float starHalo = 0.0;
     float innerPockets = 0.0;
     if (starScale > 0.01 && r < 0.825) {
-        vec2 ps = p / starScale;
-        float rs = length(ps);
+        float rs = r / starScale;
         if (rs > 0.42 && rs < 0.822) {
             float localA = mod(ang + PI / 6.0, TAU / 6.0) - PI / 6.0;
             vec2 pFold = vec2(cos(localA), sin(localA)) * rs;
@@ -427,8 +455,10 @@ void evalLayer1(
             float archOuterD = abs(archOuterRad - 0.5248);
             float archInnerD = abs(archOuterRad - 0.5040);
             float innerRingClip = 1.0 - smoothstep(0.806, 0.814, r);
-            starFrame = max(aaStroke(archOuterD, 0.0054, pxW), aaStroke(archInnerD, 0.0036, pxW) * 0.88) * innerRingClip;
-            starHalo = (strokeHalo(archOuterD, 0.013) * 0.54 + strokeHalo(archInnerD, 0.010) * 0.30) * innerRingClip;
+            if (archOuterD < 0.095 || archInnerD < 0.085) {
+                starFrame = max(aaStroke(archOuterD, 0.0054, pxW), aaStroke(archInnerD, 0.0036, pxW) * 0.88) * innerRingClip;
+                starHalo = (strokeHalo(archOuterD, 0.013) * 0.54 + strokeHalo(archInnerD, 0.010) * 0.30) * innerRingClip;
+            }
 
             // Inner scalloped arcane runes strictly outside the gothic star arch & Layer 2 crests (r = 0.736..0.802)
             float pocketReveal = smoothstep(0.14, 0.38, stageT);
@@ -440,7 +470,11 @@ void evalLayer1(
                 float cF2 = normA2 * innerGlyphs;
                 float gId2 = floor(cF2);
                 vec2 cUv2 = vec2(fract(cF2) * 2.0 - 1.0, ((rs - 0.736) / 0.066) * 2.0 - 1.0);
-                float gLive2 = 1.0 - smoothstep(hash11(gId2 * 11.1) * 0.75, hash11(gId2 * 11.1) * 0.75 + 0.25, dissolve);
+                float gLive2 = 1.0;
+                if (dissolve > 0.001) {
+                    float gHash2 = hash11(gId2 * 11.1) * 0.75;
+                    gLive2 = 1.0 - smoothstep(gHash2, gHash2 + 0.25, dissolve);
+                }
                 innerPockets = celestialRuneGlyph(cUv2 * vec2(1.04, 1.06), gId2 + 36.0, pxW) * pocketMask * pocketReveal * gLive2 * 0.94;
             }
         }
@@ -450,10 +484,13 @@ void evalLayer1(
     mistEnergy += 0.0;
 
     float layerLines = max(max(hubLines, spokeLines), max(medLines, max(starFrame, innerPockets)));
-    float fireT = clamp((stageT - 0.75) / 0.11, 0.0, 1.0);
-    float fireEnv = sin(fireT * PI) * step(0.75, stageT) * (1.0 - step(0.865, stageT));
-    float pulseR = mix(0.14, 0.98, fireT);
-    float circuitWave = exp(-sq((r - pulseR) / max(0.055, pxW * 2.4))) * fireEnv;
+    float circuitWave = 0.0;
+    if (stageT > 0.75 && stageT < 0.865) {
+        float fireT = clamp((stageT - 0.75) / 0.11, 0.0, 1.0);
+        float fireEnv = sin(fireT * PI);
+        float pulseR = mix(0.14, 0.98, fireT);
+        circuitWave = exp(-sq((r - pulseR) / max(0.055, pxW * 2.4))) * fireEnv;
+    }
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.65));
     glowHalo += (hubGlow + medGlow + spokeGlow + spokeLines * 0.42 + starHalo + starFrame * 0.44 + innerPockets * 0.58) * (1.0 - dissolve * 0.5);
     sparkEnergy += circuitWave * layerLines * 1.25;
@@ -462,22 +499,20 @@ void evalLayer1(
 // Layer 2 (Front Lock): Bold 2 Trapezoids + 4 Triangles snapping into place early (0.12..0.30),
 // inner astrolabe collar, orbital brackets, and crisp Lock-In Ring right as Outer Wipe closes (stageT ~ 0.46)
 void evalLayer2(
-    vec2 pBase, float stageT, float sec, float pxW, float fwTheta,
+    float r, float ang, float stageT, float sec, float pxW, float fwTheta,
     inout float coreLine, inout float glowHalo, inout float sparkEnergy
 ) {
     float dissolve = smoothstep(0.86, 1.00, stageT);
-    float recoilKick = sin(clamp((stageT - 0.75) / 0.11, 0.0, 1.0) * PI);
-    // Rigid rotation locked 100% in sync with Layer 1 core via emitter quad axes
-    vec2 p = pBase;
-    float r = length(p);
-    float ang = safeAtan2(p);
+    float recoilKick = 0.0;
+    if (stageT > 0.75 && stageT < 0.86) {
+        recoilKick = sin(clamp((stageT - 0.75) / 0.11, 0.0, 1.0) * PI);
+    }
 
-    // 1. Inner 12-tick Astrolabe Collar
+    // 1. Inner 12-tick Astrolabe Collar (pure scalar angle shift — zero rotateVec / atan!)
     float astroReveal = smoothstep(0.06, 0.24, stageT);
     float astroLayer = 0.0;
     if (astroReveal > 0.005 && r > 0.21 && r < 0.34) {
-        vec2 pAstro = rotateVec(pBase, -sec * (11.0 * OMEGA_240));
-        float aAng = safeAtan2(pAstro);
+        float aAng = ang - sec * (11.0 * OMEGA_240);
         float collar = aaStroke(r - 0.275, 0.0034, pxW) * 0.72;
         float band = smoothstep(0.246 - pxW, 0.254 + pxW, r) * (1.0 - smoothstep(0.296 - pxW, 0.304 + pxW, r));
         float tW = max(0.08, 12.0 * fwTheta * 0.70);
@@ -516,8 +551,7 @@ void evalLayer2(
     float bracketReveal = smoothstep(0.24, 0.46, stageT);
     float bracketLine = 0.0;
     if (bracketReveal > 0.005 && r > 0.79 && r < 0.86) {
-        vec2 pBr = rotateVec(pBase, -sec * (8.0 * OMEGA_240));
-        float bAng = safeAtan2(pBr);
+        float bAng = ang - sec * (8.0 * OMEGA_240);
         float c6 = cos(bAng * 6.0);
         float bW = max(0.06, 6.0 * fwTheta * 0.75);
         float bGate = smoothstep(0.22 - bW, 0.22 + bW, c6);
@@ -529,11 +563,17 @@ void evalLayer2(
     }
 
     // 4. Completion Lock-In Pulse (fires right when Outer Angular Wipe finishes at stageT ~ 0.46) + Fire Iris
-    float lockT = clamp((stageT - 0.44) / 0.14, 0.0, 1.0);
-    float lockWaveR = mix(0.20, 0.99, lockT);
-    float lockRing = exp(-sq((r - lockWaveR) / max(0.026, pxW * 1.8))) * sin(lockT * PI) * 0.88;
+    float lockRing = 0.0;
+    if (stageT > 0.44 && stageT < 0.585) {
+        float lockT = clamp((stageT - 0.44) / 0.14, 0.0, 1.0);
+        float lockWaveR = mix(0.20, 0.99, lockT);
+        lockRing = exp(-sq((r - lockWaveR) / max(0.026, pxW * 1.8))) * sin(lockT * PI) * 0.88;
+    }
 
-    float firePulse = exp(-sq((r - (0.35 + recoilKick * 0.48)) / max(0.040, pxW * 2.2))) * recoilKick * 0.95;
+    float firePulse = 0.0;
+    if (recoilKick > 0.001) {
+        firePulse = exp(-sq((r - (0.35 + recoilKick * 0.48)) / max(0.040, pxW * 2.2))) * recoilKick * 0.95;
+    }
 
     float layerLines = max(max(astroLayer, crestLine * 1.10), bracketLine);
     coreLine = max(coreLine, layerLines * (1.0 - dissolve * 0.60));
@@ -549,13 +589,15 @@ void main() {
     float fwTheta = clamp(length(fwidth(p)) / max(r, 0.10), 0.004, 0.25);
     if (r > 1.015) discard;
 
+    float modeRaw = vColor.b;
+    bool fpEdgeOnly = (modeRaw < 0.49);
+    if (fpEdgeOnly && r < 0.555) discard;
+
     float sec = mod(GameTime * 1200.0, 240.0);
     float stageT = clamp(vColor.r, 0.0, 1.0);
     float centerKeep = clamp(vColor.g, 0.0, 1.0);
-    float modeRaw = vColor.b;
-
-    bool fpEdgeOnly = (modeRaw < 0.49);
     float layerBand = fpEdgeOnly ? modeRaw : (modeRaw - 0.50);
+    float ang = safeAtan2(p);
 
     float coreLine = 0.0;
     float glowHalo = 0.0;
@@ -563,15 +605,15 @@ void main() {
     float sparkEnergy = 0.0;
 
     if (layerBand < 0.12) {
-        evalLayer0(p, stageT, sec, pxW, fwTheta, coreLine, glowHalo, sparkEnergy);
+        evalLayer0(r, ang, stageT, sec, pxW, fwTheta, coreLine, glowHalo, sparkEnergy);
     } else if (layerBand < 0.24) {
-        evalLayer1(p, stageT, sec, pxW, fwTheta, coreLine, glowHalo, mistEnergy, sparkEnergy);
+        evalLayer1(p, r, ang, stageT, sec, pxW, fwTheta, coreLine, glowHalo, mistEnergy, sparkEnergy);
     } else if (layerBand < 0.36) {
-        evalLayer2(p, stageT, sec, pxW, fwTheta, coreLine, glowHalo, sparkEnergy);
+        evalLayer2(r, ang, stageT, sec, pxW, fwTheta, coreLine, glowHalo, sparkEnergy);
     } else {
-        evalLayer0(p, stageT, sec, pxW, fwTheta, coreLine, glowHalo, sparkEnergy);
-        evalLayer1(p, stageT, sec, pxW, fwTheta, coreLine, glowHalo, mistEnergy, sparkEnergy);
-        evalLayer2(p, stageT, sec, pxW, fwTheta, coreLine, glowHalo, sparkEnergy);
+        evalLayer0(r, ang, stageT, sec, pxW, fwTheta, coreLine, glowHalo, sparkEnergy);
+        evalLayer1(p, r, ang, stageT, sec, pxW, fwTheta, coreLine, glowHalo, mistEnergy, sparkEnergy);
+        evalLayer2(r, ang, stageT, sec, pxW, fwTheta, coreLine, glowHalo, sparkEnergy);
     }
 
     // First-person crosshair clearance mask

@@ -82,11 +82,8 @@ void main() {
     vec3 sparkLavender  = vec3(0.880, 0.905, 1.000); // #E0E7FF Crisp White-Lavender Crystal Glitter
 
     if (rayMode > 1.5) {
-        if (camInside > 0.5) {
-            if (gl_FrontFacing) discard;
-        } else {
-            if (!gl_FrontFacing) discard;
-        }
+        // Hardware CULL + inside-flipped box winding passes only the wanted face (gl_FrontFacing == true)
+        if (!gl_FrontFacing) discard;
 
         vec3 A = BeamStartEye.xyz;
         vec3 B = BeamEndEye.xyz;
@@ -159,6 +156,15 @@ void main() {
         float azB = dot(radDir, vec2(-0.80, 1.25));
 
         float decayPinch = 1.0 - smoothstep(0.0, 0.72, energy);
+        float pinchMult = mix(1.0, 0.54, decayPinch);
+        float endOnFactor = abs(dw);
+        float baseCoreR = mix(0.305, 0.330, endOnFactor * endOnFactor);
+
+        // Pass 2 (Additive outer sheath) is strictly zero inside the void black core -> discard before any noise!
+        if (rayMode >= 2.5 && r < (baseCoreR - 0.004) * pinchMult * 0.72) discard;
+
+        bool deepVoidCore = (rayMode < 2.5) && (decayPinch < 0.01) && (r < (baseCoreR - 0.015) * pinchMult * 0.68);
+
         float postShot = max(0.0, age - 14.0);
         float shockHead = postShot * 0.20;
         float dShock = (x - shockHead) / 0.068;
@@ -171,30 +177,50 @@ void main() {
         float midKeep   = 1.0 - smoothstep(0.055, 0.17, metersPerPx);
         float fineKeep  = 1.0 - smoothstep(0.020, 0.070, metersPerPx);
 
-        float macroOct1 = smoothNoise(vec2(distBlocks * 0.17 - age * 2.5, azA * 1.15 + 2.7));
-        float macroOct2 = smoothNoise(vec2(distBlocks * 0.30 - age * 3.9 + 5.4, azB * 1.35 - 1.9));
-        float billowMacro = mix(0.50, macroOct1 * 0.68 + macroOct2 * 0.32, macroKeep);
-        float billowMid   = mix(0.50, smoothNoise(vec2(distBlocks * 0.38 - age * 4.6 + 8.3, azB * 1.55 - 2.9)), midKeep);
-        float billowFine  = mix(0.50, smoothNoise(vec2(distBlocks * 0.88 - age * 7.4 + 3.9, azA * 2.4 + r * 2.8)), fineKeep);
-        float billowWave  = billowMacro * 0.64 + billowMid * 0.26 + billowFine * 0.10;
-        float surge       = smoothstep(0.18, 0.84, billowWave);
-
-        float grainScale = 1.0 / (1.0 + rAA * 18.0);
-        float flowSoft = fbm2(vec2(distBlocks * 1.45 - age * 11.5, r * 4.6 + azA * 0.85));
-        float sprayMed = smoothNoise(vec2(distBlocks * 22.0 - age * 28.0, r * 68.0 + azB * 6.0 + flowSoft * 0.8));
-        float sprayFine = smoothNoise(vec2(distBlocks * 54.0 - age * 44.0 + 5.7, r * 154.0 + azA * 12.0));
-        float stipple = mix(0.50, sprayMed * 0.46 + sprayFine * 0.54, grainScale);
+        float billowMacro = 0.50;
+        float billowMid   = 0.50;
+        float billowFine  = 0.50;
+        float grainScale  = 1.0 / (1.0 + rAA * 18.0);
+        float crackKeep   = grainScale * (1.0 - smoothstep(0.045, 0.18, metersPerPx));
+        float flowSoft    = 0.50;
+        float sprayMed    = 0.50;
+        float sprayFine   = 0.50;
+        float stipple     = 0.50;
+        float biteWave    = 0.50;
+        if (!deepVoidCore) {
+            if (macroKeep > 0.002) {
+                float macroOct1 = smoothNoise(vec2(distBlocks * 0.17 - age * 2.5, azA * 1.15 + 2.7));
+                float macroOct2 = smoothNoise(vec2(distBlocks * 0.30 - age * 3.9 + 5.4, azB * 1.35 - 1.9));
+                billowMacro = mix(0.50, macroOct1 * 0.68 + macroOct2 * 0.32, macroKeep);
+            }
+            if (midKeep > 0.002) {
+                billowMid = mix(0.50, smoothNoise(vec2(distBlocks * 0.38 - age * 4.6 + 8.3, azB * 1.55 - 2.9)), midKeep);
+            }
+            if (fineKeep > 0.002) {
+                billowFine = mix(0.50, smoothNoise(vec2(distBlocks * 0.88 - age * 7.4 + 3.9, azA * 2.4 + r * 2.8)), fineKeep);
+            }
+            flowSoft = fbm2(vec2(distBlocks * 1.45 - age * 11.5, r * 4.6 + azA * 0.85));
+            if (grainScale > 0.02) {
+                sprayMed = smoothNoise(vec2(distBlocks * 22.0 - age * 28.0, r * 68.0 + azB * 6.0 + flowSoft * 0.8));
+                sprayFine = smoothNoise(vec2(distBlocks * 54.0 - age * 44.0 + 5.7, r * 154.0 + azA * 12.0));
+                stipple = mix(0.50, sprayMed * 0.46 + sprayFine * 0.54, grainScale);
+            }
+            if (crackKeep > 0.002) {
+                biteWave = smoothNoise(vec2(distBlocks * 7.5 - age * 14.0, azA * 5.0 + azB * 3.5));
+            }
+        }
+        float billowWave = billowMacro * 0.64 + billowMid * 0.26 + billowFine * 0.10;
+        float surge      = smoothstep(0.18, 0.84, billowWave);
         float stippleCentered = stipple - 0.50;
 
-        float crackKeep = grainScale * (1.0 - smoothstep(0.045, 0.18, metersPerPx));
-        float biteWave = smoothNoise(vec2(distBlocks * 7.5 - age * 14.0, azA * 5.0 + azB * 3.5));
         float crackGrain = clamp(sprayFine * 0.60 + sprayMed * 0.40, 0.0, 1.0);
-        float sparkleSharp = pow(max(crackGrain, 1.0e-5), 3.4);
-        float sparklePin = pow(max(sprayFine, 1.0e-5), 5.0);
+        float sparkleSharp = 0.0;
+        float sparklePin = 0.0;
+        if (!deepVoidCore && crackKeep > 0.002) {
+            sparkleSharp = pow(max(crackGrain, 1.0e-5), 3.4);
+            sparklePin = pow(max(sprayFine, 1.0e-5), 5.0);
+        }
 
-        float pinchMult = mix(1.0, 0.54, decayPinch);
-        float endOnFactor = abs(dw);
-        float baseCoreR = mix(0.305, 0.330, endOnFactor * endOnFactor);
         float coreRadius = (baseCoreR + 0.003 * (flowSoft - 0.50)) * pinchMult;
         float coreDist = r / max(coreRadius, 0.01);
 

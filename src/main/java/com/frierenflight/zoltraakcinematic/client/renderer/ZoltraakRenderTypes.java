@@ -21,6 +21,7 @@ public final class ZoltraakRenderTypes extends RenderType {
    public static final ResourceLocation TEX_WHITE = ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "textures/spell/zoltraak_white.png");
    private static final ResourceLocation TEX_CIRCLE = TEX_MAGIC_CIRCLE;
    private static final Map<ResourceLocation, RenderType> IRIS_EMISSIVE_TEXTURED_CACHE = new ConcurrentHashMap<>();
+   private static final Map<ResourceLocation, RenderType> MIRROR_CLONE_CACHE = new ConcurrentHashMap<>();
 
    // Use vanilla LIGHTNING_TRANSPARENCY so Iris / Sodium / shaderpacks recognize the additive blending
    // and automatically route it to the emissive glowing HDR bloom pipeline.
@@ -44,6 +45,13 @@ public final class ZoltraakRenderTypes extends RenderType {
       return new ShaderStateShard(() -> {
          ShaderInstance s = primary.get();
          return s != null ? s : GameRenderer.getRendertypeCloudsShader();
+      });
+   }
+
+   private static ShaderStateShard safeShaderEntity(Supplier<ShaderInstance> primary) {
+      return new ShaderStateShard(() -> {
+         ShaderInstance s = primary.get();
+         return s != null ? s : GameRenderer.getRendertypeEntityTranslucentShader();
       });
    }
 
@@ -78,6 +86,63 @@ public final class ZoltraakRenderTypes extends RenderType {
          .setWriteMaskState(COLOR_WRITE)
          .createCompositeState(false)
    );
+
+   public static final RenderType MIRROR_REFRACTION = create(
+      "zol_mirror_refraction",
+      DefaultVertexFormat.POSITION_TEX_COLOR,
+      Mode.QUADS,
+      8192,
+      false,
+      false,
+      CompositeState.builder()
+         .setShaderState(safeShader(() -> ZoltraakCinematicShaders.mirrorRefraction))
+         .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+         .setCullState(NO_CULL)
+         .setDepthTestState(LEQUAL_DEPTH_TEST)
+         .setWriteMaskState(COLOR_WRITE)
+         .createCompositeState(false)
+   );
+
+   public static final RenderType SPIEGEL_CORE_SDF = create(
+      "zol_spiegel_core_sdf",
+      DefaultVertexFormat.POSITION_TEX_COLOR,
+      Mode.QUADS,
+      4096,
+      false,
+      false,
+      CompositeState.builder()
+         .setShaderState(safeShader(() -> ZoltraakCinematicShaders.spiegelCoreSdf))
+         .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+         .setCullState(NO_CULL)
+         .setDepthTestState(LEQUAL_DEPTH_TEST)
+         .setWriteMaskState(COLOR_WRITE)
+         .createCompositeState(false)
+   );
+
+   public static void resetMirrorCloneCache() {
+      MIRROR_CLONE_CACHE.clear();
+   }
+
+   public static RenderType mirrorClone(ResourceLocation texture) {
+      return MIRROR_CLONE_CACHE.computeIfAbsent(texture, tex -> create(
+         "zol_mirror_clone",
+         DefaultVertexFormat.NEW_ENTITY,
+         Mode.QUADS,
+         4096,
+         true,
+         true,
+         CompositeState.builder()
+            .setShaderState(safeShaderEntity(() -> ZoltraakCinematicShaders.mirrorClone))
+            .setTextureState(new TextureStateShard(tex, false, false))
+            .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+            .setCullState(NO_CULL)
+            .setLightmapState(LIGHTMAP)
+            .setOverlayState(OVERLAY)
+            .setDepthTestState(LEQUAL_DEPTH_TEST)
+            .setWriteMaskState(COLOR_DEPTH_WRITE)
+            .createCompositeState(true)
+      ));
+   }
 
    public static final RenderType CORONA = create(
       "zol_corona",
@@ -205,7 +270,7 @@ public final class ZoltraakRenderTypes extends RenderType {
       CompositeState.builder()
          .setShaderState(safeShaderTexColorNormal(() -> ZoltraakCinematicShaders.zoltraakPyroclast))
          .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
-         .setCullState(NO_CULL)
+         .setCullState(CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)
          .setWriteMaskState(COLOR_WRITE)
          .createCompositeState(false)
@@ -302,7 +367,7 @@ public final class ZoltraakRenderTypes extends RenderType {
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.zoltraak))
          .setTextureState(new TextureStateShard(TEX_GLOW, true, false))
          .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
-         .setCullState(NO_CULL)
+         .setCullState(CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)
          .setWriteMaskState(COLOR_WRITE)
          .createCompositeState(false)
@@ -487,7 +552,7 @@ public final class ZoltraakRenderTypes extends RenderType {
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.blackZoltraak))
          .setTextureState(new TextureStateShard(TEX_GLOW, true, false))
          .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
-         .setCullState(NO_CULL)
+         .setCullState(CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)
          .setWriteMaskState(COLOR_WRITE)
          .createCompositeState(false)
@@ -504,7 +569,7 @@ public final class ZoltraakRenderTypes extends RenderType {
          .setShaderState(safeShader(() -> ZoltraakCinematicShaders.blackZoltraak))
          .setTextureState(new TextureStateShard(TEX_GLOW, true, false))
          .setTransparencyState(ADD)
-         .setCullState(NO_CULL)
+         .setCullState(CULL)
          .setDepthTestState(LEQUAL_DEPTH_TEST)
          .setWriteMaskState(COLOR_WRITE)
          .createCompositeState(false)

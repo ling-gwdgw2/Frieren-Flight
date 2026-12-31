@@ -68,6 +68,10 @@ public class FrierenEchoEntity extends AbstractMirrorHumanoidEntity {
     private int heightOfMagicTelegraphRemaining = 0;
     @Nullable
     private Vec3 pendingHeightOfMagicTarget;
+    @Nullable
+    private Vec3 homePos;
+
+    private static final double ARENA_LEASH_RADIUS = 44.0d; // ARENA_RADIUS (36) + 8
 
     public FrierenEchoEntity(EntityType<? extends AbstractSpellCastingMob> entityType, Level level) {
         super(entityType, level);
@@ -151,6 +155,7 @@ public class FrierenEchoEntity extends AbstractMirrorHumanoidEntity {
         double clampedFrac = Math.max(0.1d, Math.min(1.0d, healthFraction));
         this.setHealth((float) (maxHp * clampedFrac));
 
+        // Ordinary Magic spells scale via ZOLTRAAK_SPELL_POWER; keep SPELL_POWER at 1.0 to avoid double-scaling.
         double dmgScale = ZoltraakCinematicConfig.getFrierenEchoDamageScale();
         AttributeInstance zPower = this.getAttribute(ModCinematicAttributes.ZOLTRAAK_SPELL_POWER);
         if (zPower != null) {
@@ -183,7 +188,7 @@ public class FrierenEchoEntity extends AbstractMirrorHumanoidEntity {
         this.blindspotWindowId++;
         setBlindspotTicks(clamped);
         if (this.level() instanceof ServerLevel sl) {
-            sl.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.HOSTILE, 1.4f, 1.35f);
+            sl.playSound(null, this.blockPosition(), ModCinematicSounds.SPIEGEL_BLINDSPOT_CHIME.get(), SoundSource.HOSTILE, 1.6f, 1.0f);
         }
     }
 
@@ -271,7 +276,7 @@ public class FrierenEchoEntity extends AbstractMirrorHumanoidEntity {
             setTelegraphTicks(0);
             setBlindspotTicks(0);
             if (this.level() instanceof ServerLevel sl) {
-                sl.playSound(null, this.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 1.5f, 1.5f);
+                sl.playSound(null, this.blockPosition(), ModCinematicSounds.SPIEGEL_CORE_SHATTER.get(), SoundSource.HOSTILE, 1.35f, 1.35f);
             }
         }
         return applied;
@@ -308,6 +313,24 @@ public class FrierenEchoEntity extends AbstractMirrorHumanoidEntity {
             }
         }
 
+        // Leash Echo within ARENA_RADIUS + 8 of its anchor/core so it cannot be lured into unloaded chunks
+        if (this.tickCount % 20 == 0) {
+            SpiegelCoreEntity core = resolveLinkedCore(serverLevel);
+            if (core != null) {
+                this.homePos = core.position();
+            } else if (this.homePos == null) {
+                this.homePos = this.position();
+            }
+            if (this.homePos != null && this.distanceToSqr(this.homePos) > ARENA_LEASH_RADIUS * ARENA_LEASH_RADIUS) {
+                Vec3 back = this.homePos.add(3.5d, 1.5d, 0.0d);
+                if (!serverLevel.noCollision(this, this.getBoundingBox().move(back.subtract(this.position())))) {
+                    back = this.homePos.add(0.0d, 1.5d, 0.0d);
+                }
+                this.teleportTo(back.x, back.y, back.z);
+                this.setDeltaMovement(Vec3.ZERO);
+            }
+        }
+
         // Keep boss bar synced
         this.bossEvent.setProgress(Math.max(0.0f, Math.min(1.0f, ratio)));
     }
@@ -327,12 +350,19 @@ public class FrierenEchoEntity extends AbstractMirrorHumanoidEntity {
     @Override
     public void die(DamageSource cause) {
         super.die(cause);
+        this.bossEvent.removeAllPlayers();
         if (this.level() instanceof ServerLevel sl) {
             SpiegelCoreEntity core = resolveLinkedCore(sl);
             if (core != null) {
                 core.onFrierenEchoDefeated();
             }
         }
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        this.bossEvent.removeAllPlayers();
+        super.remove(reason);
     }
 
     @Override
@@ -345,6 +375,12 @@ public class FrierenEchoEntity extends AbstractMirrorHumanoidEntity {
         super.addAdditionalSaveData(tag);
         tag.putInt("EchoPhase", getPhase());
         tag.putInt("BlindspotWindowId", this.blindspotWindowId);
+        tag.putInt("BlindspotTicks", getBlindspotTicks());
+        if (this.homePos != null) {
+            tag.putDouble("HomeX", this.homePos.x);
+            tag.putDouble("HomeY", this.homePos.y);
+            tag.putDouble("HomeZ", this.homePos.z);
+        }
     }
 
     @Override
@@ -354,6 +390,10 @@ public class FrierenEchoEntity extends AbstractMirrorHumanoidEntity {
             this.entityData.set(DATA_PHASE, Math.max(1, Math.min(3, tag.getInt("EchoPhase"))));
         }
         this.blindspotWindowId = tag.getInt("BlindspotWindowId");
+        setBlindspotTicks(tag.getInt("BlindspotTicks"));
+        if (tag.contains("HomeX")) {
+            this.homePos = new Vec3(tag.getDouble("HomeX"), tag.getDouble("HomeY"), tag.getDouble("HomeZ"));
+        }
         setSlimModel(true);
         setFrierenEchoVisual(true);
     }

@@ -6,6 +6,7 @@ import com.frierenflight.zoltraakcinematic.forge.network.ForgeDefenseCastPacket;
 import com.frierenflight.zoltraakcinematic.forge.network.ForgeFlightTogglePacket;
 import com.frierenflight.zoltraakcinematic.forge.network.ForgeNetworkHandler;
 import com.frierenflight.zoltraakcinematic.forge.network.ForgeServerConfigSyncPacket;
+import com.frierenflight.zoltraakcinematic.forge.network.ForgeZoltraakChargeActionPacket;
 import com.frierenflight.zoltraakcinematic.platform.IPlatformHelper;
 import com.frierenflight.zoltraakcinematic.platform.SelfTestPlayerHandle;
 import com.mojang.authlib.GameProfile;
@@ -78,6 +79,17 @@ public class ForgePlatformHelper implements IPlatformHelper {
     @Override
     public void sendFlightToggleToServer() {
         ForgeNetworkHandler.CHANNEL.sendToServer(new ForgeFlightTogglePacket());
+    }
+
+    @Override
+    public void sendZoltraakChargeAction(int action) {
+        ForgeNetworkHandler.CHANNEL.sendToServer(new ForgeZoltraakChargeActionPacket(action));
+    }
+
+    @Override
+    public boolean isCastingImplement(ItemStack stack) {
+        return stack != null && !stack.isEmpty()
+                && stack.getItem() instanceof io.redspace.ironsspellbooks.item.CastingItem;
     }
 
     @Override
@@ -260,6 +272,14 @@ public class ForgePlatformHelper implements IPlatformHelper {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    @Override
+    public void setContainerLootTable(net.minecraft.world.level.WorldGenLevel level,
+                                      net.minecraft.util.RandomSource random,
+                                      BlockPos pos,
+                                      ResourceLocation lootTableId) {
+        net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity.setLootTable(level, random, pos, lootTableId);
     }
 
     private static final class QaFakePlayer extends FakePlayer {

@@ -80,12 +80,8 @@ void main() {
     // ANALYTIC 3D VOLUMETRIC RAY-CAPSULE (rayMode > 1.5)
     // =========================================================================
     if (rayMode > 1.5) {
-        // Draw front faces when camera is outside the bounding box, back faces when inside (exactly 1 eval/pixel!)
-        if (camInside > 0.5) {
-            if (gl_FrontFacing) discard;
-        } else {
-            if (!gl_FrontFacing) discard;
-        }
+        // Hardware CULL + inside-flipped box winding passes only the wanted face (gl_FrontFacing == true)
+        if (!gl_FrontFacing) discard;
 
         vec3 A = BeamStartEye.xyz;
         vec3 B = BeamEndEye.xyz;
@@ -169,6 +165,10 @@ void main() {
         float rPinched = r * mix(1.0, 1.58, decayPinch);
         float rAuraBase = mix(r, rPinched, 0.46);
 
+        float endOnFactor = abs(dw);
+        float coreTargetR = mix(0.358, 0.382, endOnFactor * endOnFactor);
+        bool deepSolidCore = (decayPinch < 0.01) && (rPinched < coreTargetR - 0.055);
+
         // Organic Studio MADHOUSE Frieren Ep. 3 billowing outer plasma aura with Analytic Nyquist Low-Pass Filter:
         // Broad lazy cloud swells (~6m macro + ~3m mid) that smoothly low-pass away as perspective compresses distBase (zero far-range bristles!)
         float sinView = sqrt(max(1.0 - dw * dw, 0.02));
@@ -177,25 +177,41 @@ void main() {
         float midKeep   = 1.0 - smoothstep(0.055, 0.17, metersPerPx);
         float fineKeep  = 1.0 - smoothstep(0.020, 0.070, metersPerPx);
 
-        float macroOct1 = noise2D(vec2(distBase * 0.16 - age * 2.4, azA * 1.15 + 2.3));
-        float macroOct2 = noise2D(vec2(distBase * 0.29 - age * 3.8 + 5.1, azB * 1.35 - 1.7));
-        float billowMacro = mix(0.50, macroOct1 * 0.68 + macroOct2 * 0.32, macroKeep);
-        float billowMid   = mix(0.50, noise2D(vec2(distBase * 0.36 - age * 4.5 + 9.4, azB * 1.55 - 3.1)), midKeep);
-        float billowFine  = mix(0.50, noise2D(vec2(distBase * 0.85 - age * 7.2 + 4.2, azA * 2.4 + r * 2.8)), fineKeep);
+        float billowMacro = 0.50;
+        float billowMid   = 0.50;
+        float billowFine  = 0.50;
+        if (!deepSolidCore) {
+            if (macroKeep > 0.002) {
+                float macroOct1 = noise2D(vec2(distBase * 0.16 - age * 2.4, azA * 1.15 + 2.3));
+                float macroOct2 = noise2D(vec2(distBase * 0.29 - age * 3.8 + 5.1, azB * 1.35 - 1.7));
+                billowMacro = mix(0.50, macroOct1 * 0.68 + macroOct2 * 0.32, macroKeep);
+            }
+            if (midKeep > 0.002) {
+                billowMid = mix(0.50, noise2D(vec2(distBase * 0.36 - age * 4.5 + 9.4, azB * 1.55 - 3.1)), midKeep);
+            }
+            if (fineKeep > 0.002) {
+                billowFine = mix(0.50, noise2D(vec2(distBase * 0.85 - age * 7.2 + 4.2, azA * 2.4 + r * 2.8)), fineKeep);
+            }
+        }
         float billowWave  = billowMacro * 0.64 + billowMid * 0.26 + billowFine * 0.10;
         float surge       = smoothstep(0.18, 0.84, billowWave);
 
-        // Silky airbrush micro-stipple inside the turbulent outer aura
+        // Silky airbrush micro-stipple inside the turbulent outer aura (skipped inside solid white core)
         float grainScale = 1.0 / (1.0 + rAA * 18.0);
-        float flowSoft = fbm2(vec2(distBase * 1.35 - age * 11.5, r * 4.4 + azA * 0.85));
-        float sprayMed = noise2D(vec2(distBase * 22.0 - age * 28.0, r * 68.0 + azB * 6.0 + flowSoft * 0.8));
-        float sprayFine = noise2D(vec2(distBase * 54.0 - age * 44.0 + 7.3, r * 156.0 + azA * 12.0));
-        float stipple = mix(0.50, sprayMed * 0.46 + sprayFine * 0.54, grainScale);
+        float flowSoft = 0.50;
+        float sprayMed = 0.50;
+        float sprayFine = 0.50;
+        float stipple = 0.50;
+        if (!deepSolidCore) {
+            flowSoft = fbm2(vec2(distBase * 1.35 - age * 11.5, r * 4.4 + azA * 0.85));
+            if (rPinched > coreTargetR - 0.025 && grainScale > 0.02) {
+                sprayMed = noise2D(vec2(distBase * 22.0 - age * 28.0, r * 68.0 + azB * 6.0 + flowSoft * 0.8));
+                sprayFine = noise2D(vec2(distBase * 54.0 - age * 44.0 + 7.3, r * 156.0 + azA * 12.0));
+                stipple = mix(0.50, sprayMed * 0.46 + sprayFine * 0.54, grainScale);
+            }
+        }
         float stippleCentered = stipple - 0.50;
 
-        // Subtle volumetric depth boost when looking downrange into the 3D shaft
-        float endOnFactor = abs(dw);
-        float coreTargetR = mix(0.358, 0.382, endOnFactor * endOnFactor);
         // Ruler-straight architectural core edge (micro wobble <= 0.0025 during sustain)
         float rCore = max(0.0, rPinched - (flowSoft - 0.50) * (0.0025 + 0.008 * decayPinch));
         // Outer halo edge undulates organically with smooth billows & fine airbrush grain (strictly outside white core)

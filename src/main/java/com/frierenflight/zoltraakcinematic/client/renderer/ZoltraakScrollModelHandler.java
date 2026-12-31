@@ -35,8 +35,10 @@ public final class ZoltraakScrollModelHandler {
 
     private static final String[] SPELL_PATHS = {
             "zoltraak",
+            "convergent_zoltraak",
             "zoltraak_barrage",
             "corrupted_zoltraak",
+            "corrupted_convergent_zoltraak",
             "corrupted_barrage",
             "defense",
             "flight",

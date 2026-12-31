@@ -9,6 +9,7 @@ import com.frierenflight.zoltraakcinematic.event.SpiegelEvents;
 import com.frierenflight.zoltraakcinematic.logic.MirrorSpellMath;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicTags;
 import io.redspace.ironsspellbooks.api.config.DefaultConfig;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
@@ -64,6 +65,7 @@ public class MirrorCloneSpell extends AbstractSpell {
             .setSchoolResource(ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(5)
             .setCooldownSeconds(26.0)
+            .setAllowCrafting(false)
             .build();
 
     public MirrorCloneSpell() {
@@ -182,8 +184,32 @@ public class MirrorCloneSpell extends AbstractSpell {
         Vec3 look = player.getLookAngle();
         Vec3 flat = new Vec3(look.x, 0.0d, look.z);
         Vec3 forward = flat.lengthSqr() > 0.01d ? flat.normalize() : new Vec3(0.0d, 0.0d, 1.0d);
-        Vec3 desired = player.position().add(forward.scale(2.5d));
-        if (!serverLevel.noCollision(clone, clone.getBoundingBox().move(desired.subtract(clone.position())))) {
+        double maxOffset = 2.5d;
+        double safeOffset = maxOffset;
+        Vec3 feetStart = player.position().add(0.0d, 0.25d, 0.0d);
+        Vec3 eyeStart = player.getEyePosition();
+        net.minecraft.world.phys.BlockHitResult feetHit = serverLevel.clip(new net.minecraft.world.level.ClipContext(
+                feetStart, feetStart.add(forward.scale(maxOffset)),
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE,
+                player
+        ));
+        if (feetHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            safeOffset = Math.min(safeOffset, Math.max(0.0d, feetHit.getLocation().distanceTo(feetStart) - 0.45d));
+        }
+        net.minecraft.world.phys.BlockHitResult eyeHit = serverLevel.clip(new net.minecraft.world.level.ClipContext(
+                eyeStart, eyeStart.add(forward.scale(maxOffset)),
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE,
+                player
+        ));
+        if (eyeHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            safeOffset = Math.min(safeOffset, Math.max(0.0d, eyeHit.getLocation().distanceTo(eyeStart) - 0.45d));
+        }
+        Vec3 desired = safeOffset >= 0.65d ? player.position().add(forward.scale(safeOffset)) : player.position();
+        if (!serverLevel.noCollision(clone, clone.getBoundingBox().move(desired.subtract(clone.position())))
+                || com.frierenflight.zoltraakcinematic.event.KingsTombProtectionEvents.isInsideLockedTreasury(
+                        serverLevel, net.minecraft.core.BlockPos.containing(desired))) {
             desired = player.position();
         }
         clone.moveTo(desired.x, desired.y, desired.z, player.getYRot(), player.getXRot());
@@ -200,7 +226,7 @@ public class MirrorCloneSpell extends AbstractSpell {
 
         serverLevel.addFreshEntity(clone);
         SpiegelEvents.trackPlayerMirrorClone(player.getUUID(), clone.getUUID());
-        serverLevel.playSound(null, clone.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.6f, 1.15f);
+        serverLevel.playSound(null, clone.blockPosition(), ModCinematicSounds.MIRROR_CLONE_SWAP.get(), SoundSource.PLAYERS, 1.35f, 1.18f);
 
         if (recasts != null && magicData != null) {
             // Pass null castData (verified null-safe across NF 1.21.1 & FG 1.20.1); state lives in SpiegelEvents
@@ -210,7 +236,8 @@ public class MirrorCloneSpell extends AbstractSpell {
 
     private void performRecastSwap(ServerLevel serverLevel, ServerPlayer player, int spellLevel) {
         MirrorCloneEntity clone = SpiegelEvents.getPlayerMirrorClone(serverLevel, player.getUUID());
-        if (clone == null) {
+        if (clone == null || clone.level() != serverLevel || !clone.isAlive()
+                || clone.distanceToSqr(player) > MirrorSpellMath.CLONE_SWAP_MAX_DISTANCE * MirrorSpellMath.CLONE_SWAP_MAX_DISTANCE) {
             player.displayClientMessage(Component.translatable("message.zoltraak_cinematic.mirror_clone_missing"), true);
             return;
         }
@@ -219,6 +246,18 @@ public class MirrorCloneSpell extends AbstractSpell {
         Vec3 clonePos = clone.position();
         float cloneYRot = clone.getYRot();
         float cloneXRot = clone.getXRot();
+
+        if (com.frierenflight.zoltraakcinematic.event.KingsTombProtectionEvents.isInsideLockedTreasury(
+                serverLevel, net.minecraft.core.BlockPos.containing(clonePos))) {
+            SpiegelEvents.clearPlayerMirrorClone(serverLevel, player.getUUID(), false);
+            clone.discard();
+            player.displayClientMessage(Component.translatable("message.zoltraak_cinematic.kings_vault_locked"), true);
+            return;
+        }
+        if (!serverLevel.noCollision(player, player.getBoundingBox().move(clonePos.subtract(oldPlayerPos)))) {
+            player.displayClientMessage(Component.translatable("message.zoltraak_cinematic.mirror_clone_missing"), true);
+            return;
+        }
 
         // Remove clone cleanly before teleporting player into its spot
         SpiegelEvents.clearPlayerMirrorClone(serverLevel, player.getUUID(), false);
@@ -238,9 +277,9 @@ public class MirrorCloneSpell extends AbstractSpell {
 
         // Water-Mirror Shatter AoE burst at the player's vacated position
         serverLevel.playSound(null, oldPlayerPos.x, oldPlayerPos.y, oldPlayerPos.z,
-                SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 1.8f, 1.25f);
+                ModCinematicSounds.MIRROR_CLONE_SWAP.get(), SoundSource.PLAYERS, 1.75f, 0.96f);
         serverLevel.playSound(null, clonePos.x, clonePos.y, clonePos.z,
-                SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.2f, 1.45f);
+                ModCinematicSounds.SPIEGEL_BLINDSPOT_CHIME.get(), SoundSource.PLAYERS, 1.15f, 1.25f);
 
         float shatterDmg = MirrorSpellMath.computeCloneShatterDamage(getSpellPower(spellLevel, player), spellLevel);
         double rad = MirrorSpellMath.CLONE_SHATTER_RADIUS;

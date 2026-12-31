@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Configuration Guide
 
-> **Version:** `3.1.0` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `129` (`35` Client + `94` Common/Server)
+> **Version:** `3.2.0` • **Supported:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `139` (`35` Client + `104` Common/Server)
 >
 > A complete, player-friendly guide to every configuration option in **Zoltraak: Cinematic Edition**, including ready-to-use presets for low-end PCs, Iris/Oculus shaderpacks, anti-griefing SMP servers, and eye comfort.
 
@@ -13,7 +13,7 @@ This mod splits its settings into **two separate TOML files** inside `.minecraft
 | Config File | What It Controls | How to Edit | Takes Effect |
 | :--- | :--- | :--- | :--- |
 | **`zoltraak_cinematic-client.toml`**<br>*(35 options — Per-Player Visuals & Audio)* | Spell glow, black hole shader quality, first-person barrier/circle/beam views, cutscenes, camera shake, flashes, Explosion particles, mod volume | Press **`\` (Backslash)** in-game, open **Mods → Zoltraak → Config**, or open **Video Settings → Zoltraak** (**Sodium** / **Embeddium**) | **Instantly in real time** (no restart required; affects only your screen) |
-| **`zoltraak_cinematic-common.toml`**<br>*(94 options — Gameplay & Server Balance)* | Spell damage, ranges, charge timing, blast radii, PvP multiplier, per-dimension spell/ultimate/flight blacklists, active Ultimate caps, optional block breaking & penetration depth, Flight mana scaling, Barrier HP, Qual & Spiegel boss/clone/relic stats, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | **Live-reloaded & auto-synced (24 client-relevant fields)** to remote SMP clients on join and file save *(swap held slot once to refresh Frieren's Staff modifiers)* |
+| **`zoltraak_cinematic-common.toml`**<br>*(104 options — Gameplay & Server Balance)* | Spell damage, ranges, charge timing, Convergent Hold-RMB scaling/mana multipliers, blast radii, PvP multiplier, per-dimension spell/ultimate/flight blacklists, active Ultimate caps, optional block breaking & penetration depth, Flight mana scaling, Barrier HP, Qual & Spiegel boss/clone/relic stats, Ruins of the King's Tomb & Vault Gate rules, staff/watch bonuses | Edit `config/zoltraak_cinematic-common.toml` with any text editor | **Live-reloaded & auto-synced (31 client-relevant fields)** to remote SMP clients on join and file save *(swap held slot once to refresh Frieren's Staff modifiers)* |
 
 > **Tip:** If the default `\` key does not work on your keyboard layout, rebind **Open Zoltraak Settings** under **Options → Controls → Key Binds** (*Zoltraak: Cinematic Edition* category), or adjust all 35 client options directly inside **Options → Video Settings** when using **Sodium** (NeoForge) or **Embeddium** (Forge).
 
@@ -135,12 +135,12 @@ All options below can be edited live in-game via **`\`**, **Mods → Zoltraak �
 
 | TOML Key | Default | Range | Affects |
 | :--- | :---: | :---: | :--- |
-| `zoltraak` | `1.0` | `0.0` – `2.0` | Standard Zoltraak and Corrupted Zoltraak beams |
+| `zoltraak` | `1.0` | `0.0` – `2.0` | Standard Zoltraak, Corrupted Zoltraak, and upgraded Convergent Zoltraak beams & charging circles |
 | `greatZoltraak` | `1.0` | `0.0` – `2.0` | Crouch-charged Great Zoltraak large beams |
 | `barrage` | `1.0` | `0.0` – `2.0` | 24-circle barrage arrays and rapid bolts |
-| `barrier` | `1.0` | `0.0` – `2.0` | Defense Barrier glowing seams and impact sparks *(shield silhouettes remain faintly visible even at `0%`)* |
+| `barrier` | `1.0` | `0.0` – `2.0` | Defense Barrier glowing seams, impact sparks, and **Mirror Refraction** water-mirror panes *(shield silhouettes remain faintly visible even at `0%`)* |
 | `gargantua` | `1.0` | `0.0` – `2.0` | Gargantua accretion disk, core glow, and pre-cast aiming reticle |
-| `qual` | `1.0` | `0.0` – `2.0` | Qual boss dark mana wisps, charge vortex, and Sealing Stone ritual glow |
+| `qual` | `1.0` | `0.0` – `2.0` | Qual boss dark mana wisps, charge vortex, Sealing Stone ritual, plus **Spiegel Core** (Full Raymarched SDF v3 crystal, 3-layer sunburst aura, Iris Phase 1 feathered HDR bloom & ABI v2.0 `POINT`+`RING` dynamic lighting; crystal silhouette stays visible at `0%`), **Spiegel Pedestal** awakening ritual, and **Mirror Refraction / Clone** world lighting |
 | `explosion` | `1.0` | `0.0` – `2.0` | Explosion Magic sky vortex rings, strike beam, and blast dome |
 
 ---
@@ -163,9 +163,9 @@ All options below can be edited live in-game via **`\`**, **Mods → Zoltraak �
 
 ---
 
-## 4. Gameplay / Server Config Reference (`zoltraak_cinematic-common.toml` — 94 Options)
+## 4. Gameplay / Server Config Reference (`zoltraak_cinematic-common.toml` — 104 Options)
 
-Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24 client-visible gameplay fields** (spell ranges, damage scales, splash/blast radii, barrage homing/interval/lifetime, barrier HP/duration, flight mana/auto-fly, and Frieren's Staff bonuses) are automatically synced via S2C `ServerConfigSyncPayload` / `ForgeServerConfigSyncPacket` (Protocol `v2`) on player login and live TOML reload so tooltips, cast preview rings, and client-predicted projectiles always match the server (Singleplayer / LAN hosts read `SPEC` directly with zero overlay).
+Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **31 client-visible gameplay fields** (spell ranges, damage scales, splash/blast radii, Convergent charge/interval/mana/damage/splash curves, barrage homing/interval/lifetime, barrier HP/duration, flight mana/auto-fly, mirror refraction multiplier, and Frieren's Staff bonuses) are automatically synced via S2C `ServerConfigSyncPayload` / `ForgeServerConfigSyncPacket` (Protocol `v2`) on player login and live TOML reload so tooltips, cast preview rings, and client-predicted projectiles always match the server (Singleplayer / LAN hosts read `SPEC` directly with zero overlay).
 
 > **Time Units:** `20 ticks = 1 second` (e.g., `120 ticks = 6s`, `240 ticks = 12s`).
 
@@ -208,7 +208,7 @@ Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24
 
 ---
 
-### 4.3 `[beams]` — Zoltraak & Great Zoltraak Beams (13 Options)
+### 4.3 `[beams]` — Zoltraak, Convergent Zoltraak & Great Zoltraak Beams (19 Options)
 
 | TOML Key | Default | Range | Description |
 | :--- | :---: | :---: | :--- |
@@ -218,13 +218,19 @@ Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24
 | `beamDamageScale` | `1.0` | `0.1` – `10.0` | Global damage multiplier for all Zoltraak beams *(S2C synced; reflected in spell tooltips)*. |
 | `beamSplashRadius` | `12.0` | `0.0` – `32.0` | Splash damage radius (in blocks) when standard/Corrupted Zoltraak strikes an obstacle (`0.0` disables splash safely) *(S2C synced)*. |
 | `greatBeamSplashRadius` | `21.0` | `0.0` – `48.0` | Splash damage radius (in blocks) when Great Zoltraak strikes an obstacle (`0.0` disables splash safely) *(S2C synced)*. |
-| `corruptedBarrierMultiplier` | `1.5` | `1.0` – `5.0` | Barrier absorption multiplier for Corrupted Zoltraak beams and Corrupted Barrage bolts (higher breaks Defense Barriers faster). |
+| `corruptedBarrierMultiplier` | `1.5` | `1.0` – `5.0` | Barrier absorption multiplier for Corrupted Zoltraak beams (both direct hits and wide edge grazes via `DefenseBarrierInterceptor`) and Corrupted Barrage bolts; Corrupted beams shatter barriers faster and pierce overflow damage through, whereas Human beams stop cleanly at an intercepted barrier with zero splash leak. |
 | `breakShieldOnHit` | `true` | `true` / `false` | Allows Zoltraak beams to disable blocking players' vanilla Shields on hit. |
 | `blackWitherTicks` | `120` | `0` – `600` | Wither duration in ticks inflicted by Corrupted Zoltraak (`120` ticks = 6.0s). |
 | `protectAllies` | `true` | `true` / `false` | Prevents beams, barrages, Gargantua, and Explosion from damaging teammates, allies, or tamed pets. |
-| `beamBreakBlocks` | `false` | `true` / `false` | Allows beams to penetrate and carve blocks when `mobGriefing` is enabled *(disabled by default to protect builds; never breaks Bedrock, Obsidian, or containers/BlockEntities)*. |
+| `beamBreakBlocks` | `false` | `true` / `false` | Allows beams to penetrate and carve blocks when `mobGriefing` is enabled *(disabled by default to protect builds; never breaks Bedrock, Obsidian, or containers/BlockEntities; solid walls block direct and splash beam damage unless carved open first)*. |
 | `beamBreakRadius` | `1.25` | `0.5` – `4.0` | Carving cross-section radius (in blocks) for standard beams (Great Zoltraak multiplies this by `1.85×`). |
 | `beamBreakDepth` | `2` | `1` – `8` | Max solid blocks a standard/Corrupted Zoltraak beam can penetrate when `beamBreakBlocks = true` (Great Zoltraak multiplies this by `2×`, i.e., `2`–`4` blocks by default; never carves grass trenches when firing through open air). |
+| `convergentMaxChargeTicks` | `100` | `20` – `200` | Maximum Hold-RMB charge duration in ticks for `Convergent Zoltraak` and `Corrupted Convergent Zoltraak` (`100` ticks = `5.0s`) *(S2C synced)*. |
+| `convergentMinFireIntervalTicks` | `10` | `2` – `40` | Per-player rapid-fire shot cooldown in ticks between Left-Click shots (`10` ticks = `0.50s`; enforced across RMB release/re-open; zero spellbook cooldown; charge keeps climbing during cooldown) *(S2C synced)*. |
+| `convergentBaseManaMultiplier` | `1.2` | `1.0` – `3.0` | Mana cost multiplier at `0%` charge relative to Lv.1 standard `zoltraak` / `corrupted_zoltraak` (`1.2×` default = `54`/`72 MP`; deducted only on LMB fire) *(S2C synced)*. |
+| `convergentFullChargeManaMultiplier` | `2.4` | `1.0` – `6.0` | Mana cost multiplier at `100%` (`5.0s`) full charge relative to Lv.1 standard `zoltraak` / `corrupted_zoltraak` (`2.4×` default = `108`/`144 MP`) *(S2C synced)*. |
+| `convergentMaxDamageMultiplier` | `2.85` | `1.0` – `6.0` | Full-charge (`5.0s`) spell power damage multiplier for Lv.1 Legendary Convergent Zoltraak beams (`1.0×` at `0%` scaling smoothly to `2.85×` at `100%`: `16→45.6` Human, `20→57.0` Corrupted) *(S2C synced)*. |
+| `convergentMaxSplashMultiplier` | `1.35` | `0.55` – `4.0` | Full-charge (`5.0s`) splash radius multiplier relative to `beamSplashRadius` (`0.55×` = `6.6m` at `0%` scaling smoothly to `1.35×` = `16.2m` at `100%`) *(S2C synced)*. |
 
 ---
 
@@ -333,10 +339,21 @@ Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24
 | `maxActiveSpiegelCoresPerLevel` | `2` | `0` – `16` | Maximum simultaneous Spiegel encounters allowed per dimension (`0` = unlimited). |
 | `spiegelPedestalResetSeconds` | `300` | `0` – `7200` | Cooldown (seconds) before a `DORMANT` Spiegel Pedestal can be recharged with an `Arcane Mana Crystal`. |
 | `mirrorCloneBlacklistedSpells` | `[]` | `List<String>` | Additional spell IDs (e.g. `["modid:spell_name"]`) blocked from being copied by `MirrorCloneEntity` on top of built-in teleport/summon/ultimate safety guards. |
-| `mirrorRefractionReflectMultiplier` | `1.25` | `0.5` – `2.5` | Base damage multiplier applied when **Mirror Refraction** reflects an incoming projectile or Zoltraak beam back at its attacker. |
+| `mirrorRefractionReflectMultiplier` | `1.25` | `0.5` – `2.5` | Base damage multiplier applied when **Mirror Refraction** reflects an incoming projectile or Zoltraak beam back at its attacker *(S2C synced)*. |
 | `maxActivePlayerMirrorClonesPerLevel` | `6` | `0` – `32` | Maximum simultaneous player-summoned `MirrorCloneEntity` instances (`mirror_clone` spell) allowed per dimension (`0` = unlimited). |
 | `mirrorCloneSummonDamageScale` | `0.45` | `0.10` – `1.50` | Spell power multiplier for player-summoned Mirror Clones relative to the caster's Spell Power. |
 | `firstClassPrivilegeCooldownRefundTicks` | `30` | `0` – `200` | Ticks refunded from active `Defense Magic` & `Mirror Refraction` cooldowns when **First-Class Mage Privilege** triggers (`30` ticks = `1.5s`; `0` disables passive). |
+
+---
+
+### 4.11 `[kings_tomb]` — Ruins of the King's Tomb & Royal Vault Gate (4 Options)
+
+| TOML Key | Default | Range / Type | Description |
+| :--- | :---: | :---: | :--- |
+| `allowBreakVaultWalls` | `false` | `true` / `false` | Allows Survival players to mine `Tomb Warded Stone` enclosing the Royal Treasury (`false` by default for anti-cheese protection). |
+| `relockVaultOnPedestalReset` | `false` | `true` / `false` | When `true`, recharging a dungeon-bound Spiegel Pedestal on SMP closes and relocks its linked `7×9` Bronze Vault Gate (safely ejecting doorway/treasury entities). |
+| `minSpawnDistanceBlocks` | `1500` | `256` – `8000` | Minimum distance in blocks from `(0, 0)` for the unique 1-per-world **Ruins of the King's Tomb** (applied via datapack/world creation). |
+| `maxSpawnDistanceBlocks` | `1700` | `512` – `12000` | Maximum distance in blocks from `(0, 0)` for the unique 1-per-world **Ruins of the King's Tomb** (applied via datapack/world creation). |
 
 ---
 
@@ -349,7 +366,7 @@ Located at `config/zoltraak_cinematic-common.toml`. On multiplayer servers, **24
    - **A:** To protect player builds and server TPS, **Gargantua never pulls or breaks blocks**, and both `beamBreakBlocks` and `explosionBreakBlocks` default to **`false`**. To opt in to block carving for Zoltraak (2–4 blocks penetration) or Explosion (custom volcanic crater), set `beamBreakBlocks = true` or `explosionBreakBlocks = true` in `config/zoltraak_cinematic-common.toml` and ensure `/gamerule mobGriefing` is `true`. Beams and craters automatically respect vanilla spawn protection, claim/protection mods (`BlockEvent.BreakEvent` / `ExplosionEvent.Detonate` including FTB Chunks, Cadmus, Flan, OPAC, and WorldGuard), containers/BlockEntities, Bedrock, Obsidian-tier blocks, and Datapack tags (`#zoltraak_cinematic:beam_unbreakable` / `#zoltraak_cinematic:explosion_unbreakable`).
 
 3. **Q: I edited `zoltraak_cinematic-common.toml` on my PC, but nothing changed on my friend's server.**
-   - **A:** On multiplayer servers, the **server's** `config/zoltraak_cinematic-common.toml` governs gameplay for all players and automatically syncs 24 client-facing values (tooltips, staff stats, cast ranges, blast radii, barrage homing) to remote clients on login and live config reload. Ask the server admin to edit the file on the server *(for Frieren's Staff bonus reloads, swap your held hotbar slot once so vanilla refreshes attribute modifiers)*.
+   - **A:** On multiplayer servers, the **server's** `config/zoltraak_cinematic-common.toml` governs gameplay for all players and automatically syncs 31 client-facing values (tooltips, staff stats, cast ranges, blast radii, Convergent scaling/interval/mana multipliers, barrage homing, mirror refraction multiplier) to remote clients on login and live config reload. Ask the server admin to edit the file on the server *(for Frieren's Staff bonus reloads, swap your held hotbar slot once so vanilla refreshes attribute modifiers)*.
 
 4. **Q: Gargantua or Explosion causes heavy FPS drops on my PC. What should I lower first?**
    - **A:** Lower settings in this order for the largest gains:
@@ -385,7 +402,7 @@ Modpack developers can customize block protection, vortex/spell immunity, Chrono
 
 ### Public Server Gameplay Events API (`com.frierenflight.zoltraakcinematic.api.event.*` — Java Addons & KubeJS)
 
-All **12** server-side gameplay events are posted natively to `NeoForge.EVENT_BUS` (NeoForge 1.21.1) and `MinecraftForge.EVENT_BUS` (Forge 1.20.1) with JavaBean getters/setters (`getXxx`/`isXxx`/`setXxx`) and `setCanceled(boolean)` — zero extra dependencies required:
+All **13** server-side gameplay events are posted natively to `NeoForge.EVENT_BUS` (NeoForge 1.21.1) and `MinecraftForge.EVENT_BUS` (Forge 1.20.1) with JavaBean getters/setters (`getXxx`/`isXxx`/`setXxx`) and `setCanceled(boolean)` — zero extra dependencies required:
 
 | Event Class | Cancellable | Modifiable Properties | Notes |
 | :--- | :---: | :--- | :--- |
@@ -400,7 +417,8 @@ All **12** server-side gameplay events are posted natively to `NeoForge.EVENT_BU
 | `SpiegelAwakenEvent` | Yes | `denyMessage` (`@Nullable Component`) | Fired when a player activates a Spiegel Mirror Pedestal; canceling prevents awakening and displays `denyMessage`. |
 | `SpiegelCloneSpawnEvent` | Yes | `maxHealth` (`10..2048`) | Fired before a `MirrorCloneEntity` or `FrierenEchoEntity` joins a Spiegel encounter (`copiedSpellIds` readable). |
 | `SpiegelCoreShatterEvent` | No | *(read-only)* | Fired when `SpiegelCoreEntity` is shattered (`breaker`, `blindspotKill`, `participatingPlayerCount`). |
-| `MirrorRefractionReflectEvent` | Yes | `reflectedDamage` (`0..10000`) | Fired before `MirrorRefractionEntity` reflects a projectile, bounces a Zoltraak beam, or parries a frontal melee hit (`kind` = `PROJECTILE` / `BEAM` / `MELEE_PARRY`); canceling lets the incoming hit bypass the mirror. |
+| `MirrorRefractionReflectEvent` | Yes | `damageMultiplier` (`0.1` – `3.0`) | Fired before `MirrorRefractionEntity` reflects a projectile, bounces a Zoltraak beam (`isBeamReflection()`), or parries a frontal melee hit (`isMeleeParry()`); listeners can inspect `mirrorOwner`/`incomingEntity`/`incomingAttacker`, adjust `setDamageMultiplier(float)`, or cancel to let the incoming hit bypass the mirror. |
+| `KingsVaultUnlockEvent` | Yes | `denyMessage` (`@Nullable Component`) | Fired when shattering a dungeon-bound `SpiegelCoreEntity` triggers the monumental `7×9` King's Vault Gate to unseal; canceling keeps the Royal Treasury sealed. |
 
 Example **KubeJS** script (use `NativeEvents.onEvent` on NeoForge 1.21.1 or `ForgeEvents.onEvent` on Forge 1.20.1, and always call `event.setCanceled(true)`):
 ```javascript

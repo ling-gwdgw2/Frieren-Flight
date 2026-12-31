@@ -2,21 +2,28 @@
 package com.frierenflight.zoltraakcinematic.client;
 
 import com.frierenflight.zoltraakcinematic.ZoltraakCinematicMod;
+import com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakChargeCircleRenderer;
 import com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakPhotonBeamRenderer;
+import com.frierenflight.zoltraakcinematic.entity.ZoltraakChargeCircleEntity;
 import com.frierenflight.zoltraakcinematic.entity.ZoltraakCinematicBeamEntity;
 import com.frierenflight.zoltraakcinematic.client.renderer.QualSealingStoneRenderer;
+import com.frierenflight.zoltraakcinematic.network.ZoltraakChargeActionPayload;
+import com.frierenflight.zoltraakcinematic.platform.Services;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicBlocks;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicEntities;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * ZoltraakCinematicClientEvents
@@ -44,6 +51,12 @@ public class ZoltraakCinematicClientEvents {
     private static int cameraRestoreDelay = 0;
     private static boolean gargantuaIncantationTriggered = false;
     private static boolean gargantuaIncantationActive = false;
+    private static int chargeHeartbeatCounter = 0;
+    private static int chargeReleaseSentEntityId = -1;
+    private static final java.util.Map<Integer, ZoltraakChargeCircleEntity> ACTIVE_CHARGE_CIRCLES = new java.util.LinkedHashMap<>();
+    private static final java.util.Map<Integer, com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity> ACTIVE_QUAL_BOSSES = new java.util.LinkedHashMap<>();
+    private static final java.util.Map<Integer, com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity> ACTIVE_FRIEREN_ECHOES = new java.util.LinkedHashMap<>();
+    private static final java.util.Map<Integer, com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity> ACTIVE_SPIEGEL_CORES = new java.util.LinkedHashMap<>();
 
     public static final net.minecraft.client.KeyMapping KEY_DEFENSE = new net.minecraft.client.KeyMapping(
             "key.zoltraak_cinematic.defense",
@@ -82,6 +95,7 @@ public class ZoltraakCinematicClientEvents {
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onCameraAngles);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onRenderGui);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onClientTick);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, ZoltraakCinematicClientEvents::onInteractionKeyMapping);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onLevelUnload);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onClientLoggingIn);
         NeoForge.EVENT_BUS.addListener(ZoltraakCinematicClientEvents::onClientLoggingOut);
@@ -207,22 +221,311 @@ public class ZoltraakCinematicClientEvents {
         }
     }
 
+    public static void registerClientChargeCircle(@Nullable ZoltraakChargeCircleEntity circle) {
+        if (circle != null && !circle.isRemoved()) {
+            ACTIVE_CHARGE_CIRCLES.put(circle.getId(), circle);
+        }
+    }
+
+    public static void unregisterClientChargeCircle(@Nullable ZoltraakChargeCircleEntity circle) {
+        if (circle != null) {
+            ACTIVE_CHARGE_CIRCLES.remove(circle.getId());
+        }
+    }
+
+    /**
+     * O(1) lookup for a caster's active (or optionally dispersing) {@link ZoltraakChargeCircleEntity}
+     * without scanning {@code mc.level.entitiesForRendering()}.
+     */
+    @Nullable
+    public static ZoltraakChargeCircleEntity findClientChargeCircleForOwner(int ownerId, boolean allowDispersing) {
+        if (ownerId < 0 || ACTIVE_CHARGE_CIRCLES.isEmpty()) {
+            return null;
+        }
+        ZoltraakChargeCircleEntity fallbackDispersing = null;
+        java.util.Iterator<ZoltraakChargeCircleEntity> it = ACTIVE_CHARGE_CIRCLES.values().iterator();
+        while (it.hasNext()) {
+            ZoltraakChargeCircleEntity circle = it.next();
+            if (circle == null || circle.isRemoved()) {
+                it.remove();
+                continue;
+            }
+            if (circle.getOwnerId() == ownerId) {
+                if (circle.isCharging()) {
+                    return circle;
+                }
+                if (allowDispersing) {
+                    fallbackDispersing = circle;
+                }
+            }
+        }
+        return fallbackDispersing;
+    }
+
+    /**
+     * Locates the local player's active charging {@link ZoltraakChargeCircleEntity}, if any.
+     */
+    @Nullable
+    public static ZoltraakChargeCircleEntity findLocalActiveChargeCircle(@Nullable Minecraft mc) {
+        if (mc == null || mc.level == null || mc.player == null) {
+            return null;
+        }
+        return findClientChargeCircleForOwner(mc.player.getId(), false);
+    }
+
+    @Nullable
+    public static com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity findTrackedQualBoss(
+            Minecraft mc, @Nullable net.minecraft.network.chat.Component barName, boolean keyMatches
+    ) {
+        if (mc.level == null || mc.player == null) {
+            return null;
+        }
+        if (ACTIVE_QUAL_BOSSES.isEmpty()) {
+            if (!keyMatches) {
+                return null;
+            }
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (entity instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity qual && !qual.isRemoved()) {
+                    ACTIVE_QUAL_BOSSES.put(qual.getId(), qual);
+                }
+            }
+            if (ACTIVE_QUAL_BOSSES.isEmpty()) {
+                return null;
+            }
+        }
+        String targetName = (barName != null) ? barName.getString() : "";
+        com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        java.util.Iterator<com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity> it = ACTIVE_QUAL_BOSSES.values().iterator();
+        while (it.hasNext()) {
+            com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity qual = it.next();
+            if (qual == null || qual.isRemoved() || qual.level() != mc.level) {
+                it.remove();
+                continue;
+            }
+            boolean nameMatch = !targetName.isEmpty() && targetName.equals(qual.getDisplayName().getString());
+            if (!keyMatches && !nameMatch) {
+                continue;
+            }
+            double distSq = qual.distanceToSqr(mc.player);
+            if (nameMatch) {
+                distSq *= 0.25;
+            }
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = qual;
+            }
+        }
+        return best;
+    }
+
+    @Nullable
+    public static com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity findTrackedFrierenEcho(
+            Minecraft mc, @Nullable net.minecraft.network.chat.Component barName, boolean keyMatches
+    ) {
+        if (mc.level == null || mc.player == null) {
+            return null;
+        }
+        if (ACTIVE_FRIEREN_ECHOES.isEmpty()) {
+            if (!keyMatches) {
+                return null;
+            }
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity echo && !echo.isRemoved()) {
+                    ACTIVE_FRIEREN_ECHOES.put(echo.getId(), echo);
+                }
+            }
+            if (ACTIVE_FRIEREN_ECHOES.isEmpty()) {
+                return null;
+            }
+        }
+        String targetName = (barName != null) ? barName.getString() : "";
+        com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        java.util.Iterator<com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity> it = ACTIVE_FRIEREN_ECHOES.values().iterator();
+        while (it.hasNext()) {
+            com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity echo = it.next();
+            if (echo == null || echo.isRemoved() || echo.level() != mc.level) {
+                it.remove();
+                continue;
+            }
+            boolean nameMatch = !targetName.isEmpty() && targetName.equals(echo.getDisplayName().getString());
+            if (!keyMatches && !nameMatch) {
+                continue;
+            }
+            double distSq = echo.distanceToSqr(mc.player);
+            if (nameMatch) {
+                distSq *= 0.25;
+            }
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = echo;
+            }
+        }
+        return best;
+    }
+
+    @Nullable
+    public static com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity findTrackedSpiegelCore(
+            Minecraft mc, @Nullable net.minecraft.network.chat.Component barName, boolean keyMatches
+    ) {
+        if (mc.level == null || mc.player == null) {
+            return null;
+        }
+        if (ACTIVE_SPIEGEL_CORES.isEmpty()) {
+            if (!keyMatches) {
+                return null;
+            }
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity core && !core.isRemoved()) {
+                    ACTIVE_SPIEGEL_CORES.put(core.getId(), core);
+                }
+            }
+            if (ACTIVE_SPIEGEL_CORES.isEmpty()) {
+                return null;
+            }
+        }
+        String targetName = (barName != null) ? barName.getString() : "";
+        com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        java.util.Iterator<com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity> it = ACTIVE_SPIEGEL_CORES.values().iterator();
+        while (it.hasNext()) {
+            com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity core = it.next();
+            if (core == null || core.isRemoved() || core.level() != mc.level) {
+                it.remove();
+                continue;
+            }
+            boolean nameMatch = !targetName.isEmpty() && targetName.equals(core.getDisplayName().getString());
+            if (!keyMatches && !nameMatch) {
+                continue;
+            }
+            double distSq = core.distanceToSqr(mc.player);
+            if (nameMatch) {
+                distSq *= 0.25;
+            }
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = core;
+            }
+        }
+        return best;
+    }
+
+    @Nullable
+    public static com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity findNearbyTrackedFrierenEcho(
+            Minecraft mc, @Nullable Entity reference, double maxDistSq
+    ) {
+        if (mc.level == null || mc.player == null || ACTIVE_FRIEREN_ECHOES.isEmpty()) {
+            return null;
+        }
+        Entity origin = (reference != null) ? reference : mc.player;
+        com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity best = null;
+        double bestDistSq = maxDistSq;
+        java.util.Iterator<com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity> it = ACTIVE_FRIEREN_ECHOES.values().iterator();
+        while (it.hasNext()) {
+            com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity echo = it.next();
+            if (echo == null || echo.isRemoved() || echo.level() != mc.level) {
+                it.remove();
+                continue;
+            }
+            if (!echo.isAlive()) {
+                continue;
+            }
+            double distSq = echo.distanceToSqr(origin);
+            if (distSq <= bestDistSq) {
+                bestDistSq = distSq;
+                best = echo;
+            }
+        }
+        return best;
+    }
+
+    @Nullable
+    public static com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity findNearbyTrackedSpiegelCore(
+            Minecraft mc, @Nullable Entity reference, double maxDistSq
+    ) {
+        if (mc.level == null || mc.player == null || ACTIVE_SPIEGEL_CORES.isEmpty()) {
+            return null;
+        }
+        Entity origin = (reference != null) ? reference : mc.player;
+        com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity best = null;
+        double bestDistSq = maxDistSq;
+        java.util.Iterator<com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity> it = ACTIVE_SPIEGEL_CORES.values().iterator();
+        while (it.hasNext()) {
+            com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity core = it.next();
+            if (core == null || core.isRemoved() || core.level() != mc.level) {
+                it.remove();
+                continue;
+            }
+            if (!core.isAlive()) {
+                continue;
+            }
+            double distSq = core.distanceToSqr(origin);
+            if (distSq <= bestDistSq) {
+                bestDistSq = distSq;
+                best = core;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Intercepts Left-Click (fire beam) and repeat Right-Click (suppress hand swing / block use)
+     * while the local player is holding a Convergent Zoltraak charging magic circle stance.
+     */
+    public static void onInteractionKeyMapping(InputEvent.InteractionKeyMappingTriggered event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.level == null || mc.screen != null) {
+            return;
+        }
+        ZoltraakChargeCircleEntity circle = findLocalActiveChargeCircle(mc);
+        if (circle == null || chargeReleaseSentEntityId == circle.getId()) {
+            return;
+        }
+        if (event.isAttack()) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
+            Services.PLATFORM.sendZoltraakChargeAction(ZoltraakChargeActionPayload.ACTION_FIRE);
+        } else if (event.isUseItem()) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
+        }
+    }
+
     public static void onEntityJoinLevel(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide()) {
-            if (event.getEntity() instanceof com.frierenflight.zoltraakcinematic.entity.GargantuaEntity g) {
+            Entity entity = event.getEntity();
+            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.GargantuaEntity g) {
                 com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPostProcessor.registerClientInstance(g);
-            } else if (event.getEntity() instanceof com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity exp) {
+            } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity exp) {
                 com.frierenflight.zoltraakcinematic.client.renderer.ExplosionMagicRenderer.registerClientInstance(exp);
+            } else if (entity instanceof ZoltraakChargeCircleEntity circle) {
+                registerClientChargeCircle(circle);
+            } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity qual) {
+                ACTIVE_QUAL_BOSSES.put(qual.getId(), qual);
+            } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity echo) {
+                ACTIVE_FRIEREN_ECHOES.put(echo.getId(), echo);
+            } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity core) {
+                ACTIVE_SPIEGEL_CORES.put(core.getId(), core);
             }
         }
     }
 
     public static void onEntityLeaveLevel(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
         if (event.getLevel().isClientSide()) {
-            if (event.getEntity() instanceof com.frierenflight.zoltraakcinematic.entity.GargantuaEntity g) {
+            Entity entity = event.getEntity();
+            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.GargantuaEntity g) {
                 com.frierenflight.zoltraakcinematic.client.renderer.GargantuaPostProcessor.unregisterClientInstance(g);
-            } else if (event.getEntity() instanceof com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity exp) {
+            } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.ExplosionMagicEntity exp) {
                 com.frierenflight.zoltraakcinematic.client.renderer.ExplosionMagicRenderer.unregisterClientInstance(exp);
+            } else if (entity instanceof ZoltraakChargeCircleEntity circle) {
+                unregisterClientChargeCircle(circle);
+            } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity qual) {
+                ACTIVE_QUAL_BOSSES.remove(qual.getId());
+            } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.FrierenEchoEntity echo) {
+                ACTIVE_FRIEREN_ECHOES.remove(echo.getId());
+            } else if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity core) {
+                ACTIVE_SPIEGEL_CORES.remove(core.getId());
             }
         }
     }
@@ -240,7 +543,12 @@ public class ZoltraakCinematicClientEvents {
     }
 
     public static void onClientLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        ACTIVE_CHARGE_CIRCLES.clear();
+        ACTIVE_QUAL_BOSSES.clear();
+        ACTIVE_FRIEREN_ECHOES.clear();
+        ACTIVE_SPIEGEL_CORES.clear();
         com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.clearSyncedSnapshot();
+        com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakRenderTypes.resetMirrorCloneCache();
         com.frierenflight.zoltraakcinematic.client.gui.ZoltraakHudRenderer.resetState();
     }
 
@@ -265,6 +573,12 @@ public class ZoltraakCinematicClientEvents {
             cameraRestoreDelay = 0;
             gargantuaIncantationTriggered = false;
             gargantuaIncantationActive = false;
+            chargeHeartbeatCounter = 0;
+            chargeReleaseSentEntityId = -1;
+            ACTIVE_CHARGE_CIRCLES.clear();
+            ACTIVE_QUAL_BOSSES.clear();
+            ACTIVE_FRIEREN_ECHOES.clear();
+            ACTIVE_SPIEGEL_CORES.clear();
             com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.reset();
             com.frierenflight.zoltraakcinematic.client.cinematic.GargantuaScreenFx.resetState();
             com.frierenflight.zoltraakcinematic.client.cinematic.GargantuaCasterPose.resetState();
@@ -275,7 +589,10 @@ public class ZoltraakCinematicClientEvents {
             com.frierenflight.zoltraakcinematic.client.renderer.ExplosionChargeRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ExplosionMagicRenderer.resetState();
             com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageArrayRenderer.resetState();
+            ZoltraakChargeCircleRenderer.clearDeferred();
             com.frierenflight.zoltraakcinematic.client.renderer.QualSealingStoneRenderer.resetState();
+            com.frierenflight.zoltraakcinematic.client.renderer.SpiegelPedestalRenderer.resetState();
+            com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakRenderTypes.resetMirrorCloneCache();
             com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakRenderPass.begin();
             com.frierenflight.zoltraakcinematic.client.gui.ZoltraakHudRenderer.resetState();
         }
@@ -284,6 +601,7 @@ public class ZoltraakCinematicClientEvents {
     @SubscribeEvent
     public static void onRegisterEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModCinematicEntities.ZOLTRAAK_BEAM.get(), ZoltraakPhotonBeamRenderer::new);
+        event.registerEntityRenderer(ModCinematicEntities.ZOLTRAAK_CHARGE_CIRCLE.get(), ZoltraakChargeCircleRenderer::new);
         event.registerEntityRenderer(ModCinematicEntities.ZOLTRAAK_BARRAGE_PROJECTILE.get(), com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakBarrageProjectileRenderer::new);
         event.registerEntityRenderer(ModCinematicEntities.DEFENSE_BARRIER.get(), com.frierenflight.zoltraakcinematic.client.renderer.DefenseBarrierRenderer::new);
         event.registerEntityRenderer(ModCinematicEntities.QUAL_BOSS.get(), com.frierenflight.zoltraakcinematic.client.renderer.QualBossRenderer::new);
@@ -294,6 +612,8 @@ public class ZoltraakCinematicClientEvents {
         event.registerEntityRenderer(ModCinematicEntities.FRIEREN_ECHO.get(), com.frierenflight.zoltraakcinematic.client.renderer.MirrorHumanoidRenderer::new);
         event.registerEntityRenderer(ModCinematicEntities.MIRROR_REFRACTION.get(), com.frierenflight.zoltraakcinematic.client.renderer.MirrorRefractionRenderer::new);
         event.registerBlockEntityRenderer(ModCinematicBlocks.QUAL_SEALING_STONE_BE.get(), QualSealingStoneRenderer::new);
+        event.registerBlockEntityRenderer(ModCinematicBlocks.SPIEGEL_PEDESTAL_BE.get(), com.frierenflight.zoltraakcinematic.client.renderer.SpiegelPedestalRenderer::new);
+        event.registerBlockEntityRenderer(ModCinematicBlocks.KINGS_VAULT_DOOR_BE.get(), com.frierenflight.zoltraakcinematic.client.renderer.KingsVaultDoorRenderer::new);
     }
 
     /**
@@ -309,19 +629,22 @@ public class ZoltraakCinematicClientEvents {
 
         boolean shakeEnabled = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isCameraShakeEnabled();
         float shakeMult = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getShakeStrength();
+        float chargedScale = (beam instanceof ZoltraakCinematicBeamEntity cb && cb.isChargedShot())
+                ? (0.55f + 0.90f * cb.chargeRatio())
+                : 1.0f;
 
         if (isCaster) {
-            triggerCameraShake(6, 1.0f * shakeMult);
+            triggerCameraShake(Math.max(4, Math.round(6.0f * chargedScale)), 1.0f * chargedScale * shakeMult);
             boolean firstPersonHud = mc.options.getCameraType().isFirstPerson()
                     && !com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.isPlaying();
             boolean didImpact = (beam instanceof ZoltraakCinematicBeamEntity zBeam) && zBeam.impact();
             if (firstPersonHud && !didImpact) {
                 // Crisp subtle muzzle pulse for mid-air shots; omit on direct hits so the 2-frame B&W Sakuga Impact Frame stays razor-sharp
-                triggerFlash(2, 0.28f);
+                triggerFlash(2, Math.min(0.45f, 0.28f * chargedScale));
             }
-        } else if (dist < 32.0) {
-            float factor = (float) (1.0 - dist / 32.0);
-            triggerCameraShake((int) (4 * factor), 0.65f * factor * shakeMult);
+        } else if (dist < 32.0 * Math.max(1.0f, chargedScale)) {
+            float factor = (float) (1.0 - dist / (32.0 * Math.max(1.0f, chargedScale)));
+            triggerCameraShake(Math.max(2, (int) (4 * factor * chargedScale)), 0.65f * factor * chargedScale * shakeMult);
         }
     }
 
@@ -334,26 +657,29 @@ public class ZoltraakCinematicClientEvents {
 
         boolean isCaster = (beam.getOwner() == mc.player || beam.casterId() == mc.player.getId());
         com.frierenflight.zoltraakcinematic.client.renderer.ZoltraakImpactPostProcessor.trigger(
-                impactPos, beam.black(), beam.scale(), isCaster
+                impactPos, beam.black(), beam.impactScale(), isCaster
         );
 
         if (!com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isCameraShakeEnabled()) return;
 
         boolean isLarge = beam.mode() == com.frierenflight.zoltraakcinematic.entity.ZoltraakMode.LARGE;
+        float chargedBoost = beam.isChargedShot() ? (0.65f + 0.90f * beam.chargeRatio()) : 1.0f;
         double playerDist = mc.player.position().distanceTo(impactPos);
         double camDist = (mc.gameRenderer != null && mc.gameRenderer.getMainCamera() != null)
                 ? mc.gameRenderer.getMainCamera().getPosition().distanceTo(impactPos)
                 : playerDist;
         double dist = Math.min(playerDist, camDist);
-        double maxDist = 48.0 * beam.scale();
-        if (dist < maxDist || (isCaster && isLarge)) {
+        double maxDist = 48.0 * beam.impactScale();
+        if (dist < maxDist || (isCaster && (isLarge || (beam.isChargedShot() && beam.chargeRatio() >= 0.70f)))) {
             float shakeMult = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getShakeStrength();
             float factor = dist < maxDist ? (float) Math.pow(1.0 - dist / maxDist, 1.35) : 0.0f;
-            if (isCaster && isLarge) {
-                factor = Math.max(0.55F, factor);
+            if (isCaster && (isLarge || (beam.isChargedShot() && beam.chargeRatio() >= 0.70f))) {
+                factor = Math.max(isLarge ? 0.55F : 0.42F, factor);
             }
-            int shakeTicks = isLarge ? Math.max(6, (int) (14 * factor)) : Math.max(3, (int) (7 * factor));
-            float shakeAmp = (isLarge ? 1.38F : 0.92F) * factor * shakeMult;
+            int shakeTicks = isLarge
+                    ? Math.max(6, (int) (14 * factor))
+                    : Math.max(3, (int) (7 * factor * chargedBoost));
+            float shakeAmp = (isLarge ? 1.38F : (0.92F * chargedBoost)) * factor * shakeMult;
             triggerCameraShake(shakeTicks, shakeAmp);
         }
     }
@@ -517,8 +843,9 @@ public class ZoltraakCinematicClientEvents {
      * Renders a brief high-exposure blinding flash and chromatic edge fringe in First-Person.
      */
     public static void onRenderGui(RenderGuiEvent.Post event) {
-        // 16-bit Pixel-Art Flight Magic Status Bar HUD (renders below blinding spell flashes)
+        // 16-bit Pixel-Art Flight Magic Status Bar HUD + Convergent Crosshair Charge Gauge (below blinding flashes)
         com.frierenflight.zoltraakcinematic.client.gui.ZoltraakHudRenderer.onRenderFlightHud(event);
+        com.frierenflight.zoltraakcinematic.client.gui.ZoltraakHudRenderer.onRenderConvergentChargeHud(event);
 
         if (flashDuration > 0 && maxFlashDuration > 0) {
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
@@ -678,6 +1005,34 @@ public class ZoltraakCinematicClientEvents {
                 }
             }
             com.frierenflight.zoltraakcinematic.client.cinematic.ZoltraakCutscenes.updateBarrageOverShoulder(mc.player, isBarrageCasting);
+
+            // Convergent Zoltraak Hold-RMB lifecycle: release detection, heartbeat keepalive, micro-tremor, and dynamic pullback
+            ZoltraakChargeCircleEntity localCircle = findLocalActiveChargeCircle(mc);
+            if (localCircle != null && mc.player != null) {
+                boolean rmbStillHeld = mc.options.keyUse.isDown() && mc.screen == null && mc.player.isAlive() && !mc.player.isSpectator();
+                if (!rmbStillHeld) {
+                    if (chargeReleaseSentEntityId != localCircle.getId()) {
+                        chargeReleaseSentEntityId = localCircle.getId();
+                        Services.PLATFORM.sendZoltraakChargeAction(ZoltraakChargeActionPayload.ACTION_RELEASE);
+                    }
+                    com.frierenflight.zoltraakcinematic.client.cinematic.ZoltraakCutscenes.updateConvergentOverShoulder(mc.player, false, 0.0f);
+                } else {
+                    if (chargeReleaseSentEntityId == localCircle.getId()) {
+                        chargeReleaseSentEntityId = -1;
+                    }
+                    chargeHeartbeatCounter++;
+                    if (chargeHeartbeatCounter >= 20) {
+                        chargeHeartbeatCounter = 0;
+                        Services.PLATFORM.sendZoltraakChargeAction(ZoltraakChargeActionPayload.ACTION_HEARTBEAT);
+                    }
+                    float camRatio = 0.45f + 0.55f * localCircle.getVisualChargeRatio(1.0f);
+                    com.frierenflight.zoltraakcinematic.client.cinematic.ZoltraakCutscenes.updateConvergentOverShoulder(mc.player, true, camRatio);
+                }
+            } else {
+                chargeHeartbeatCounter = 0;
+                chargeReleaseSentEntityId = -1;
+                com.frierenflight.zoltraakcinematic.client.cinematic.ZoltraakCutscenes.updateConvergentOverShoulder(mc.player, false, 0.0f);
+            }
 
             boolean isThirdPersonCutscene = com.frierenflight.zoltraakcinematic.client.cinematic.CinematicRigController.requiresThirdPersonCamera();
             if (isThirdPersonCutscene) {

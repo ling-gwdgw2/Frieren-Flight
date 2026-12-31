@@ -57,6 +57,7 @@ public class MirrorCloneEntity extends AbstractMirrorHumanoidEntity {
     private WizardAttackGoal wizardAttackGoal;
     private int lifetimeTicks = -1; // -1 = managed by SpiegelCoreEntity
     private int orphanTicks = 0;
+    private boolean summonTargetGoalAdded = false;
 
     public MirrorCloneEntity(EntityType<? extends AbstractSpellCastingMob> entityType, Level level) {
         super(entityType, level);
@@ -171,11 +172,53 @@ public class MirrorCloneEntity extends AbstractMirrorHumanoidEntity {
         if (core != null) {
             setLinkedCoreUuid(core.getUUID());
         }
-        setCopiedPlayerIdentity(player.getUUID(), player.getGameProfile().getName(), false);
+        setCopiedPlayerIdentity(player.getUUID(), player.getGameProfile().getName(), detectSlimSkin(player));
         applyClampedStats(spawnEvent.getMaxHealth(), clamped.armor(), clamped.spellPower());
         copyVisualEquipment(player);
         applyCopiedSpells(entries);
         return true;
+    }
+
+    private static boolean detectSlimSkin(ServerPlayer player) {
+        if (player == null || player.getGameProfile() == null) {
+            return false;
+        }
+        try {
+            var props = player.getGameProfile().getProperties().get("textures");
+            if (props == null) {
+                return false;
+            }
+            for (Object prop : props) {
+                String val = readAuthlibPropertyValue(prop);
+                if (val != null && !val.isEmpty()) {
+                    String decoded = new String(java.util.Base64.getDecoder().decode(val), java.nio.charset.StandardCharsets.UTF_8);
+                    if (decoded.contains("\"model\"") && decoded.contains("\"slim\"")) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Malformed/offline texture metadata defaults safely to wide model
+        }
+        return false;
+    }
+
+    @Nullable
+    private static String readAuthlibPropertyValue(@Nullable Object property) {
+        if (property == null) {
+            return null;
+        }
+        // Authlib 6.x (MC 1.21.1) exposes value(); Authlib 4.x (MC 1.20.1) exposes getValue().
+        for (String methodName : new String[]{"value", "getValue"}) {
+            try {
+                Object out = property.getClass().getMethod(methodName).invoke(property);
+                if (out instanceof String s) {
+                    return s;
+                }
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        return null;
     }
 
     /**
@@ -194,6 +237,14 @@ public class MirrorCloneEntity extends AbstractMirrorHumanoidEntity {
         if (zPowerAttr != null) {
             zPowerAttr.setBaseValue(scaledSpellPower);
         }
+        attachPlayerSummonTargetGoal(owner.getUUID());
+    }
+
+    private void attachPlayerSummonTargetGoal(java.util.UUID ownerUuid) {
+        if (this.summonTargetGoalAdded || ownerUuid == null) {
+            return;
+        }
+        this.summonTargetGoalAdded = true;
         this.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(
                 this,
                 Mob.class,
@@ -203,7 +254,7 @@ public class MirrorCloneEntity extends AbstractMirrorHumanoidEntity {
                 mob -> mob instanceof Enemy
                         && mob != this
                         && !(mob instanceof AbstractMirrorHumanoidEntity m && m.isPlayerSummoned()
-                            && owner.getUUID().equals(m.getOwnerPlayerUuid()))
+                            && ownerUuid.equals(m.getOwnerPlayerUuid()))
         ));
     }
 
@@ -353,5 +404,9 @@ public class MirrorCloneEntity extends AbstractMirrorHumanoidEntity {
             }
         }
         applyCopiedSpells(restored);
+        if (isPlayerSummoned() && this.ownerPlayerUuid != null) {
+            attachPlayerSummonTargetGoal(this.ownerPlayerUuid);
+            SpiegelEvents.trackPlayerMirrorClone(this.ownerPlayerUuid, this.getUUID());
+        }
     }
 }

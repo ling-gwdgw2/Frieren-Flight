@@ -28,13 +28,14 @@ import java.util.List;
  * Zoltraak: Cinematic Edition items and spell scrolls (works identically on NeoForge 1.21.1
  * and Forge 1.20.1 via {@link RenderTooltipEvent.Pre}).
  *
- * <p>Renders 4 lore-tailored ornate tooltip themes from the 128x128 GUI sprite atlas
+ * <p>Renders 5 lore-tailored ornate tooltip themes from the 128x256 GUI sprite atlas
  * {@code assets/zoltraak_cinematic/textures/gui/tooltip_frames.png}:</p>
  * <ul>
  *   <li>{@link TooltipTheme#FRIEREN} — Ordinary Magic &amp; Frieren's Relics (Gold Crescent + Ruby/Cyan)</li>
  *   <li>{@link TooltipTheme#QUAL} — Corrupted Demon &amp; Elder Sage (Obsidian + Bone Horns + Magenta Void)</li>
  *   <li>{@link TooltipTheme#GARGANTUA} — Black Hole &amp; Chronos (Chronos Brass + Event Horizon + Gold Disk)</li>
  *   <li>{@link TooltipTheme#EXPLOSION} — Crimson Demon Magic (Forged Crimson-Gold + Sky Ring Spire)</li>
+ *   <li>{@link TooltipTheme#SPIEGEL} — Water-Mirror Demon &amp; First-Class Privilege (Mirror Silver + Amethyst + Gold)</li>
  * </ul>
  */
 public final class ZoltraakTooltipRenderer {
@@ -42,7 +43,8 @@ public final class ZoltraakTooltipRenderer {
     private static final ResourceLocation ATLAS_TEXTURE =
             ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "textures/gui/tooltip_frames.png");
 
-    private static final int ATLAS_SIZE = 128;
+    private static final int ATLAS_W = 128;
+    private static final int ATLAS_H = 256;
     private static final int BAND_HEIGHT = 32;
 
     // Padding inside outer metallic border rail -> text content
@@ -94,6 +96,13 @@ public final class ZoltraakTooltipRenderer {
                 0xFFFFB03B, 0xFF981C2A,
                 0x78E85B26, 0x4B781422,
                 0xE1E8622A, 0xF6120408
+        ),
+        SPIEGEL(
+                4,
+                0xF4130C26, 0xF8090717,
+                0xFFCDE2F7, 0xFF7C3CC7,
+                0x736BE4FF, 0x4B9D68E8,
+                0xDCCBE0F7, 0xF40B0718
         );
 
         final int bandIndex;
@@ -152,6 +161,7 @@ public final class ZoltraakTooltipRenderer {
             case 1 -> TooltipTheme.QUAL;
             case 2 -> TooltipTheme.GARGANTUA;
             case 3 -> TooltipTheme.EXPLOSION;
+            case 4 -> TooltipTheme.SPIEGEL;
             default -> null;
         };
     }
@@ -364,30 +374,30 @@ public final class ZoltraakTooltipRenderer {
         int centerY = (top + bottom + 1) / 2;
 
         // 4 Corner filigree brackets (11x11 each; metallic arms at local x=3/y=3 align flush onto outer frame rails)
-        graphics.blit(ATLAS_TEXTURE, left - 3, top - 3, 0, bandY + 16, CORNER_SIZE, CORNER_SIZE, ATLAS_SIZE, ATLAS_SIZE);
-        graphics.blit(ATLAS_TEXTURE, right - 7, top - 3, 12, bandY + 16, CORNER_SIZE, CORNER_SIZE, ATLAS_SIZE, ATLAS_SIZE);
-        graphics.blit(ATLAS_TEXTURE, left - 3, bottom - 7, 24, bandY + 16, CORNER_SIZE, CORNER_SIZE, ATLAS_SIZE, ATLAS_SIZE);
-        graphics.blit(ATLAS_TEXTURE, right - 7, bottom - 7, 36, bandY + 16, CORNER_SIZE, CORNER_SIZE, ATLAS_SIZE, ATLAS_SIZE);
+        graphics.blit(ATLAS_TEXTURE, left - 3, top - 3, 0, bandY + 16, CORNER_SIZE, CORNER_SIZE, ATLAS_W, ATLAS_H);
+        graphics.blit(ATLAS_TEXTURE, right - 7, top - 3, 12, bandY + 16, CORNER_SIZE, CORNER_SIZE, ATLAS_W, ATLAS_H);
+        graphics.blit(ATLAS_TEXTURE, left - 3, bottom - 7, 24, bandY + 16, CORNER_SIZE, CORNER_SIZE, ATLAS_W, ATLAS_H);
+        graphics.blit(ATLAS_TEXTURE, right - 7, bottom - 7, 36, bandY + 16, CORNER_SIZE, CORNER_SIZE, ATLAS_W, ATLAS_H);
 
         // Top Center Hero Crown Crest (48x11, border rail at local y=6 -> protrudes 6px up, 4px down)
         if (boxW >= 66) {
-            graphics.blit(ATLAS_TEXTURE, centerX - (TOP_CREST_W / 2), top - 6, 0, bandY, TOP_CREST_W, TOP_CREST_H, ATLAS_SIZE, ATLAS_SIZE);
+            graphics.blit(ATLAS_TEXTURE, centerX - (TOP_CREST_W / 2), top - 6, 0, bandY, TOP_CREST_W, TOP_CREST_H, ATLAS_W, ATLAS_H);
         }
 
         // Bottom Center Filigree Finial (34x10, border rail at local y=3 -> protrudes 3px up, 6px down)
         if (boxW >= 52) {
-            graphics.blit(ATLAS_TEXTURE, centerX - (BOT_CREST_W / 2), bottom - 3, 48, bandY, BOT_CREST_W, BOT_CREST_H, ATLAS_SIZE, ATLAS_SIZE);
+            graphics.blit(ATLAS_TEXTURE, centerX - (BOT_CREST_W / 2), bottom - 3, 48, bandY, BOT_CREST_W, BOT_CREST_H, ATLAS_W, ATLAS_H);
         }
 
         // Side Mid-Frame Clasps (7x11 centered cleanly on left & right vertical rails on taller tooltips)
         if (boxH >= 46) {
-            graphics.blit(ATLAS_TEXTURE, left - 3, centerY - (SIDE_CLASP_H / 2), 64, bandY + 16, SIDE_CLASP_W, SIDE_CLASP_H, ATLAS_SIZE, ATLAS_SIZE);
-            graphics.blit(ATLAS_TEXTURE, right - 3, centerY - (SIDE_CLASP_H / 2), 72, bandY + 16, SIDE_CLASP_W, SIDE_CLASP_H, ATLAS_SIZE, ATLAS_SIZE);
+            graphics.blit(ATLAS_TEXTURE, left - 3, centerY - (SIDE_CLASP_H / 2), 64, bandY + 16, SIDE_CLASP_W, SIDE_CLASP_H, ATLAS_W, ATLAS_H);
+            graphics.blit(ATLAS_TEXTURE, right - 3, centerY - (SIDE_CLASP_H / 2), 72, bandY + 16, SIDE_CLASP_W, SIDE_CLASP_H, ATLAS_W, ATLAS_H);
         }
 
         // Title Divider Centerpiece Emblem (15x5 centered on dividerY)
         if (dividerY > top + 4 && dividerY < bottom - 4 && boxW >= 42) {
-            graphics.blit(ATLAS_TEXTURE, centerX - (DIVIDER_GEM_W / 2), dividerY - 2, 48, bandY + 16, DIVIDER_GEM_W, DIVIDER_GEM_H, ATLAS_SIZE, ATLAS_SIZE);
+            graphics.blit(ATLAS_TEXTURE, centerX - (DIVIDER_GEM_W / 2), dividerY - 2, 48, bandY + 16, DIVIDER_GEM_W, DIVIDER_GEM_H, ATLAS_W, ATLAS_H);
         }
     }
 

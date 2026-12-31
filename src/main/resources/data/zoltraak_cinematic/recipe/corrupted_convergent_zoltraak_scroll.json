@@ -1,0 +1,48 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "O": {
+      "item": "minecraft:crying_obsidian"
+    },
+    "I": {
+      "item": "irons_spellbooks:legendary_ink"
+    },
+    "H": {
+      "item": "zoltraak_cinematic:horn_of_corruption"
+    },
+    "Z": {
+      "item": "irons_spellbooks:scroll"
+    },
+    "S": {
+      "item": "zoltraak_cinematic:spiegel_shard"
+    },
+    "A": {
+      "item": "zoltraak_cinematic:arcane_mana_crystal"
+    }
+  },
+  "pattern": [
+    "OIO",
+    "HZS",
+    "AOA"
+  ],
+  "result": {
+    "count": 1,
+    "id": "irons_spellbooks:scroll",
+    "components": {
+      "irons_spellbooks:spell_container": {
+        "maxSpells": 1,
+        "spellWheel": false,
+        "mustEquip": false,
+        "data": [
+          {
+            "id": "zoltraak_cinematic:corrupted_convergent_zoltraak",
+            "index": 0,
+            "level": 1,
+            "locked": true
+          }
+        ]
+      }
+    }
+  }
+}

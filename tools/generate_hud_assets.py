@@ -23,6 +23,7 @@ Usage:
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 from typing import Dict, List, Sequence
@@ -43,6 +44,18 @@ HUD_ATLAS_OUT = (
     / "textures"
     / "gui"
     / "zoltraak_hud.png"
+)
+
+SPIEGEL_HUD_OUT = (
+    REPO_ROOT
+    / "src"
+    / "main"
+    / "resources"
+    / "assets"
+    / "zoltraak_cinematic"
+    / "textures"
+    / "gui"
+    / "spiegel_hud.png"
 )
 
 FLIGHT_EFFECT_OUT = (
@@ -660,6 +673,285 @@ def generate_mob_effect_flight() -> PixelCanvas:
     return c
 
 
+# ==============================================================================
+# 4. SPIEGEL WATER-MIRROR BOSS BAR ATLAS (256x128 RGBA — Frieren Echo & Spiegel Core)
+# ==============================================================================
+
+SPIEGEL_HUD_PAL = {
+    "K": "#0D081C",  # deep abyssal mirror-ink outline
+    "V": "#0B0718",  # recessed dark mirror trough
+    "o": "#1C1236",  # inner obsidian-violet bezel
+    "s": "#4A5C7A",  # cool mirror silver shadow
+    "S": "#86A0C4",  # mirror silver mid
+    "L": "#CCE2F7",  # bright mirror silver highlight
+    "W": "#F5FAFF",  # pure prism specular white
+    "a": "#3F1A6E",  # deep amethyst
+    "A": "#7C3CC7",  # royal amethyst
+    "P": "#BD7CFF",  # bright lavender prism
+    "c": "#2682BD",  # water-mirror cyan shadow
+    "C": "#6BE4FF",  # water-mirror cyan glow
+    "g": "#663610",  # antique gold shadow
+    "G": "#CE9228",  # antique gold mid
+    "Y": "#FCE47C",  # sunlit gold highlight
+    "r": "#8A1940",  # exposed rose-crimson shadow
+    "R": "#F04678",  # exposed rose-crimson bright
+}
+
+# Left Faceted Mirror-Crystal Wing Endcap (24x28) — inner fill starts flush at x=18 (y=11..18)
+SPIEGEL_LEFT_CAP = [
+    "........................",
+    "......KKK...............",
+    ".....KWWLK..............",
+    "....KWLPPK..............",
+    "...KWLPAAK..............",
+    "..KWLPAAaK..............",
+    ".KWLPaAAaK..KKKKKK......",
+    "KWLSSaPPaKKKLLSSsKKKKKKK",
+    "KsLLSSPPaKKLSSssSSLLSSLL",
+    ".KsLSSPPaKLsSaAAaSssssss",
+    "..KssSPaKLSaAPWWPaSGGGGG",
+    "...KKKSSKSSaAPCCPaSoVVVV",
+    "....KKSSKSSaACWWCaSoVVVV",
+    ".....KSSKSSaAPCCPaSoVVVV",
+    ".....KSSKSSaAPPPPaSoVVVV",
+    "....KKssKSSaAAAAaaSoVVVV",
+    "...KKsSSKLsSaAAaaSSoVVVV",
+    "..KssLSSKLsSSaaSSsSoVVVV",
+    ".KsSLSSaKKsSSssSSsSoVVVV",
+    "KWsSLaaaKKKgGGGGGGgggggg",
+    ".KWLaAAaK..KssssssSSSSSS",
+    "..KWaAAK....KKKKKKKKKKKK",
+    "...KWaAK................",
+    "....KWK.................",
+    ".....K..................",
+    "........................",
+    "........................",
+    "........................",
+]
+
+# Center Top Mirror-Crown Housing (half=22 -> 44x12 placed at x=92, y=0)
+SPIEGEL_TOP_CROWN_HALF = [
+    "...................KKK",
+    ".................KKWWL",
+    "...............KKWLPPP",
+    ".............KKWLPPAAA",
+    ".........KKKKLSSaAAKKK",
+    ".......KKLSSsSsaAKKKKK",
+    ".....KKLSSssSsaAKKoooo",
+    "KKKKKLSSsGGYsaaAKoVVVV",
+    "LSSsLSSsGYGGSaaAKoVVVV",
+    "ssSsSssGggGGSSaAKoVVVV",
+    "GGGGGGggggGGSSaaKoVVVV",
+    "oooooooGGGGGSSaaKoVVVV",
+]
+
+# Center Bottom Mirror-Lotus Clasp (half=15 -> 30x9 placed at x=99, y=19)
+SPIEGEL_BOT_CLASP_HALF = [
+    "ggggggGGGGGYYGG",
+    "ssSSSSssGGGGgGG",
+    "KKKKKKsSSaAAgGK",
+    ".....KKsSaPPaGK",
+    ".......KsaPPPKK",
+    "........KsaPCK.",
+    ".........KKCWK.",
+    "...........KWK.",
+    "............KK.",
+]
+
+# 4 Swappable 12x9 Central Crystal Crown Gems (placed at y=94, x=192, 208, 224, 240)
+SPIEGEL_GEM_SEALED = _sym_rows([
+    "..KKKK",
+    ".KaAAP",
+    "KaAPPW",
+    "KaAPCW",
+    "KaAPCW",
+    "KaAPPW",
+    ".KaAPP",
+    "..KaAK",
+    "...KKK",
+], True)
+
+SPIEGEL_GEM_BLINDSPOT = _sym_rows([
+    "..KKKK",
+    ".KcCCW",
+    "KcCWWW",
+    "KcCWCC",
+    "KcCWWW",
+    "KcCWWC",
+    ".KcCCW",
+    "..KcCK",
+    "...KKK",
+], True)
+
+SPIEGEL_GEM_HEIGHT = _sym_rows([
+    "..KKKK",
+    ".KGYYW",
+    "KGYPWW",
+    "KGPPYW",
+    "KGPPYW",
+    "KGYPWW",
+    ".KGYYW",
+    "..KGGK",
+    "...KKK",
+], True)
+
+SPIEGEL_GEM_EXPOSED = _sym_rows([
+    "..KKKK",
+    ".KrRRY",
+    "KrRYWW",
+    "KrRWWY",
+    "KrRWWY",
+    "KrRYWW",
+    ".KrRRY",
+    "..KrRK",
+    "...KKK",
+], True)
+
+
+def generate_spiegel_hud_atlas() -> PixelCanvas:
+    assert all(len(r) == 24 for r in SPIEGEL_LEFT_CAP), "SPIEGEL_LEFT_CAP must be 24px wide"
+    assert all(len(r) == 22 for r in SPIEGEL_TOP_CROWN_HALF), "SPIEGEL_TOP_CROWN_HALF must be 22px wide"
+    assert all(len(r) == 15 for r in SPIEGEL_BOT_CLASP_HALF), "SPIEGEL_BOT_CLASP_HALF must be 15px wide"
+
+    atlas = PixelCanvas(256, 128)
+
+    # 1. Main 228x28 Water-Mirror Silver-Amethyst-Gold Frame at (0, 0)
+    for x in range(18, 210):
+        atlas.px(x, 7, SPIEGEL_HUD_PAL["K"])
+        atlas.px(x, 8, SPIEGEL_HUD_PAL["L"] if (x % 8 in (0, 1)) else SPIEGEL_HUD_PAL["S"])
+        atlas.px(x, 9, SPIEGEL_HUD_PAL["s"])
+        atlas.px(x, 10, SPIEGEL_HUD_PAL["Y"] if (x % 16 == 0) else SPIEGEL_HUD_PAL["G"])
+        atlas.px(x, 11, SPIEGEL_HUD_PAL["o"])
+        for y in range(12, 18):
+            atlas.px(x, y, SPIEGEL_HUD_PAL["V"])
+        atlas.px(x, 18, SPIEGEL_HUD_PAL["o"])
+        atlas.px(x, 19, SPIEGEL_HUD_PAL["g"] if (x % 16 != 0) else SPIEGEL_HUD_PAL["G"])
+        atlas.px(x, 20, SPIEGEL_HUD_PAL["s"])
+        atlas.px(x, 21, SPIEGEL_HUD_PAL["K"])
+
+    _blit_grid(atlas, 0, 0, SPIEGEL_LEFT_CAP, SPIEGEL_HUD_PAL)
+    _blit_grid(atlas, 204, 0, _mirror_x(SPIEGEL_LEFT_CAP), SPIEGEL_HUD_PAL)
+    _blit_grid(atlas, 92, 0, _sym_rows(SPIEGEL_TOP_CROWN_HALF, True), SPIEGEL_HUD_PAL)
+    _blit_grid(atlas, 99, 19, _sym_rows(SPIEGEL_BOT_CLASP_HALF, True), SPIEGEL_HUD_PAL)
+
+    # 2. Health Fill Strips (192x8 or 224x8 seamless 32px-periodic scrolling)
+    def paint_fill(y0: int, width: int, rows_ramp: Sequence[str], facet_hi: str, facet_lo: str) -> None:
+        for x in range(width):
+            for dy in range(8):
+                col = rows_ramp[dy]
+                diag = (x + dy * 2) % 16
+                if dy in (1, 2) and diag in (0, 1):
+                    col = facet_hi
+                elif dy in (5, 6) and diag in (8, 9):
+                    col = facet_lo
+                atlas.px(x, y0 + dy, col)
+
+    # y=32: Delayed Silver-White Damage Trail
+    paint_fill(
+        32, 192,
+        ["#FFFFFF", "#EFF8FF", "#D5EBFA", "#B4D2EB", "#8FAFD1", "#6D8BB3", "#4E688F", "#344869"],
+        "#FFFFFF", "#7B98BD",
+    )
+    # y=42: Phase I / Shielded Cool Amethyst-Silver Mirror Fill
+    paint_fill(
+        42, 192,
+        ["#F0E0FF", "#CFA6FA", "#A16BE8", "#8349CE", "#6B35B2", "#51238E", "#3B186B", "#260E4A"],
+        "#FAF5FF", "#5E2B9E",
+    )
+    # y=52: Phase II Prismatic Water-Ripple Cyan-Amethyst Fill
+    paint_fill(
+        52, 192,
+        ["#F2FFFF", "#A4EEFF", "#6BD2FA", "#6F94F2", "#7E5EE0", "#613BB8", "#46268C", "#2D165E"],
+        "#FFFFFF", "#5330A3",
+    )
+    # y=62: Phase III / Height of Magic Animated Violet-Gold Wave (224x8, 32px periodic)
+    for x in range(224):
+        wave_y = int(round(3.5 + 1.8 * math.sin(2.0 * math.pi * (x % 32) / 32.0)))
+        for dy in range(8):
+            if dy == 0:
+                col = "#FFF8CC" if (x % 4 != 0) else "#F5CC58"
+            elif dy == 7:
+                col = "#3B156E" if (x % 4 != 0) else "#1F0A3D"
+            elif dy == wave_y:
+                col = "#FFFBE0" if (x % 2 == 0) else "#FCE078"
+            elif abs(dy - wave_y) == 1:
+                col = "#C878FF" if ((x + dy) % 2 == 0) else "#8C42E6"
+            else:
+                col = "#4E1D94" if ((x + dy * 2) % 4 == 0) else "#2C0E59"
+            atlas.px(x, 62 + dy, col)
+
+    # y=72: Core Exposed Shattered Rose-Gold Vulnerable Fill
+    paint_fill(
+        72, 192,
+        ["#FFF2DC", "#FFD09C", "#FF8FA6", "#F04A7A", "#CC2E5E", "#9E1C46", "#731133", "#4A0A21"],
+        "#FFF8E8", "#B32452",
+    )
+    # y=82: Blindspot Active Animated Icy-Cyan Silver Refraction Flash (224x8, 32px periodic)
+    for x in range(224):
+        diag_band = (x * 2) % 32
+        for dy in range(8):
+            d = abs(((x + dy * 3) % 32) - 16)
+            if dy == 0:
+                col = "#FFFFFF"
+            elif dy == 7:
+                col = "#1D5E8F"
+            elif d <= 2:
+                col = "#F5FFFF"
+            elif d <= 5:
+                col = "#9CEEFF"
+            elif diag_band < 8:
+                col = "#59C9F7"
+            else:
+                col = "#3694D6" if (dy < 4) else "#256FA8"
+            atlas.px(x, 82 + dy, col)
+
+    # 3. Echo Phase Threshold Rim Pips (192x10 at y=94) — 25% & 60%
+    for nx, c_hi, c_mid, c_lo in [
+        (round(192 * 0.25), "#FFF4B2", "#F5CC58", "#8C42E6"),
+        (round(192 * 0.60), "#E0F8FF", "#6BE4FF", "#4A5C7A"),
+    ]:
+        atlas.px(nx - 1, 94, SPIEGEL_HUD_PAL["K"])
+        atlas.px(nx, 94, c_hi)
+        atlas.px(nx + 1, 94, SPIEGEL_HUD_PAL["K"])
+        atlas.px(nx, 95, c_mid)
+        atlas.px(nx, 96, SPIEGEL_HUD_PAL["K"])
+        atlas.px(nx, 94 + 7, SPIEGEL_HUD_PAL["K"])
+        atlas.px(nx, 94 + 8, c_lo)
+        atlas.px(nx - 1, 94 + 9, SPIEGEL_HUD_PAL["K"])
+        atlas.px(nx, 94 + 9, c_mid)
+        atlas.px(nx + 1, 94 + 9, SPIEGEL_HUD_PAL["K"])
+
+    # 4. 4 Swappable 12x9 Crystal Crown Gems at y=94 (x=192, 208, 224, 240)
+    _blit_grid(atlas, 192, 94, SPIEGEL_GEM_SEALED, SPIEGEL_HUD_PAL)
+    _blit_grid(atlas, 208, 94, SPIEGEL_GEM_BLINDSPOT, SPIEGEL_HUD_PAL)
+    _blit_grid(atlas, 224, 94, SPIEGEL_GEM_HEIGHT, SPIEGEL_HUD_PAL)
+    _blit_grid(atlas, 240, 94, SPIEGEL_GEM_EXPOSED, SPIEGEL_HUD_PAL)
+
+    # 5. Dynamic-Width Amethyst-Silver Status Pill Badge (84x11 at x=0, y=108)
+    for x in range(84):
+        for y in range(11):
+            if x in (0, 83) and y in (0, 10):
+                continue
+            if y == 0 or y == 10 or x == 0 or x == 83:
+                atlas.px(x, 108 + y, SPIEGEL_HUD_PAL["K"])
+            elif y == 1 or x == 1:
+                atlas.px(x, 108 + y, SPIEGEL_HUD_PAL["L"] if (x < 42) else SPIEGEL_HUD_PAL["S"])
+            elif y == 9 or x == 82:
+                atlas.px(x, 108 + y, SPIEGEL_HUD_PAL["s"])
+            elif y == 2 or y == 8:
+                atlas.px(x, 108 + y, SPIEGEL_HUD_PAL["a"])
+            else:
+                atlas.px(x, 108 + y, SPIEGEL_HUD_PAL["o"] if (y < 5) else SPIEGEL_HUD_PAL["V"])
+
+    atlas.binarize_alpha(128)
+    px = atlas.img.load()
+    for y in range(128):
+        for x in range(256):
+            if px[x, y][3] == 0:
+                px[x, y] = (0, 0, 0, 0)
+    return atlas
+
+
 def main() -> int:
     assert all(len(r) == 24 for r in QUAL_LEFT_CAP), "QUAL_LEFT_CAP rows must all be 24 chars"
     assert all(len(r) == 22 for r in QUAL_TOP_CROWN_HALF), "QUAL_TOP_CROWN_HALF rows must all be 22 chars"
@@ -677,6 +969,10 @@ def main() -> int:
     HUD_ATLAS_OUT.parent.mkdir(parents=True, exist_ok=True)
     atlas.save(HUD_ATLAS_OUT)
 
+    spiegel_atlas = generate_spiegel_hud_atlas()
+    SPIEGEL_HUD_OUT.parent.mkdir(parents=True, exist_ok=True)
+    spiegel_atlas.save(SPIEGEL_HUD_OUT)
+
     mob_flight = generate_mob_effect_flight()
     FLIGHT_EFFECT_OUT.parent.mkdir(parents=True, exist_ok=True)
     mob_flight.save(FLIGHT_EFFECT_OUT)
@@ -693,13 +989,26 @@ def main() -> int:
                 semi += 1
             cols.add((r, g, b))
 
+    spx = spiegel_atlas.img.load()
+    scols = set()
+    ssemi = 0
+    for y in range(128):
+        for x in range(256):
+            r, g, b, a = spx[x, y]
+            if a == 0:
+                continue
+            if a < 255:
+                ssemi += 1
+            scols.add((r, g, b))
+
     print(f"[PASS] {HUD_ATLAS_OUT.relative_to(REPO_ROOT)} (256x256, colors={len(cols)}, semiA={semi})")
+    print(f"[PASS] {SPIEGEL_HUD_OUT.relative_to(REPO_ROOT)} (256x128, colors={len(scols)}, semiA={ssemi})")
     print(
         f"[{rep_m['status']}] {FLIGHT_EFFECT_OUT.relative_to(REPO_ROOT)} "
         f"({rep_m['width']}x{rep_m['height']}, colors={rep_m['colors']}, "
         f"semiA={rep_m['semi_transparent_pixels']}, orphans={rep_m['orphan_pixels']})"
     )
-    return 0 if (semi == 0 and rep_m["status"] == "PASS") else 1
+    return 0 if (semi == 0 and ssemi == 0 and rep_m["status"] == "PASS") else 1
 
 
 if __name__ == "__main__":

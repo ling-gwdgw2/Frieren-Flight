@@ -55,6 +55,12 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.BooleanValue BEAM_BREAK_BLOCKS;
     public static final ModConfigSpec.DoubleValue BEAM_BREAK_RADIUS;
     public static final ModConfigSpec.IntValue BEAM_BREAK_DEPTH;
+    public static final ModConfigSpec.IntValue CONVERGENT_MAX_CHARGE_TICKS;
+    public static final ModConfigSpec.IntValue CONVERGENT_MIN_FIRE_INTERVAL_TICKS;
+    public static final ModConfigSpec.DoubleValue CONVERGENT_BASE_MANA_MULTIPLIER;
+    public static final ModConfigSpec.DoubleValue CONVERGENT_FULL_CHARGE_MANA_MULTIPLIER;
+    public static final ModConfigSpec.DoubleValue CONVERGENT_MAX_DAMAGE_MULTIPLIER;
+    public static final ModConfigSpec.DoubleValue CONVERGENT_MAX_SPLASH_MULTIPLIER;
 
     // --- Barrage ---
     public static final ModConfigSpec.DoubleValue BARRAGE_HOMING;
@@ -132,6 +138,12 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.IntValue MAX_ACTIVE_PLAYER_MIRROR_CLONES_PER_LEVEL;
     public static final ModConfigSpec.DoubleValue MIRROR_CLONE_SUMMON_DAMAGE_SCALE;
     public static final ModConfigSpec.IntValue FIRST_CLASS_PRIVILEGE_COOLDOWN_REFUND_TICKS;
+
+    // 11. Ruins of the King's Tomb (Colossal 1-Per-World Dungeon & Vault Gate)
+    public static final ModConfigSpec.BooleanValue KINGS_TOMB_ALLOW_BREAK_VAULT_WALLS;
+    public static final ModConfigSpec.BooleanValue KINGS_TOMB_RELOCK_VAULT_ON_RESET;
+    public static final ModConfigSpec.IntValue KINGS_TOMB_MIN_SPAWN_DISTANCE;
+    public static final ModConfigSpec.IntValue KINGS_TOMB_MAX_SPAWN_DISTANCE;
 
     // Thread-safe epoch-stamped caches & remote multiplayer sync overlay (always null on Dedicated Server / Singleplayer Host)
     private record DimensionCache(int epoch, Set<String> spell, Set<String> ultimate, Set<String> flight, Set<String> cloneBlacklist) {}
@@ -246,6 +258,24 @@ public class ZoltraakCinematicConfig {
         BEAM_BREAK_DEPTH = builder
                 .comment("Max solid blocks a standard Zoltraak beam can penetrate when beamBreakBlocks is enabled (Great Zoltraak uses 2x, i.e., 2-4 blocks by default).")
                 .defineInRange("beamBreakDepth", 2, 1, 8);
+        CONVERGENT_MAX_CHARGE_TICKS = builder
+                .comment("Maximum Hold-RMB charge duration in ticks for Convergent Zoltraak / Corrupted Convergent Zoltraak (100 ticks = 5.0s).")
+                .defineInRange("convergentMaxChargeTicks", 100, 20, 200);
+        CONVERGENT_MIN_FIRE_INTERVAL_TICKS = builder
+                .comment("Per-player rapid-fire shot cooldown in ticks between Left-Click shots (10 ticks = 0.50s; enforced across RMB release/re-open; zero spellbook cooldown).")
+                .defineInRange("convergentMinFireIntervalTicks", 10, 2, 40);
+        CONVERGENT_BASE_MANA_MULTIPLIER = builder
+                .comment("Base mana cost multiplier for Convergent Zoltraak relative to standard Zoltraak / Corrupted Zoltraak (default 1.2 = +20% mana cost at 0% charge).")
+                .defineInRange("convergentBaseManaMultiplier", 1.2d, 1.0d, 3.0d);
+        CONVERGENT_FULL_CHARGE_MANA_MULTIPLIER = builder
+                .comment("Full-charge (5.0s) mana cost multiplier relative to standard Zoltraak / Corrupted Zoltraak (default 2.4 = 2x of the 1.2x base cost).")
+                .defineInRange("convergentFullChargeManaMultiplier", 2.4d, 1.0d, 6.0d);
+        CONVERGENT_MAX_DAMAGE_MULTIPLIER = builder
+                .comment("Maximum damage multiplier at full 5.0s charge for Convergent Zoltraak / Corrupted Convergent Zoltraak (scales smoothly from 1.0x at 0s).")
+                .defineInRange("convergentMaxDamageMultiplier", 2.85d, 1.0d, 6.0d);
+        CONVERGENT_MAX_SPLASH_MULTIPLIER = builder
+                .comment("Maximum splash radius multiplier at full 5.0s charge relative to beamSplashRadius (scales smoothly from 0.55x at 0s; default 1.35x = 16.2m).")
+                .defineInRange("convergentMaxSplashMultiplier", 1.35d, 0.55d, 4.0d);
         builder.pop();
 
         // 4. Barrage
@@ -430,7 +460,7 @@ public class ZoltraakCinematicConfig {
                 .comment("Base solo max HP of Frieren Echo.")
                 .defineInRange("frierenEchoBaseHealth", 260.0d, 80.0d, 2000.0d);
         FRIEREN_ECHO_HEALTH_PER_PLAYER = builder
-                .comment("Additional Frieren Echo max HP per extra nearby challenger.")
+                .comment("Additional Frieren Echo max HP per extra nearby challenger (raid scaling is capped at max(baseHealth, 620.0)).")
                 .defineInRange("frierenEchoHealthPerPlayer", 90.0d, 0.0d, 500.0d);
         FRIEREN_ECHO_DAMAGE_SCALE = builder
                 .comment("Spell power and telekinetic crush damage multiplier for Frieren Echo.")
@@ -462,6 +492,22 @@ public class ZoltraakCinematicConfig {
         FIRST_CLASS_PRIVILEGE_COOLDOWN_REFUND_TICKS = builder
                 .comment("Ticks refunded from active Defense Magic & Mirror Refraction cooldowns when First-Class Mage Privilege triggers (30 ticks = 1.5s; 0 disables passive).")
                 .defineInRange("firstClassPrivilegeCooldownRefundTicks", 30, 0, 200);
+        builder.pop();
+
+        // 11. Ruins of the King's Tomb (Colossal 1-Per-World Dungeon & 7x9 Vault Gate)
+        builder.comment("Ruins of the King's Tomb (Unique 1-Per-World Underground Cathedral & Vault Door) Settings").push("kings_tomb");
+        KINGS_TOMB_ALLOW_BREAK_VAULT_WALLS = builder
+                .comment("Allow Survival players to mine Tomb Warded Stone enclosing the Royal Treasury (default false for anti-cheese protection).")
+                .define("allowBreakVaultWalls", false);
+        KINGS_TOMB_RELOCK_VAULT_ON_RESET = builder
+                .comment("If true, recharging a dungeon-bound Spiegel Pedestal on SMP will close and relock its linked 7x9 Vault Gate.")
+                .define("relockVaultOnPedestalReset", false);
+        KINGS_TOMB_MIN_SPAWN_DISTANCE = builder
+                .comment("Informational default minimum distance in blocks from (0, 0) for datapack structure placement (applied at world creation via structure_set JSON; ensure min <= max).")
+                .defineInRange("minSpawnDistanceBlocks", 1500, 256, 8000);
+        KINGS_TOMB_MAX_SPAWN_DISTANCE = builder
+                .comment("Informational default maximum distance in blocks from (0, 0) for datapack structure placement (applied at world creation via structure_set JSON; ensure max >= min).")
+                .defineInRange("maxSpawnDistanceBlocks", 1700, 512, 12000);
         builder.pop();
 
         SPEC = builder.build();
@@ -513,7 +559,14 @@ public class ZoltraakCinematicConfig {
                 SPEC.isLoaded() ? EXPLOSION_CAST_TIME_TICKS.get() : 110,
                 SPEC.isLoaded() ? EXPLOSION_CAST_RANGE.get() : 72.0d,
                 SPEC.isLoaded() ? STAFF_CAST_SPEED_BONUS.get() : 0.15d,
-                SPEC.isLoaded() ? STAFF_MANA_REGEN_BONUS.get() : 0.25d
+                SPEC.isLoaded() ? STAFF_MANA_REGEN_BONUS.get() : 0.25d,
+                SPEC.isLoaded() ? MIRROR_REFRACTION_REFLECT_MULTIPLIER.get() : 1.25d,
+                SPEC.isLoaded() ? CONVERGENT_MAX_CHARGE_TICKS.get() : 100,
+                SPEC.isLoaded() ? CONVERGENT_MIN_FIRE_INTERVAL_TICKS.get() : 10,
+                SPEC.isLoaded() ? CONVERGENT_BASE_MANA_MULTIPLIER.get() : 1.2d,
+                SPEC.isLoaded() ? CONVERGENT_FULL_CHARGE_MANA_MULTIPLIER.get() : 2.4d,
+                SPEC.isLoaded() ? CONVERGENT_MAX_DAMAGE_MULTIPLIER.get() : 2.85d,
+                SPEC.isLoaded() ? CONVERGENT_MAX_SPLASH_MULTIPLIER.get() : 1.35d
         );
     }
 
@@ -715,6 +768,42 @@ public class ZoltraakCinematicConfig {
 
     public static int getBeamChargeTicks() {
         return SPEC.isLoaded() ? Math.max(8, Math.min(30, BEAM_CHARGE_TICKS.get())) : 18;
+    }
+
+    public static int getConvergentMaxChargeTicks() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.convergentMaxChargeTicks();
+        return SPEC.isLoaded() ? Math.max(20, Math.min(200, CONVERGENT_MAX_CHARGE_TICKS.get())) : 100;
+    }
+
+    public static int getConvergentMinFireIntervalTicks() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.convergentMinFireIntervalTicks();
+        return SPEC.isLoaded() ? Math.max(2, Math.min(40, CONVERGENT_MIN_FIRE_INTERVAL_TICKS.get())) : 10;
+    }
+
+    public static double getConvergentBaseManaMultiplier() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.convergentBaseManaMultiplier();
+        return SPEC.isLoaded() ? CONVERGENT_BASE_MANA_MULTIPLIER.get() : 1.2d;
+    }
+
+    public static double getConvergentFullChargeManaMultiplier() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.convergentFullChargeManaMultiplier();
+        return SPEC.isLoaded() ? CONVERGENT_FULL_CHARGE_MANA_MULTIPLIER.get() : 2.4d;
+    }
+
+    public static double getConvergentMaxDamageMultiplier() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.convergentMaxDamageMultiplier();
+        return SPEC.isLoaded() ? CONVERGENT_MAX_DAMAGE_MULTIPLIER.get() : 2.85d;
+    }
+
+    public static double getConvergentMaxSplashMultiplier() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.convergentMaxSplashMultiplier();
+        return SPEC.isLoaded() ? CONVERGENT_MAX_SPLASH_MULTIPLIER.get() : 1.35d;
     }
 
     // --- Barrage ---
@@ -987,6 +1076,8 @@ public class ZoltraakCinematicConfig {
     }
 
     public static double getMirrorRefractionReflectMultiplier() {
+        ServerBalanceSnapshot snap = remoteServerSnapshot;
+        if (snap != null) return snap.mirrorRefractionReflectMultiplier();
         return SPEC.isLoaded() ? MIRROR_REFRACTION_REFLECT_MULTIPLIER.get() : 1.25d;
     }
 
@@ -1000,5 +1091,22 @@ public class ZoltraakCinematicConfig {
 
     public static int getFirstClassPrivilegeCooldownRefundTicks() {
         return SPEC.isLoaded() ? FIRST_CLASS_PRIVILEGE_COOLDOWN_REFUND_TICKS.get() : 30;
+    }
+
+    // --- Ruins of the King's Tomb ---
+    public static boolean isKingsTombAllowBreakVaultWalls() {
+        return SPEC.isLoaded() && KINGS_TOMB_ALLOW_BREAK_VAULT_WALLS.get();
+    }
+
+    public static boolean isKingsTombRelockVaultOnReset() {
+        return SPEC.isLoaded() && KINGS_TOMB_RELOCK_VAULT_ON_RESET.get();
+    }
+
+    public static int getKingsTombMinSpawnDistance() {
+        return SPEC.isLoaded() ? KINGS_TOMB_MIN_SPAWN_DISTANCE.get() : 1500;
+    }
+
+    public static int getKingsTombMaxSpawnDistance() {
+        return SPEC.isLoaded() ? KINGS_TOMB_MAX_SPAWN_DISTANCE.get() : 1700;
     }
 }

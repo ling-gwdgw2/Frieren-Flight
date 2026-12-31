@@ -2,7 +2,7 @@
 """
 Procedural Clean-Room 32x32 16-Bit Animated Spell Scroll Generator for Zoltraak: Cinematic Edition.
 
-Generates 8 distinct, unmistakable 32x32 12-frame animated spell scroll strips (+ .png.mcmeta)
+Generates 10 distinct, unmistakable 32x32 12-frame animated spell scroll strips (+ .png.mcmeta)
 so players can identify every Zoltraak spell scroll at a glance in inventories, chests, and
 Scroll Forges without reading tooltips:
 
@@ -818,18 +818,244 @@ def render_explosion_frame(f: int) -> PixelCanvas:
 
 
 # ---------------------------------------------------------------------------
+# 9. scroll_mirror_refraction — Mirror-Silver + Faceted Refraction Prism & Bouncing Ray
+# ---------------------------------------------------------------------------
+
+def render_mirror_refraction_frame(f: int) -> PixelCanvas:
+    c = PixelCanvas(32, 32)
+    parch = ("#120B24", "#231942", "#382963", "#4E3C82", "#6A54A3")
+    roller = ("#1B2333", "#445773", "#819AB8", "#C2D8ED", "#F2F9FF")
+    prism = ("#34206E", "#6F43C7", "#9E7CF5", "#9AEBFF", "#F5FFFF")
+    accent = (prism[1], prism[2], prism[3], prism[4])
+
+    _draw_scroll_base(c, parch, roller, "spire", accent, notched=False)
+
+    phase = f / float(NUM_FRAMES)
+    ray_pulse = (phase * 1.4) % 1.0
+    flash_boost = 0.35 if (4 <= f <= 7) else 0.0
+
+    fld = _empty_field()
+    # Angled crystal mirror spine inside parchment interior
+    _add_segment(fld, 18.0, 10.0, 14.0, 21.0, 1.55, 0.88 + flash_boost * 0.4)
+    # Incoming lower-left ray & reflected upper-left ray
+    _add_segment(fld, 9.5, 19.5, 16.0, 15.5, 1.15, 0.78, pulse_t=ray_pulse, pulse_w=0.32, pulse_boost=0.45)
+    _add_segment(fld, 16.0, 15.5, 10.0, 11.0, 1.35, 0.88 + flash_boost * 0.5, pulse_t=(ray_pulse + 0.5) % 1.0, pulse_w=0.35, pulse_boost=0.45)
+    _add_radial(fld, 16.0, 15.5, 2.3 + flash_boost * 1.6, 0.95 + flash_boost)
+
+    _paint_field(c, fld, prism, min_thresh=0.18, dither=True)
+
+    # Hand-sharpened crystal mirror spine & reflect focal spark
+    for t in range(11):
+        mx = int(round(18.0 - (t / 10.0) * 4.0))
+        my = 10 + t
+        if _in_parch_interior(mx, my):
+            c.px(mx, my, prism[4] if (3 <= t <= 7) else prism[3])
+    if _in_parch_interior(16, 15):
+        c.px(16, 15, prism[4])
+        if 4 <= f <= 7:
+            c.px(15, 15, prism[4]); c.px(17, 15, prism[3])
+
+    s1 = 2 if f in (4, 5, 6, 7) else (1 if f in (3, 8) else 0)
+    s2 = 2 if f in (0, 1, 10, 11) else (1 if f in (2, 9) else 0)
+    _draw_sparkle(c, 3, 13, s1, prism[4], prism[2])
+    _draw_sparkle(c, 28, 17, s2, prism[3], prism[1])
+    return c
+
+
+# ---------------------------------------------------------------------------
+# 10. scroll_mirror_clone — Antique Gold + Amethyst-Cyan Twin Mirror Split & Swap Shimmer
+# ---------------------------------------------------------------------------
+
+def render_mirror_clone_frame(f: int) -> PixelCanvas:
+    c = PixelCanvas(32, 32)
+    parch = ("#140A24", "#281542", "#412366", "#5C358A", "#7B4EB0")
+    roller = ("#401A08", "#944E16", "#D99426", "#F7CC52", "#FFF4B3")
+    mirror = ("#32236E", "#6547C2", "#9D7CF2", "#9CEEFF", "#F5FFFF")
+    accent = (mirror[1], mirror[2], mirror[3], mirror[4])
+
+    _draw_scroll_base(c, parch, roller, "crown", accent, notched=False)
+
+    swap_flash = 0.42 if f in (5, 6, 11) else 0.0
+    left_hot = (f < 6)
+
+    fld = _empty_field()
+    # Central luminous water-mirror divider seam
+    _add_segment(fld, 15.5, 9.8, 15.5, 21.4, 1.35, 0.92 + swap_flash)
+    # Twin mirrored rune lobes flanking the seam
+    _add_radial(fld, 11.6, 15.5, 2.7, 0.94 if left_hot else 0.62, aspect_y=0.72)
+    _add_radial(fld, 19.4, 15.5, 2.7, 0.62 if left_hot else 0.94, aspect_y=0.72)
+    # Swap ripple ring pulsing during Recast Swap frames
+    if swap_flash > 0.1:
+        _add_ring(fld, 15.5, 15.5, 4.4, 2.6, 0.95, 0.95)
+
+    _paint_field(c, fld, mirror, min_thresh=0.18, dither=True)
+
+    # Crisp vertical mirror seam & twin diamond cores
+    for y in range(10, 22):
+        if _in_parch_interior(15, y):
+            c.px(15, y, mirror[4] if (y % 3 != 0 or swap_flash > 0.1) else mirror[3])
+    for cx_m, is_hi in ((12, left_hot), (19, not left_hot)):
+        col_core = mirror[4] if is_hi else mirror[3]
+        for dx, dy in ((0, -2), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1), (0, 2)):
+            px_i, py_i = cx_m + dx, 15 + dy
+            if _in_parch_interior(px_i, py_i):
+                c.px(px_i, py_i, col_core if (dx == 0) else mirror[2])
+
+    s1 = 2 if f in (1, 2, 3, 4) else (1 if f in (0, 5) else 0)
+    s2 = 2 if f in (7, 8, 9, 10) else (1 if f in (6, 11) else 0)
+    _draw_sparkle(c, 3, 18, s1, mirror[4], mirror[2])
+    _draw_sparkle(c, 28, 12, s2, mirror[4], mirror[2])
+    return c
+
+
+# ---------------------------------------------------------------------------
+# 11. scroll_convergent_zoltraak — Royal Ivory-Gold + Growing Dual-Ring Convergence Surge
+# ---------------------------------------------------------------------------
+
+def render_convergent_zoltraak_frame(f: int) -> PixelCanvas:
+    c = PixelCanvas(32, 32)
+    parch = ("#2B1E18", "#634632", "#A8845B", "#DFC69B", "#FAF0D7")
+    roller = ("#362014", "#8F5118", "#DEA028", "#FFDA62", "#FFF8CC")
+    glow = ("#162E6B", "#2668CC", "#42B5FA", "#9EEFFF", "#F5FFFF")
+    accent = (glow[0], glow[2], glow[3], glow[4])
+
+    _draw_scroll_base(c, parch, roller, "astrolabe", accent)
+
+    # Frames 0..7: concentric circle swells & builds; Frames 8..11: wide converging surge erupts!
+    charge_t = (f / 7.0) if f <= 7 else 1.0
+    firing = f >= 8
+    fire_u = ((f - 8) / 3.0) if firing else 0.0
+
+    # Deep navy ink recess backing the dual convergence rings & broad surge
+    ring_r = 2.0 + 2.1 * charge_t
+    for y in range(9, 23):
+        for x in range(7, 25):
+            if not _in_parch_interior(x, y):
+                continue
+            d_circ = math.hypot(x - 11.4, y - 18.4)
+            vx, vy = 11.6, -8.8
+            t = max(0.0, min(1.0, ((x - 11.4) * vx + (y - 18.4) * vy) / (vx * vx + vy * vy)))
+            d_beam = math.hypot(x - (11.4 + t * vx), y - (18.4 + t * vy))
+            if d_circ <= ring_r + 1.1 or (firing and d_beam <= 2.3 + 1.4 * t):
+                c.px(x, y, glow[0])
+
+    fld = _empty_field()
+    _add_ring(fld, 11.4, 18.4, ring_r, ring_r, 1.1, 0.88 + 0.16 * charge_t)
+    if charge_t >= 0.45:
+        _add_ring(fld, 11.4, 18.4, ring_r * 0.56, ring_r * 0.56, 0.85, 0.82)
+    _add_radial(fld, 11.4, 18.4, 1.6 + 1.3 * charge_t, 0.82 + 0.28 * charge_t)
+    beam_strength = 1.15 if firing else (0.55 + 0.35 * charge_t)
+    beam_rad = (2.15 if firing else (1.05 + 0.55 * charge_t))
+    _add_segment(
+        fld, 11.6, 18.2, 23.0, 9.5, beam_rad, beam_strength,
+        pulse_t=(fire_u if firing else None), pulse_w=0.38, pulse_boost=0.38, expand_end=0.72,
+    )
+    _paint_field(c, fld, glow, min_thresh=0.16, dither=True)
+
+    # Crisp converging focal star + wide radiant beam core
+    for step in range(13):
+        u = step / 12.0
+        bx = int(round(11.6 + u * 11.2))
+        by = int(round(18.2 - u * 8.6))
+        if _in_parch_interior(bx, by):
+            hot = firing or u <= 0.25 + 0.55 * charge_t
+            c.px(bx, by, glow[4] if hot else glow[3])
+            if firing and _in_parch_interior(bx, by - 1):
+                c.px(bx, by - 1, glow[4])
+            if firing and u > 0.35 and _in_parch_interior(bx + 1, by):
+                c.px(bx + 1, by, glow[3])
+
+    cx_i, cy_i = 11, 18
+    if _in_parch_interior(cx_i, cy_i):
+        c.px(cx_i, cy_i, glow[4])
+        if charge_t > 0.5:
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                if _in_parch_interior(cx_i + dx, cy_i + dy):
+                    c.px(cx_i + dx, cy_i + dy, glow[4] if firing else glow[3])
+
+    s1 = 2 if f in (6, 7, 8, 9) else (1 if f in (5, 10) else 0)
+    s2 = 2 if f in (8, 9, 10, 11) else (1 if f in (0, 7) else 0)
+    _draw_sparkle(c, 3, 12, s1, glow[4], glow[2])
+    _draw_sparkle(c, 28, 18, s2, glow[4], glow[2])
+    return c
+
+
+# ---------------------------------------------------------------------------
+# 12. scroll_corrupted_convergent_zoltraak — Abyssal Obsidian + Twin Horned Swelling Void Cannon
+# ---------------------------------------------------------------------------
+
+def render_corrupted_convergent_zoltraak_frame(f: int) -> PixelCanvas:
+    c = PixelCanvas(32, 32)
+    parch = ("#090612", "#140D24", "#221738", "#32244F", "#4A3670")
+    roller = ("#21171A", "#5C4742", "#947864", "#D4B896", "#F7EBD7")
+    glow = ("#47184A", "#8F2462", "#DE4B8F", "#FFA3CF", "#FFF2FA")
+    void_black = "#090612"
+    accent = (glow[0], glow[2], glow[3], glow[4])
+
+    _draw_scroll_base(c, parch, roller, "horn", accent, notched=True)
+
+    charge_t = (f / 7.0) if f <= 7 else 1.0
+    firing = f >= 8
+    fire_u = ((f - 8) / 3.0) if firing else 0.0
+    ring_r = 2.1 + 2.2 * charge_t
+
+    fld = _empty_field()
+    _add_ring(fld, 11.4, 18.4, ring_r, ring_r, 1.25, 0.90 + 0.16 * charge_t)
+    if charge_t >= 0.45:
+        _add_ring(fld, 11.4, 18.4, ring_r * 0.56, ring_r * 0.56, 0.90, 0.84)
+    _add_radial(fld, 11.4, 18.4, 1.8 + 1.4 * charge_t, 0.86 + 0.24 * charge_t)
+    beam_strength = 1.16 if firing else (0.58 + 0.34 * charge_t)
+    beam_rad = 2.45 if firing else (1.25 + 0.60 * charge_t)
+    _add_segment(
+        fld, 11.4, 18.4, 23.0, 9.5, beam_rad, beam_strength,
+        pulse_t=(fire_u if firing else None), pulse_w=0.38, pulse_boost=0.38, expand_end=0.68,
+    )
+    _paint_field(c, fld, glow, min_thresh=0.16, dither=True)
+
+    # Expanding void-black abyssal core + massive firing dark blast spine
+    hub_r = 1.1 + 1.1 * charge_t
+    for y in range(10, 22):
+        for x in range(8, 24):
+            if _in_parch_interior(x, y) and math.hypot(x - 11.4, y - 18.4) <= hub_r:
+                c.px(x, y, void_black)
+
+    for step in range(14):
+        u = step / 13.0
+        bx = int(round(11.4 + u * 11.4))
+        by = int(round(18.4 - u * 8.8))
+        if _in_parch_interior(bx, by):
+            c.px(bx, by, void_black)
+            if firing and _in_parch_interior(bx, by - 1):
+                c.px(bx, by - 1, void_black)
+                if _in_parch_interior(bx - 1, by - 2):
+                    c.px(bx - 1, by - 2, glow[4])
+            if firing and u > 0.35 and _in_parch_interior(bx + 1, by + 1):
+                c.px(bx + 1, by + 1, glow[4])
+
+    s1 = 2 if f in (6, 7, 8, 9) else (1 if f in (5, 10) else 0)
+    s2 = 2 if f in (8, 9, 10, 11) else (1 if f in (0, 7) else 0)
+    _draw_sparkle(c, 3, 13, s1, glow[4], glow[2])
+    _draw_sparkle(c, 28, 17, s2, glow[4], glow[2])
+    return c
+
+
+# ---------------------------------------------------------------------------
 # Output Targets & Strip Serializer
 # ---------------------------------------------------------------------------
 
 SCROLL_TARGETS: List[Tuple[str, Callable[[int], PixelCanvas]]] = [
     ("scroll_zoltraak", render_zoltraak_frame),
+    ("scroll_convergent_zoltraak", render_convergent_zoltraak_frame),
     ("scroll_zoltraak_barrage", render_zoltraak_barrage_frame),
     ("scroll_corrupted_zoltraak", render_corrupted_zoltraak_frame),
+    ("scroll_corrupted_convergent_zoltraak", render_corrupted_convergent_zoltraak_frame),
     ("scroll_corrupted_barrage", render_corrupted_barrage_frame),
     ("scroll_defense", render_defense_frame),
     ("scroll_flight", render_flight_frame),
     ("scroll_gargantua", render_gargantua_frame),
     ("scroll_explosion", render_explosion_frame),
+    ("scroll_mirror_refraction", render_mirror_refraction_frame),
+    ("scroll_mirror_clone", render_mirror_clone_frame),
     ("scroll_ordinary_magic", render_zoltraak_frame),
 ]
 

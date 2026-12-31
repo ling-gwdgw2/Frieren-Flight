@@ -6,6 +6,7 @@ import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.network.DefenseCastPayload;
 import com.frierenflight.zoltraakcinematic.network.FlightTogglePayload;
 import com.frierenflight.zoltraakcinematic.network.ServerConfigSyncPayload;
+import com.frierenflight.zoltraakcinematic.network.ZoltraakChargeActionPayload;
 import com.frierenflight.zoltraakcinematic.platform.IPlatformHelper;
 import com.frierenflight.zoltraakcinematic.platform.SelfTestPlayerHandle;
 import com.mojang.authlib.GameProfile;
@@ -85,6 +86,20 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
     @Override
     public void sendFlightToggleToServer() {
         PacketDistributor.sendToServer(new FlightTogglePayload());
+    }
+
+    @Override
+    public void sendZoltraakChargeAction(int action) {
+        PacketDistributor.sendToServer(new ZoltraakChargeActionPayload(action));
+    }
+
+    @Override
+    public boolean isCastingImplement(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        return stack.getItem() instanceof io.redspace.ironsspellbooks.item.CastingItem
+                || stack.has(io.redspace.ironsspellbooks.registries.ComponentRegistry.CASTING_IMPLEMENT);
     }
 
     @Override
@@ -311,6 +326,17 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
                     .orElse(false);
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    @Override
+    public void setContainerLootTable(net.minecraft.world.level.WorldGenLevel level,
+                                      net.minecraft.util.RandomSource random,
+                                      BlockPos pos,
+                                      ResourceLocation lootTableId) {
+        net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity rc) {
+            rc.setLootTable(ResourceKey.create(Registries.LOOT_TABLE, lootTableId), random.nextLong());
         }
     }
 

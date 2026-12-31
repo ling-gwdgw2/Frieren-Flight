@@ -169,5 +169,77 @@
         "attenuation_distance": 140
       }
     ]
+  },
+  "spiegel_awaken": {
+    "subtitle": "subtitles.zoltraak_cinematic.spiegel_awaken",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:spiegel_awaken",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "spiegel_shield_deflect": {
+    "subtitle": "subtitles.zoltraak_cinematic.spiegel_shield_deflect",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:spiegel_shield_deflect",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "spiegel_blindspot_chime": {
+    "subtitle": "subtitles.zoltraak_cinematic.spiegel_blindspot_chime",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:spiegel_blindspot_chime",
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "spiegel_core_shatter": {
+    "subtitle": "subtitles.zoltraak_cinematic.spiegel_core_shatter",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:spiegel_core_shatter",
+        "attenuation_distance": 80
+      }
+    ]
+  },
+  "mirror_refraction_cast": {
+    "subtitle": "subtitles.zoltraak_cinematic.mirror_refraction_cast",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:mirror_refraction_cast",
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "mirror_clone_swap": {
+    "subtitle": "subtitles.zoltraak_cinematic.mirror_clone_swap",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:mirror_clone_swap",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "kings_vault_locked": {
+    "subtitle": "subtitles.zoltraak_cinematic.kings_vault_locked",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:kings_vault_locked",
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "kings_vault_unseal": {
+    "subtitle": "subtitles.zoltraak_cinematic.kings_vault_unseal",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:kings_vault_unseal",
+        "attenuation_distance": 96
+      }
+    ]
   }
 }

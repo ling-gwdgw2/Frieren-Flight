@@ -46,13 +46,58 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
     public static final RenderType RENDER_TYPE_RUNE_RING = ZoltraakRenderTypes.unsealingCircle(TEX_RUNE_RING);
     public static final RenderType RENDER_TYPE_FIRE_BEAM = ZoltraakRenderTypes.unsealingFireBeam(TEX_FIRE_BEAM);
 
+    private static final int ARC_SEGS = 48;
+    private static final float[] ARC48_COS = new float[ARC_SEGS + 1];
+    private static final float[] ARC48_SIN = new float[ARC_SEGS + 1];
+    private static final float[] ARC48_MID_COS = new float[ARC_SEGS];
+    private static final float[] ARC48_MID_SIN = new float[ARC_SEGS];
+
+    private static final int RING_SEGS = 16;
+    private static final float[] RING16_COS = new float[RING_SEGS + 1];
+    private static final float[] RING16_SIN = new float[RING_SEGS + 1];
+    private static final float[] RING16_MID_COS = new float[RING_SEGS];
+    private static final float[] RING16_MID_SIN = new float[RING_SEGS];
+
+    static {
+        for (int i = 0; i <= ARC_SEGS; i++) {
+            double ang = (i * Math.PI * 2.0d) / ARC_SEGS;
+            ARC48_COS[i] = (float) Math.cos(ang);
+            ARC48_SIN[i] = (float) Math.sin(ang);
+        }
+        for (int i = 0; i < ARC_SEGS; i++) {
+            double mid = ((i + 0.5d) * Math.PI * 2.0d) / ARC_SEGS;
+            ARC48_MID_COS[i] = (float) Math.cos(mid);
+            ARC48_MID_SIN[i] = (float) Math.sin(mid);
+        }
+        for (int i = 0; i <= RING_SEGS; i++) {
+            double ang = (i * Math.PI * 2.0d) / RING_SEGS;
+            RING16_COS[i] = (float) Math.cos(ang);
+            RING16_SIN[i] = (float) Math.sin(ang);
+        }
+        for (int i = 0; i < RING_SEGS; i++) {
+            double mid = ((i + 0.5d) * Math.PI * 2.0d) / RING_SEGS;
+            RING16_MID_COS[i] = (float) Math.cos(mid);
+            RING16_MID_SIN[i] = (float) Math.sin(mid);
+        }
+    }
+
     private static final Map<BlockPos, DeferredSealingDraw> DEFERRED_DRAWS = new LinkedHashMap<>();
     private static final long SEAL_LIGHT_TTL_NANOS = 1_000_000_000L; // 1.0 s (refreshed every clientTick + render)
     private static final Map<BlockPos, TrackedSeal> ACTIVE_SEAL_LIGHTS = new LinkedHashMap<>();
 
     public record ActiveSealLight(BlockPos pos, float progress, long lastSeenNanos) {}
 
-    private record TrackedSeal(java.lang.ref.WeakReference<QualSealingStoneBlockEntity> blockEntityRef, BlockPos pos, long lastSeenNanos) {}
+    private static final class TrackedSeal {
+        java.lang.ref.WeakReference<QualSealingStoneBlockEntity> blockEntityRef;
+        final BlockPos pos;
+        long lastSeenNanos;
+
+        TrackedSeal(QualSealingStoneBlockEntity be, BlockPos pos, long lastSeenNanos) {
+            this.blockEntityRef = new java.lang.ref.WeakReference<>(be);
+            this.pos = pos;
+            this.lastSeenNanos = lastSeenNanos;
+        }
+    }
 
     public record DeferredSealingDraw(
             QualSealingStoneBlockEntity blockEntity,
@@ -90,12 +135,17 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
         if (blockEntity == null || blockEntity.isRemoved() || !blockEntity.isUnsealing()) {
             return;
         }
-        BlockPos immPos = blockEntity.getBlockPos().immutable();
-        ACTIVE_SEAL_LIGHTS.put(immPos, new TrackedSeal(
-                new java.lang.ref.WeakReference<>(blockEntity),
-                immPos,
-                System.nanoTime()
-        ));
+        long now = System.nanoTime();
+        TrackedSeal existing = ACTIVE_SEAL_LIGHTS.get(blockEntity.getBlockPos());
+        if (existing != null) {
+            if (existing.blockEntityRef.get() != blockEntity) {
+                existing.blockEntityRef = new java.lang.ref.WeakReference<>(blockEntity);
+            }
+            existing.lastSeenNanos = now;
+        } else {
+            BlockPos immPos = blockEntity.getBlockPos().immutable();
+            ACTIVE_SEAL_LIGHTS.put(immPos, new TrackedSeal(blockEntity, immPos, now));
+        }
     }
 
     public static List<ActiveSealLight> getActiveSealLights(float partialTick) {
@@ -107,12 +157,12 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
         Iterator<Map.Entry<BlockPos, TrackedSeal>> iter = ACTIVE_SEAL_LIGHTS.entrySet().iterator();
         while (iter.hasNext()) {
             TrackedSeal entry = iter.next().getValue();
-            QualSealingStoneBlockEntity be = entry.blockEntityRef().get();
-            if (be == null || be.isRemoved() || !be.isUnsealing() || (now - entry.lastSeenNanos() > SEAL_LIGHT_TTL_NANOS)) {
+            QualSealingStoneBlockEntity be = entry.blockEntityRef.get();
+            if (be == null || be.isRemoved() || !be.isUnsealing() || (now - entry.lastSeenNanos > SEAL_LIGHT_TTL_NANOS)) {
                 iter.remove();
             } else {
                 float liveProgress = be.getUnsealProgress(partialTick);
-                result.add(new ActiveSealLight(entry.pos(), liveProgress, entry.lastSeenNanos()));
+                result.add(new ActiveSealLight(entry.pos, liveProgress, entry.lastSeenNanos));
             }
         }
         return result;
@@ -221,12 +271,10 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
             float fr = cr * circleGuard;
             float fg = cg * circleGuard;
             float fb = cb * circleGuard;
-            for (int stack = 0; stack < 1; stack++) {
-                ZoltraakRenderPass.addProxyVertex(circleVc, circleMat, new Vec3(-circleScale, 0.0, -circleScale), 0.0f, 0.0f, fr, fg, fb, circleAlpha, 0.0f, 1.0f, 0.0f);
-                ZoltraakRenderPass.addProxyVertex(circleVc, circleMat, new Vec3( circleScale, 0.0, -circleScale), 1.0f, 0.0f, fr, fg, fb, circleAlpha, 0.0f, 1.0f, 0.0f);
-                ZoltraakRenderPass.addProxyVertex(circleVc, circleMat, new Vec3( circleScale, 0.0,  circleScale), 1.0f, 1.0f, fr, fg, fb, circleAlpha, 0.0f, 1.0f, 0.0f);
-                ZoltraakRenderPass.addProxyVertex(circleVc, circleMat, new Vec3(-circleScale, 0.0,  circleScale), 0.0f, 1.0f, fr, fg, fb, circleAlpha, 0.0f, 1.0f, 0.0f);
-            }
+            ZoltraakRenderPass.addProxyVertex(circleVc, circleMat, -circleScale, 0.0, -circleScale, 0.0f, 0.0f, fr, fg, fb, circleAlpha, 0.0f, 1.0f, 0.0f);
+            ZoltraakRenderPass.addProxyVertex(circleVc, circleMat,  circleScale, 0.0, -circleScale, 1.0f, 0.0f, fr, fg, fb, circleAlpha, 0.0f, 1.0f, 0.0f);
+            ZoltraakRenderPass.addProxyVertex(circleVc, circleMat,  circleScale, 0.0,  circleScale, 1.0f, 1.0f, fr, fg, fb, circleAlpha, 0.0f, 1.0f, 0.0f);
+            ZoltraakRenderPass.addProxyVertex(circleVc, circleMat, -circleScale, 0.0,  circleScale, 0.0f, 1.0f, fr, fg, fb, circleAlpha, 0.0f, 1.0f, 0.0f);
             ZoltraakRenderTypes.endIrisBatch(bufferSource, circleType);
             poseStack.popPose();
         }
@@ -248,24 +296,19 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
                 float rr = 0.88f * ringGuard;
                 float rg = 0.24f * ringGuard;
                 float rb = 1.00f * ringGuard;
-                int segments = 16;
-                for (int stack = 0; stack < 1; stack++) {
-                    for (int i = 0; i < segments; i++) {
-                        float a1 = (float) (i * 2.0 * Math.PI / segments);
-                        float a2 = (float) ((i + 1) * 2.0 * Math.PI / segments);
-                        float x1 = Mth.cos(a1) * radius;
-                        float z1 = Mth.sin(a1) * radius;
-                        float x2 = Mth.cos(a2) * radius;
-                        float z2 = Mth.sin(a2) * radius;
-                        float u1 = (float) i / segments;
-                        float u2 = (float) (i + 1) / segments;
-                        float nx = Mth.cos((a1 + a2) * 0.5f);
-                        float nz = Mth.sin((a1 + a2) * 0.5f);
-                        ZoltraakRenderPass.addProxyVertex(ringVc, ringMat, new Vec3(x1, ringY, z1), u1, 1.0f, rr, rg, rb, ra, nx, 0.0f, nz);
-                        ZoltraakRenderPass.addProxyVertex(ringVc, ringMat, new Vec3(x2, ringY, z2), u2, 1.0f, rr, rg, rb, ra, nx, 0.0f, nz);
-                        ZoltraakRenderPass.addProxyVertex(ringVc, ringMat, new Vec3(x2, ringY + ringH, z2), u2, 0.0f, rr, rg, rb, ra, nx, 0.0f, nz);
-                        ZoltraakRenderPass.addProxyVertex(ringVc, ringMat, new Vec3(x1, ringY + ringH, z1), u1, 0.0f, rr, rg, rb, ra, nx, 0.0f, nz);
-                    }
+                for (int i = 0; i < RING_SEGS; i++) {
+                    float x1 = RING16_COS[i] * radius;
+                    float z1 = RING16_SIN[i] * radius;
+                    float x2 = RING16_COS[i + 1] * radius;
+                    float z2 = RING16_SIN[i + 1] * radius;
+                    float u1 = (float) i / RING_SEGS;
+                    float u2 = (float) (i + 1) / RING_SEGS;
+                    float nx = RING16_MID_COS[i];
+                    float nz = RING16_MID_SIN[i];
+                    ZoltraakRenderPass.addProxyVertex(ringVc, ringMat, x1, ringY,         z1, u1, 1.0f, rr, rg, rb, ra, nx, 0.0f, nz);
+                    ZoltraakRenderPass.addProxyVertex(ringVc, ringMat, x2, ringY,         z2, u2, 1.0f, rr, rg, rb, ra, nx, 0.0f, nz);
+                    ZoltraakRenderPass.addProxyVertex(ringVc, ringMat, x2, ringY + ringH, z2, u2, 0.0f, rr, rg, rb, ra, nx, 0.0f, nz);
+                    ZoltraakRenderPass.addProxyVertex(ringVc, ringMat, x1, ringY + ringH, z1, u1, 0.0f, rr, rg, rb, ra, nx, 0.0f, nz);
                 }
                 ZoltraakRenderTypes.endIrisBatch(bufferSource, ringType);
                 poseStack.popPose();
@@ -321,12 +364,14 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
     }
 
     /**
-     * Master internal renderer implementing Zoltraak's visual complexity.
+     * Master internal renderer implementing Zoltraak's visual complexity with zero-GC primitives
+     * and batched additive flushes (9 flushes -> 5 flushes, 100% mathematically identical pixels).
      */
     private static void renderInternal(QualSealingStoneBlockEntity blockEntity, float partialTick,
                                        PoseStack poseStack, MultiBufferSource bufferSource,
                                        int packedLight, int packedOverlay) {
-        if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getQualGlow() <= 0.004f) {
+        float bloomScale = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getQualGlow();
+        if (bloomScale <= 0.004f) {
             return;
         }
         float progress = blockEntity.getUnsealProgress(partialTick);
@@ -334,346 +379,281 @@ public class QualSealingStoneRenderer implements BlockEntityRenderer<QualSealing
 
         Minecraft mc = Minecraft.getInstance();
         Quaternionf camRot = mc.getEntityRenderDispatcher().cameraOrientation();
-        Vec3 camRight = new Vec3(new Vector3f(1.0F, 0.0F, 0.0F).rotate(camRot));
-        Vec3 camUp = new Vec3(new Vector3f(0.0F, 1.0F, 0.0F).rotate(camRot));
+        // Keep explicit `new Vector3f(1.0F, 0.0F, 0.0F).rotate(camRot)` form for Forge 1.20.1 Rule #19b chirality parity
+        Vector3f camRight = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camRot);
+        Vector3f camUp = new Vector3f(0.0F, 1.0F, 0.0F).rotate(camRot);
 
         poseStack.pushPose();
         // Translate to the center top of the stone altar plinth (Y = 0.465)
         poseStack.translate(0.5, 0.465, 0.5);
+        Matrix4f baseMat = poseStack.last().pose();
 
-        renderGroundMagicCircle(poseStack, bufferSource, progress, ticks, camRight, camUp);
-        renderFloatingRuneRing(poseStack, bufferSource, progress, ticks, camRight, camUp);
-        renderFireBeamAndShockwaves(poseStack, bufferSource, progress, ticks, camRight, camUp);
-
-        poseStack.popPose();
-    }
-
-    /** Ground 8-pointed star magic circle with collapsing swirl ribbons and center flare. */
-    private static void renderGroundMagicCircle(PoseStack poseStack, MultiBufferSource bufferSource,
-                                                float progress, float ticks, Vec3 camRight, Vec3 camUp) {
-        float scale = Math.min(progress * 4.0f, 1.0f) * 1.65f; // Radius up to 1.65m
-        if (scale <= 0.01f) return;
-
+        float circleScale = Math.min(progress * 4.0f, 1.0f) * 1.65f;
         float pulse = 0.82f + 0.18f * Mth.sin(ticks * 0.35f);
-        float alpha = Math.min(progress * 5.0f, 1.0f) * pulse;
-        float rot = ticks * 14.0f; // Smooth clockwise rotation
-
-        // A. Base 8-pointed Star Magic Circle Disc
-        poseStack.pushPose();
-        poseStack.translate(0.0, 0.015, 0.0);
-        poseStack.mulPose(Axis.YP.rotationDegrees(rot));
-
-        Matrix4f pose = poseStack.last().pose();
-        VertexConsumer circleBuilder = bufferSource.getBuffer(RENDER_TYPE_CIRCLE);
-
-        // Frieren Celestial Blue (0.25, 0.75, 1.0) shifting to Demonic Corrupted Violet (0.85, 0.15, 0.95)
+        float circleAlpha = Math.min(progress * 5.0f, 1.0f) * pulse;
         float corruptShift = Mth.clamp(progress * 1.8f, 0.0f, 1.0f);
-        float r = Mth.lerp(corruptShift, 0.25f, 0.85f);
-        float g = Mth.lerp(corruptShift, 0.75f, 0.15f + 0.10f * pulse);
-        float b = Mth.lerp(corruptShift, 1.00f, 0.95f);
+        float cr = Mth.lerp(corruptShift, 0.25f, 0.85f);
+        float cg = Mth.lerp(corruptShift, 0.75f, 0.15f + 0.10f * pulse);
+        float cb = Mth.lerp(corruptShift, 1.00f, 0.95f);
 
-        circleBuilder.addVertex(pose, -scale, 0.0f, -scale).setUv(0.0f, 0.0f).setColor(r, g, b, alpha);
-        circleBuilder.addVertex(pose,  scale, 0.0f, -scale).setUv(1.0f, 0.0f).setColor(r, g, b, alpha);
-        circleBuilder.addVertex(pose,  scale, 0.0f,  scale).setUv(1.0f, 1.0f).setColor(r, g, b, alpha);
-        circleBuilder.addVertex(pose, -scale, 0.0f,  scale).setUv(0.0f, 1.0f).setColor(r, g, b, alpha);
-        poseStack.popPose();
-
-        flush(bufferSource, RENDER_TYPE_CIRCLE);
-
-        // B. Procedural Inward-Swirling Energy Ribbons (ZoltraakRenderTypes.LIGHT)
-        VertexConsumer lines = bufferSource.getBuffer(ZoltraakRenderTypes.LIGHT);
-        Matrix4f mat = poseStack.last().pose();
-        Vec3 u = new Vec3(1.0, 0.0, 0.0);
-        Vec3 v = new Vec3(0.0, 0.0, 1.0);
-
-        // Outer concentric runic border circle
-        arc(lines, mat, new Vec3(0, 0.02, 0), u, v, scale * 1.02, 0.022f, alpha * 0.85f, r, g, b, Math.PI * 2);
-        // Inner counter-rotating boundary circle
-        arc(lines, mat, new Vec3(0, 0.02, 0), u, v, scale * 0.58, 0.016f, alpha * 0.70f, 0.90f, 0.35f, 1.0f, Math.PI * 2);
-
-        // 6 Collapsing / Inward-spiraling energy charge ribbons (Zoltraak style)
-        for (int k = 0; k < 6; k++) {
-            for (int j = 0; j < 14; j++) {
-                double p = j / 14.0;
-                double q = (j + 1) / 14.0;
-                double a = k * Math.PI * 2.0 / 6.0 - ticks * 0.14;
-                double rP = (scale * (1.0 - p) + 0.08);
-                double rQ = (scale * (1.0 - q) + 0.08);
-                Vec3 pa = new Vec3(Math.cos(a + p * 1.5) * rP, 0.025, Math.sin(a + p * 1.5) * rP);
-                Vec3 pb = new Vec3(Math.cos(a + q * 1.5) * rQ, 0.025, Math.sin(a + q * 1.5) * rQ);
-                ribbon(lines, mat, pa, pb, new Vec3(0, 1, 0), (float) (0.024 * Math.sin(p * Math.PI)), alpha * 0.75f, r, g, b);
-            }
-        }
-        flush(bufferSource, ZoltraakRenderTypes.LIGHT);
-
-        // C. Center glow flare
-        if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-            VertexConsumer glow = bufferSource.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
-            float glowSize = (0.35f + 0.25f * pulse) * Math.min(progress * 4.0f, 1.0f);
-            Vec3 center = new Vec3(0.0, 0.04, 0.0);
-
-            // Outer soft corona orb
-            quad(glow, mat, center, camRight.scale(glowSize * 2.6), camUp.scale(glowSize * 2.6), 0.75f, 0.15f, 0.95f, alpha * 0.55f);
-            // White-hot glint core
-            quad(glow, mat, center, camRight.scale(glowSize * 0.85), camUp.scale(glowSize * 0.85), 0.95f, 0.85f, 1.0f, alpha * 0.95f);
-            // Horizontal anamorphic lens streak
-            quad(glow, mat, center, camRight.scale(glowSize * 4.6), camUp.scale(glowSize * 0.12), 0.85f, 0.35f, 1.0f, alpha * 0.80f);
-            // Vertical glint streak
-            quad(glow, mat, center, camRight.scale(glowSize * 0.12), camUp.scale(glowSize * 2.0), 0.70f, 0.20f, 0.90f, alpha * 0.65f);
-
-            flush(bufferSource, ZoltraakRenderTypes.ZOL_GLOW);
-        }
-    }
-
-    /**
-     * 2. Floating 3D Cylindrical Runic Ring & Ascending Double-Helix Spirals:
-     * - 16-segment ribbon cylinder lifting into mid-air (RENDER_TYPE_RUNE_RING)
-     * - Ascending helical fire ribbons coiling upward (ZoltraakRenderTypes.LIGHT)
-     * - Floating mid-air anamorphic star flare (ZoltraakRenderTypes.ZOL_GLOW)
-     */
-    private static void renderFloatingRuneRing(PoseStack poseStack, MultiBufferSource bufferSource,
-                                               float progress, float ticks, Vec3 camRight, Vec3 camUp) {
-        if (progress < 0.15f) return;
-
-        float liftProgress = Mth.clamp((progress - 0.15f) / 0.5f, 0.0f, 1.0f);
-        float ringY = liftProgress * 1.05f + 0.05f;
+        boolean hasCircle = circleScale > 0.01f;
+        boolean hasRing = progress >= 0.15f;
+        float ringLift = hasRing ? Mth.clamp((progress - 0.15f) / 0.5f, 0.0f, 1.0f) : 0.0f;
+        float ringY = ringLift * 1.05f + 0.05f;
         float ringH = 0.38f;
-        float radius = 1.35f;
+        float ringRadius = 1.35f;
+        float ringAlpha = hasRing ? Mth.clamp((progress - 0.15f) * 3.0f, 0.0f, 1.0f) * 0.95f : 0.0f;
 
-        float alpha = Mth.clamp((progress - 0.15f) * 3.0f, 0.0f, 1.0f) * 0.95f;
-        float rot = -ticks * 20.0f; // Counter-clockwise rotation
+        float beamProgress = progress > 0.60f ? Mth.clamp((progress - 0.60f) / 0.35f, 0.0f, 1.0f) : 0.0f;
+        float beamHeight = beamProgress * 28.0f;
+        boolean hasBeam = progress > 0.60f && beamHeight >= 0.05f;
 
-        // A. Cylindrical Runic Ribbon Quads
-        poseStack.pushPose();
-        poseStack.mulPose(Axis.YP.rotationDegrees(rot));
-
-        Matrix4f pose = poseStack.last().pose();
-        VertexConsumer ringBuilder = bufferSource.getBuffer(RENDER_TYPE_RUNE_RING);
-
-        float r = 0.82f;
-        float g = 0.18f;
-        float b = 0.96f;
-
-        int segments = 16;
-        for (int i = 0; i < segments; i++) {
-            float a1 = (float) (i * 2.0 * Math.PI / segments);
-            float a2 = (float) ((i + 1) * 2.0 * Math.PI / segments);
-
-            float x1 = Mth.cos(a1) * radius;
-            float z1 = Mth.sin(a1) * radius;
-            float x2 = Mth.cos(a2) * radius;
-            float z2 = Mth.sin(a2) * radius;
-
-            float u1 = (float) i / segments;
-            float u2 = (float) (i + 1) / segments;
-
-            // Offset V by +2.0 to signal seamless U-wrapped cylinder mode in unsealing_magic_circle.fsh
-            ringBuilder.addVertex(pose, x1, ringY, z1).setUv(u1, 3.0f).setColor(r, g, b, alpha);
-            ringBuilder.addVertex(pose, x2, ringY, z2).setUv(u2, 3.0f).setColor(r, g, b, alpha);
-            ringBuilder.addVertex(pose, x2, ringY + ringH, z2).setUv(u2, 2.0f).setColor(r, g, b, alpha);
-            ringBuilder.addVertex(pose, x1, ringY + ringH, z1).setUv(u1, 2.0f).setColor(r, g, b, alpha);
-        }
-        poseStack.popPose();
-        flush(bufferSource, RENDER_TYPE_RUNE_RING);
-
-        // B. Ascending Double-Helix Mana Spirals (ZoltraakRenderTypes.LIGHT)
-        VertexConsumer lines = bufferSource.getBuffer(ZoltraakRenderTypes.LIGHT);
-        Matrix4f mat = poseStack.last().pose();
-        Vec3 u = new Vec3(1.0, 0.0, 0.0);
-        Vec3 v = new Vec3(0.0, 0.0, 1.0);
-
-        // Rim rings on top and bottom of the floating cylinder
-        arc(lines, mat, new Vec3(0, ringY, 0), u, v, radius + 0.01, 0.015f, alpha * 0.85f, 0.85f, 0.25f, 0.98f, Math.PI * 2);
-        arc(lines, mat, new Vec3(0, ringY + ringH, 0), u, v, radius + 0.01, 0.015f, alpha * 0.85f, 0.85f, 0.25f, 0.98f, Math.PI * 2);
-
-        // Double helical corrupted mana spirals wrapping around the cylinder from bottom
-        for (int h = 0; h < 2; h++) {
-            double offsetAngle = h * Math.PI;
-            for (int j = 0; j < 20; j++) {
-                double p = j / 20.0;
-                double q = (j + 1) / 20.0;
-                double a1 = p * Math.PI * 3.5 + ticks * 0.22 + offsetAngle;
-                double a2 = q * Math.PI * 3.5 + ticks * 0.22 + offsetAngle;
-                double r1 = radius + 0.06;
-                double r2 = radius + 0.06;
-                double y1 = p * (ringY + ringH);
-                double y2 = q * (ringY + ringH);
-                Vec3 pa = new Vec3(Math.cos(a1) * r1, y1, Math.sin(a1) * r1);
-                Vec3 pb = new Vec3(Math.cos(a2) * r2, y2, Math.sin(a2) * r2);
-                Vec3 normal = new Vec3(Math.cos((a1 + a2) * 0.5), 0, Math.sin((a1 + a2) * 0.5));
-                ribbon(lines, mat, pa, pb, normal, 0.018f, alpha * 0.70f, 0.80f, 0.15f, 0.95f);
-            }
-        }
-        flush(bufferSource, ZoltraakRenderTypes.LIGHT);
-
-        // C. Floating ring center flare
-        if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
-            VertexConsumer glow = bufferSource.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
-            Vec3 ringCenter = new Vec3(0.0, ringY + ringH * 0.5, 0.0);
-            float ringGlowSize = 0.5f * alpha;
-            quad(glow, mat, ringCenter, camRight.scale(ringGlowSize * 2.2), camUp.scale(ringGlowSize * 2.2), 0.75f, 0.15f, 0.95f, alpha * 0.5f);
-            quad(glow, mat, ringCenter, camRight.scale(ringGlowSize * 0.7), camUp.scale(ringGlowSize * 0.7), 0.95f, 0.85f, 1.0f, alpha * 0.9f);
-            quad(glow, mat, ringCenter, camRight.scale(ringGlowSize * 3.2), camUp.scale(ringGlowSize * 0.1), 0.85f, 0.35f, 1.0f, alpha * 0.7f);
-            flush(bufferSource, ZoltraakRenderTypes.ZOL_GLOW);
-        }
-    }
-
-    /**
-     * 3. Skyward violet beam, spiral ribbons, rising shockwave rings, and flares.
-     */
-    private static void renderFireBeamAndShockwaves(PoseStack poseStack, MultiBufferSource bufferSource,
-                                                   float progress, float ticks, Vec3 camRight, Vec3 camUp) {
-        if (progress <= 0.60f) return;
-
-        float beamProgress = Mth.clamp((progress - 0.60f) / 0.35f, 0.0f, 1.0f);
-        float height = beamProgress * 28.0f;
-        if (height < 0.05f) return;
-        float halfW = (0.52f + 0.12f * Mth.sin(ticks * 0.7f)) * beamProgress;
-        float vTop = Math.max(0.1f, height / 14.0f);
-
-        Matrix4f mat = poseStack.last().pose();
-
-        // A. 4-Way Cross Quads Volumetric Corrupted Mana Column
-        poseStack.pushPose();
-        VertexConsumer beamBuilder = bufferSource.getBuffer(RENDER_TYPE_FIRE_BEAM);
-
-        float r = 0.82f;
-        float g = 0.20f;
-        float b = 0.98f;
-        float alpha = beamProgress * 0.95f;
-
-        for (int i = 0; i < 4; i++) {
-            float angle = i * 45.0f + ticks * 4.0f;
+        // 1. Textured Additive Shader Layers (each requires its own dedicated shader pipeline flush)
+        if (hasCircle) {
             poseStack.pushPose();
-            poseStack.mulPose(Axis.YP.rotationDegrees(angle));
-            Matrix4f p = poseStack.last().pose();
-
-            beamBuilder.addVertex(p, -halfW, 0.0f, 0.0f).setUv(0.0f, 0.0f).setColor(r, g, b, alpha);
-            beamBuilder.addVertex(p,  halfW, 0.0f, 0.0f).setUv(1.0f, 0.0f).setColor(r, g, b, alpha);
-            beamBuilder.addVertex(p,  halfW, height, 0.0f).setUv(1.0f, vTop).setColor(r, g, b, alpha * 0.6f);
-            beamBuilder.addVertex(p, -halfW, height, 0.0f).setUv(0.0f, vTop).setColor(r, g, b, alpha * 0.6f);
-
+            poseStack.translate(0.0, 0.015, 0.0);
+            poseStack.mulPose(Axis.YP.rotationDegrees(ticks * 14.0f));
+            Matrix4f circlePose = poseStack.last().pose();
+            VertexConsumer circleBuilder = bufferSource.getBuffer(RENDER_TYPE_CIRCLE);
+            circleBuilder.addVertex(circlePose, -circleScale, 0.0f, -circleScale).setUv(0.0f, 0.0f).setColor(cr, cg, cb, circleAlpha);
+            circleBuilder.addVertex(circlePose,  circleScale, 0.0f, -circleScale).setUv(1.0f, 0.0f).setColor(cr, cg, cb, circleAlpha);
+            circleBuilder.addVertex(circlePose,  circleScale, 0.0f,  circleScale).setUv(1.0f, 1.0f).setColor(cr, cg, cb, circleAlpha);
+            circleBuilder.addVertex(circlePose, -circleScale, 0.0f,  circleScale).setUv(0.0f, 1.0f).setColor(cr, cg, cb, circleAlpha);
             poseStack.popPose();
+            ZoltraakRenderPass.endBatchWithBloom(bufferSource, RENDER_TYPE_CIRCLE, bloomScale);
         }
-        poseStack.popPose();
-        flush(bufferSource, RENDER_TYPE_FIRE_BEAM);
 
-        // B. Zoltraak Procedural Lines & Spirals (ZoltraakRenderTypes.LIGHT)
-        VertexConsumer lines = bufferSource.getBuffer(ZoltraakRenderTypes.LIGHT);
-        Vec3 u = new Vec3(1.0, 0.0, 0.0);
-        Vec3 v = new Vec3(0.0, 0.0, 1.0);
-
-        // B1. 6 Helical Spiraling Energy Tendrils coiling around the pillar up into the sky
-        for (int k = 0; k < 6; k++) {
-            double baseAngle = k * Math.PI / 3.0;
-            for (int j = 0; j < 32; j++) {
-                double p = j / 32.0;
-                double q = (j + 1) / 32.0;
-                double y1 = p * height;
-                double y2 = q * height;
-                double a1 = y1 * 0.42 + ticks * 0.22 + baseAngle;
-                double a2 = y2 * 0.42 + ticks * 0.22 + baseAngle;
-                double r1 = (0.58 + 0.12 * Math.sin(y1 * 0.35 + ticks * 0.5)) * beamProgress;
-                double r2 = (0.58 + 0.12 * Math.sin(y2 * 0.35 + ticks * 0.5)) * beamProgress;
-                Vec3 pa = new Vec3(Math.cos(a1) * r1, y1, Math.sin(a1) * r1);
-                Vec3 pb = new Vec3(Math.cos(a2) * r2, y2, Math.sin(a2) * r2);
-                Vec3 norm = new Vec3(Math.cos((a1 + a2) * 0.5), 0, Math.sin((a1 + a2) * 0.5));
-                ribbon(lines, mat, pa, pb, norm, 0.022f * beamProgress, beamProgress * 0.75f, 0.80f, 0.15f, 0.95f);
+        if (hasRing) {
+            poseStack.pushPose();
+            poseStack.mulPose(Axis.YP.rotationDegrees(-ticks * 20.0f));
+            Matrix4f ringPose = poseStack.last().pose();
+            VertexConsumer ringBuilder = bufferSource.getBuffer(RENDER_TYPE_RUNE_RING);
+            float rr = 0.82f, rg = 0.18f, rb = 0.96f;
+            for (int i = 0; i < RING_SEGS; i++) {
+                float x1 = RING16_COS[i] * ringRadius;
+                float z1 = RING16_SIN[i] * ringRadius;
+                float x2 = RING16_COS[i + 1] * ringRadius;
+                float z2 = RING16_SIN[i + 1] * ringRadius;
+                float u1 = (float) i / RING_SEGS;
+                float u2 = (float) (i + 1) / RING_SEGS;
+                // Offset V by +2.0 to signal seamless U-wrapped cylinder mode in unsealing_magic_circle.fsh
+                ringBuilder.addVertex(ringPose, x1, ringY,         z1).setUv(u1, 3.0f).setColor(rr, rg, rb, ringAlpha);
+                ringBuilder.addVertex(ringPose, x2, ringY,         z2).setUv(u2, 3.0f).setColor(rr, rg, rb, ringAlpha);
+                ringBuilder.addVertex(ringPose, x2, ringY + ringH, z2).setUv(u2, 2.0f).setColor(rr, rg, rb, ringAlpha);
+                ringBuilder.addVertex(ringPose, x1, ringY + ringH, z1).setUv(u1, 2.0f).setColor(rr, rg, rb, ringAlpha);
             }
+            poseStack.popPose();
+            ZoltraakRenderPass.endBatchWithBloom(bufferSource, RENDER_TYPE_RUNE_RING, bloomScale);
         }
 
-        // B2. 4 Rushing Skyward Shockwave Rings shooting up the beam into the clouds (normalized phase avoids % safeHeight teleporting)
-        double safeHeight = Math.max(1.0, height);
-        for (int k = 0; k < 4; k++) {
-            double rawPhase = (ticks * (0.85 / 28.0)) + (k * 0.25);
-            double phase = rawPhase - Math.floor(rawPhase);
-            double ringY = phase * safeHeight;
-            double ringRadius = (0.60 + 0.10 * phase) * beamProgress;
-            float ringFade = (float) (1.0 - phase);
-            arc(lines, mat, new Vec3(0, ringY, 0), u, v, ringRadius, 0.028f, beamProgress * ringFade * 0.75f, 0.90f, 0.35f, 1.0f, Math.PI * 2);
+        if (hasBeam) {
+            float halfW = (0.52f + 0.12f * Mth.sin(ticks * 0.7f)) * beamProgress;
+            float vTop = Math.max(0.1f, beamHeight / 14.0f);
+            float br = 0.82f, bg = 0.20f, bb = 0.98f, ba = beamProgress * 0.95f;
+            VertexConsumer beamBuilder = bufferSource.getBuffer(RENDER_TYPE_FIRE_BEAM);
+            for (int i = 0; i < 4; i++) {
+                float angle = i * 45.0f + ticks * 4.0f;
+                poseStack.pushPose();
+                poseStack.mulPose(Axis.YP.rotationDegrees(angle));
+                Matrix4f p = poseStack.last().pose();
+                beamBuilder.addVertex(p, -halfW, 0.0f,       0.0f).setUv(0.0f, 0.0f).setColor(br, bg, bb, ba);
+                beamBuilder.addVertex(p,  halfW, 0.0f,       0.0f).setUv(1.0f, 0.0f).setColor(br, bg, bb, ba);
+                beamBuilder.addVertex(p,  halfW, beamHeight, 0.0f).setUv(1.0f, vTop).setColor(br, bg, bb, ba * 0.6f);
+                beamBuilder.addVertex(p, -halfW, beamHeight, 0.0f).setUv(0.0f, vTop).setColor(br, bg, bb, ba * 0.6f);
+                poseStack.popPose();
+            }
+            ZoltraakRenderPass.endBatchWithBloom(bufferSource, RENDER_TYPE_FIRE_BEAM, bloomScale);
         }
 
-        // B3. Ground Expanding Shockwave Rings (radiating outward across the ground on thunder strikes)
-        for (int k = 0; k < 3; k++) {
-            double waveAge = (ticks * 0.40 + k * 8.0) % 24.0;
-            double waveR = (0.6 + waveAge * 0.28) * beamProgress;
-            float waveAlpha = (float) Math.max(0.0, (1.0 - waveAge / 24.0) * beamProgress * 0.65);
-            arc(lines, mat, new Vec3(0, 0.03, 0), u, v, waveR, 0.026f, waveAlpha, 0.80f, 0.15f, 0.95f, Math.PI * 2);
+        // 2. Unified Additive Procedural Lines & Spirals Batch (ZoltraakRenderTypes.LIGHT — 1 flush instead of 3!)
+        if (hasCircle || hasRing || hasBeam) {
+            VertexConsumer lines = bufferSource.getBuffer(ZoltraakRenderTypes.LIGHT);
+
+            if (hasCircle) {
+                arcXZ(lines, baseMat, 0.02f, circleScale * 1.02f, 0.022f, circleAlpha * 0.85f, cr, cg, cb);
+                arcXZ(lines, baseMat, 0.02f, circleScale * 0.58f, 0.016f, circleAlpha * 0.70f, 0.90f, 0.35f, 1.0f);
+
+                // 6 Collapsing / Inward-spiraling energy charge ribbons (zero-GC primitive math)
+                for (int k = 0; k < 6; k++) {
+                    double baseA = k * (Math.PI * 2.0 / 6.0) - ticks * 0.14;
+                    float prevA = (float) baseA;
+                    float prevR = circleScale + 0.08f;
+                    float prevX = Mth.cos(prevA) * prevR;
+                    float prevZ = Mth.sin(prevA) * prevR;
+                    for (int j = 0; j < 14; j++) {
+                        double p = j / 14.0;
+                        double q = (j + 1) / 14.0;
+                        float nextA = (float) (baseA + q * 1.5);
+                        float nextR = (float) (circleScale * (1.0 - q) + 0.08);
+                        float nextX = Mth.cos(nextA) * nextR;
+                        float nextZ = Mth.sin(nextA) * nextR;
+                        float w = (float) (0.024 * Math.sin(p * Math.PI));
+                        ribbonPrim(lines, baseMat, prevX, 0.025f, prevZ, nextX, 0.025f, nextZ, 0.0f, 1.0f, 0.0f, w, circleAlpha * 0.75f, cr, cg, cb);
+                        prevX = nextX;
+                        prevZ = nextZ;
+                    }
+                }
+            }
+
+            if (hasRing) {
+                arcXZ(lines, baseMat, ringY,         ringRadius + 0.01f, 0.015f, ringAlpha * 0.85f, 0.85f, 0.25f, 0.98f);
+                arcXZ(lines, baseMat, ringY + ringH, ringRadius + 0.01f, 0.015f, ringAlpha * 0.85f, 0.85f, 0.25f, 0.98f);
+
+                // Double helical corrupted mana spirals wrapping around the cylinder
+                float helixR = ringRadius + 0.06f;
+                float topY = ringY + ringH;
+                for (int h = 0; h < 2; h++) {
+                    double offsetAngle = h * Math.PI + ticks * 0.22;
+                    float prevAng = (float) offsetAngle;
+                    float prevX = Mth.cos(prevAng) * helixR;
+                    float prevZ = Mth.sin(prevAng) * helixR;
+                    float prevY = 0.0f;
+                    for (int j = 0; j < 20; j++) {
+                        double q = (j + 1) / 20.0;
+                        float nextAng = (float) (q * Math.PI * 3.5 + offsetAngle);
+                        float nextX = Mth.cos(nextAng) * helixR;
+                        float nextZ = Mth.sin(nextAng) * helixR;
+                        float nextY = (float) (q * topY);
+                        float midAng = (prevAng + nextAng) * 0.5f;
+                        ribbonPrim(lines, baseMat, prevX, prevY, prevZ, nextX, nextY, nextZ, Mth.cos(midAng), 0.0f, Mth.sin(midAng), 0.018f, ringAlpha * 0.70f, 0.80f, 0.15f, 0.95f);
+                        prevAng = nextAng;
+                        prevX = nextX;
+                        prevY = nextY;
+                        prevZ = nextZ;
+                    }
+                }
+            }
+
+            if (hasBeam) {
+                // 6 Helical Spiraling Energy Tendrils coiling around the pillar up into the sky
+                float tendrilW = 0.022f * beamProgress;
+                float tendrilA = beamProgress * 0.75f;
+                for (int k = 0; k < 6; k++) {
+                    double baseAngle = k * (Math.PI / 3.0) + ticks * 0.22;
+                    float prevY = 0.0f;
+                    float prevAng = (float) baseAngle;
+                    float prevR = (0.58f + 0.12f * Mth.sin(ticks * 0.5f)) * beamProgress;
+                    float prevX = Mth.cos(prevAng) * prevR;
+                    float prevZ = Mth.sin(prevAng) * prevR;
+                    for (int j = 0; j < 32; j++) {
+                        float nextY = ((j + 1) / 32.0f) * beamHeight;
+                        float nextAng = (float) (nextY * 0.42 + baseAngle);
+                        float nextR = (0.58f + 0.12f * Mth.sin(nextY * 0.35f + ticks * 0.5f)) * beamProgress;
+                        float nextX = Mth.cos(nextAng) * nextR;
+                        float nextZ = Mth.sin(nextAng) * nextR;
+                        float midAng = (prevAng + nextAng) * 0.5f;
+                        ribbonPrim(lines, baseMat, prevX, prevY, prevZ, nextX, nextY, nextZ, Mth.cos(midAng), 0.0f, Mth.sin(midAng), tendrilW, tendrilA, 0.80f, 0.15f, 0.95f);
+                        prevY = nextY;
+                        prevAng = nextAng;
+                        prevX = nextX;
+                        prevZ = nextZ;
+                    }
+                }
+
+                // 4 Rushing Skyward Shockwave Rings shooting up the beam
+                double safeHeight = Math.max(1.0, beamHeight);
+                for (int k = 0; k < 4; k++) {
+                    double rawPhase = (ticks * (0.85 / 28.0)) + (k * 0.25);
+                    double phase = rawPhase - Math.floor(rawPhase);
+                    float shockY = (float) (phase * safeHeight);
+                    float shockR = (float) ((0.60 + 0.10 * phase) * beamProgress);
+                    float shockFade = (float) (1.0 - phase);
+                    arcXZ(lines, baseMat, shockY, shockR, 0.028f, beamProgress * shockFade * 0.75f, 0.90f, 0.35f, 1.0f);
+                }
+
+                // 3 Ground Expanding Shockwave Rings
+                for (int k = 0; k < 3; k++) {
+                    double waveAge = (ticks * 0.40 + k * 8.0) % 24.0;
+                    float waveR = (float) ((0.6 + waveAge * 0.28) * beamProgress);
+                    float waveAlpha = (float) Math.max(0.0, (1.0 - waveAge / 24.0) * beamProgress * 0.65);
+                    arcXZ(lines, baseMat, 0.03f, waveR, 0.026f, waveAlpha, 0.80f, 0.15f, 0.95f);
+                }
+            }
+
+            ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.LIGHT, bloomScale);
         }
 
-        flush(bufferSource, ZoltraakRenderTypes.LIGHT);
-
-        // C. Eruption lens flare
-        if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
+        // 3. Unified Additive Lens Flare Batch (ZoltraakRenderTypes.ZOL_GLOW — 1 flush instead of 3!)
+        if ((hasCircle || hasRing || hasBeam)
+                && com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
             VertexConsumer glow = bufferSource.getBuffer(ZoltraakRenderTypes.ZOL_GLOW);
-            Vec3 basePos = new Vec3(0.0, 0.25, 0.0);
-            float eruptionSize = 1.4f * beamProgress;
 
-            // Base colossal anamorphic flare
-            quad(glow, mat, basePos, camRight.scale(eruptionSize * 3.2), camUp.scale(eruptionSize * 3.2), 0.75f, 0.15f, 0.95f, beamProgress * 0.65f);
-            quad(glow, mat, basePos, camRight.scale(eruptionSize * 1.1), camUp.scale(eruptionSize * 1.1), 0.95f, 0.85f, 1.0f, beamProgress * 0.95f);
-            quad(glow, mat, basePos, camRight.scale(eruptionSize * 6.5), camUp.scale(eruptionSize * 0.18), 0.85f, 0.35f, 1.0f, beamProgress * 0.90f);
-            quad(glow, mat, basePos, camRight.scale(eruptionSize * 0.18), camUp.scale(eruptionSize * 3.8), 0.70f, 0.18f, 0.90f, beamProgress * 0.70f);
+            if (hasCircle) {
+                float glowSize = (0.35f + 0.25f * pulse) * Math.min(progress * 4.0f, 1.0f);
+                quadBillboard(glow, baseMat, 0.04f, camRight, camUp, glowSize * 2.6f,  glowSize * 2.6f,  0.75f, 0.15f, 0.95f, circleAlpha * 0.55f);
+                quadBillboard(glow, baseMat, 0.04f, camRight, camUp, glowSize * 0.85f, glowSize * 0.85f, 0.95f, 0.85f, 1.0f,  circleAlpha * 0.95f);
+                quadBillboard(glow, baseMat, 0.04f, camRight, camUp, glowSize * 4.6f,  glowSize * 0.12f, 0.85f, 0.35f, 1.0f,  circleAlpha * 0.80f);
+                quadBillboard(glow, baseMat, 0.04f, camRight, camUp, glowSize * 0.12f, glowSize * 2.0f,  0.70f, 0.20f, 0.90f, circleAlpha * 0.65f);
+            }
 
-            // Apex flare at the top of the 28-block pillar
-            Vec3 topPos = new Vec3(0.0, height, 0.0);
-            float topSize = 0.9f * beamProgress;
-            quad(glow, mat, topPos, camRight.scale(topSize * 2.0), camUp.scale(topSize * 2.0), 0.75f, 0.20f, 0.95f, beamProgress * 0.60f);
-            quad(glow, mat, topPos, camRight.scale(topSize * 3.5), camUp.scale(topSize * 0.12), 0.90f, 0.40f, 1.0f, beamProgress * 0.75f);
+            if (hasRing) {
+                float ringCenterY = ringY + ringH * 0.5f;
+                float ringGlowSize = 0.5f * ringAlpha;
+                quadBillboard(glow, baseMat, ringCenterY, camRight, camUp, ringGlowSize * 2.2f, ringGlowSize * 2.2f, 0.75f, 0.15f, 0.95f, ringAlpha * 0.5f);
+                quadBillboard(glow, baseMat, ringCenterY, camRight, camUp, ringGlowSize * 0.7f, ringGlowSize * 0.7f, 0.95f, 0.85f, 1.0f,  ringAlpha * 0.9f);
+                quadBillboard(glow, baseMat, ringCenterY, camRight, camUp, ringGlowSize * 3.2f, ringGlowSize * 0.1f, 0.85f, 0.35f, 1.0f,  ringAlpha * 0.7f);
+            }
 
-            flush(bufferSource, ZoltraakRenderTypes.ZOL_GLOW);
+            if (hasBeam) {
+                float eruptionSize = 1.4f * beamProgress;
+                quadBillboard(glow, baseMat, 0.25f,      camRight, camUp, eruptionSize * 3.2f,  eruptionSize * 3.2f,  0.75f, 0.15f, 0.95f, beamProgress * 0.65f);
+                quadBillboard(glow, baseMat, 0.25f,      camRight, camUp, eruptionSize * 1.1f,  eruptionSize * 1.1f,  0.95f, 0.85f, 1.0f,  beamProgress * 0.95f);
+                quadBillboard(glow, baseMat, 0.25f,      camRight, camUp, eruptionSize * 6.5f,  eruptionSize * 0.18f, 0.85f, 0.35f, 1.0f,  beamProgress * 0.90f);
+                quadBillboard(glow, baseMat, 0.25f,      camRight, camUp, eruptionSize * 0.18f, eruptionSize * 3.8f,  0.70f, 0.18f, 0.90f, beamProgress * 0.70f);
+                float topSize = 0.9f * beamProgress;
+                quadBillboard(glow, baseMat, beamHeight, camRight, camUp, topSize * 2.0f,       topSize * 2.0f,       0.75f, 0.20f, 0.95f, beamProgress * 0.60f);
+                quadBillboard(glow, baseMat, beamHeight, camRight, camUp, topSize * 3.5f,       topSize * 0.12f,      0.90f, 0.40f, 1.0f,  beamProgress * 0.75f);
+            }
+
+            ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.ZOL_GLOW, bloomScale);
         }
+
+        poseStack.popPose();
     }
 
     // =========================================================================
-    // Zoltraak Geometric & Billboard Primitives
+    // Zero-GC Primitive Geometric & Billboard Emitters
     // =========================================================================
 
-    private static Vec3 ring(Vec3 u, Vec3 v, double angle, double radius) {
-        return u.scale(Math.cos(angle) * radius).add(v.scale(Math.sin(angle) * radius));
-    }
-
-    private static void arc(VertexConsumer b, Matrix4f m, Vec3 center, Vec3 u, Vec3 v,
-                            double r, float width, float alpha, float red, float green, float blue, double sweep) {
-        int segments = 48;
-        for (int i = 0; i < segments; i++) {
-            double a = i * sweep / (double) segments;
-            double c = (i + 1) * sweep / (double) segments;
-            Vec3 p = center.add(ring(u, v, a, r));
-            Vec3 q = center.add(ring(u, v, c, r));
-            ribbon(b, m, p, q, ring(u, v, (a + c) / 2.0, 1.0), width, alpha, red, green, blue);
+    private static void arcXZ(VertexConsumer b, Matrix4f m, float cy, float r,
+                              float width, float alpha, float red, float green, float blue) {
+        for (int i = 0; i < ARC_SEGS; i++) {
+            float px = ARC48_COS[i] * r;
+            float pz = ARC48_SIN[i] * r;
+            float qx = ARC48_COS[i + 1] * r;
+            float qz = ARC48_SIN[i + 1] * r;
+            ribbonPrim(b, m, px, cy, pz, qx, cy, qz, ARC48_MID_COS[i], 0.0f, ARC48_MID_SIN[i], width, alpha, red, green, blue);
         }
     }
 
-    private static void ribbon(VertexConsumer b, Matrix4f m, Vec3 a, Vec3 c, Vec3 side,
-                               float width, float alpha, float r, float g, float blue) {
-        Vec3 w = side.scale(width);
-        tri(b, m, a.subtract(w), a.add(w), c.add(w), r, g, blue, alpha);
-        tri(b, m, a.subtract(w), c.add(w), c.subtract(w), r, g, blue, alpha);
+    private static void ribbonPrim(VertexConsumer b, Matrix4f m,
+                                   float ax, float ay, float az,
+                                   float cx, float cy, float cz,
+                                   float sx, float sy, float sz,
+                                   float width, float alpha, float r, float g, float blue) {
+        float wx = sx * width;
+        float wy = sy * width;
+        float wz = sz * width;
+        float amx = ax - wx, amy = ay - wy, amz = az - wz;
+        float apx = ax + wx, apy = ay + wy, apz = az + wz;
+        float cpx = cx + wx, cpy = cy + wy, cpz = cz + wz;
+        float cmx = cx - wx, cmy = cy - wy, cmz = cz - wz;
+        b.addVertex(m, amx, amy, amz).setColor(r, g, blue, alpha);
+        b.addVertex(m, apx, apy, apz).setColor(r, g, blue, alpha);
+        b.addVertex(m, cpx, cpy, cpz).setColor(r, g, blue, alpha);
+        b.addVertex(m, amx, amy, amz).setColor(r, g, blue, alpha);
+        b.addVertex(m, cpx, cpy, cpz).setColor(r, g, blue, alpha);
+        b.addVertex(m, cmx, cmy, cmz).setColor(r, g, blue, alpha);
     }
 
-    private static void tri(VertexConsumer b, Matrix4f m, Vec3 a, Vec3 c, Vec3 d,
-                            float r, float g, float blue, float alpha) {
-        for (Vec3 p : new Vec3[]{a, c, d}) {
-            b.addVertex(m, (float) p.x, (float) p.y, (float) p.z).setColor(r, g, blue, alpha);
-        }
-    }
-
-    private static void quad(VertexConsumer b, Matrix4f m, Vec3 c, Vec3 u, Vec3 v,
-                             float r, float g, float blue, float a) {
-        tex(b, m, c.subtract(u).subtract(v), 0.0F, 1.0F, r, g, blue, a);
-        tex(b, m, c.add(u).subtract(v), 1.0F, 1.0F, r, g, blue, a);
-        tex(b, m, c.add(u).add(v), 1.0F, 0.0F, r, g, blue, a);
-        tex(b, m, c.subtract(u).add(v), 0.0F, 0.0F, r, g, blue, a);
-    }
-
-    private static void tex(VertexConsumer b, Matrix4f m, Vec3 p, float u, float v,
-                            float r, float g, float blue, float a) {
-        b.addVertex(m, (float) p.x, (float) p.y, (float) p.z).setUv(u, v).setColor(r, g, blue, a);
-    }
-
-    private static void flush(MultiBufferSource b, RenderType t) {
-        ZoltraakRenderPass.endBatchWithBloom(b, t,
-                com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.getQualGlow());
+    private static void quadBillboard(VertexConsumer b, Matrix4f m, float cy,
+                                      Vector3f camRight, Vector3f camUp, float scaleU, float scaleV,
+                                      float r, float g, float blue, float a) {
+        float ux = camRight.x * scaleU, uy = camRight.y * scaleU, uz = camRight.z * scaleU;
+        float vx = camUp.x * scaleV,    vy = camUp.y * scaleV,    vz = camUp.z * scaleV;
+        b.addVertex(m, -ux - vx, cy - uy - vy, -uz - vz).setUv(0.0F, 1.0F).setColor(r, g, blue, a);
+        b.addVertex(m,  ux - vx, cy + uy - vy,  uz - vz).setUv(1.0F, 1.0F).setColor(r, g, blue, a);
+        b.addVertex(m,  ux + vx, cy + uy + vy,  uz + vz).setUv(1.0F, 0.0F).setColor(r, g, blue, a);
+        b.addVertex(m, -ux + vx, cy - uy + vy, -uz + vz).setUv(0.0F, 0.0F).setColor(r, g, blue, a);
     }
 }

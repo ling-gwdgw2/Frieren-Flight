@@ -20,16 +20,21 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.SpawnGroupData;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -37,10 +42,18 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
+import software.bernie.geckolib.animatable.GeoEntity;
+import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
+import software.bernie.geckolib.animation.AnimatableManager;
+import software.bernie.geckolib.animation.AnimationController;
+import software.bernie.geckolib.animation.PlayState;
+import software.bernie.geckolib.animation.RawAnimation;
+import software.bernie.geckolib.util.GeckoLibUtil;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -56,7 +69,7 @@ import java.util.UUID;
  * enforces Dual-Path vulnerability (full 30s exposure after defeating Echo, OR capped stealth
  * Blindspot Strikes with Mana Concealment Pendant / Mirror Clone swap during Echo's Blindspot).
  */
-public class SpiegelCoreEntity extends Mob implements Enemy {
+public class SpiegelCoreEntity extends Mob implements Enemy, GeoEntity {
 
     private static final EntityDataAccessor<Integer> DATA_EXPOSED_TICKS =
             SynchedEntityData.defineId(SpiegelCoreEntity.class, EntityDataSerializers.INT);
@@ -70,6 +83,19 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
     private static final double ARENA_RADIUS = 36.0d;
     private static final int CLONE_RESPAWN_INTERVAL_TICKS = 600; // 30s
 
+    private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
+    private static final RawAnimation ANIM_IDLE_SEALED = RawAnimation.begin().thenLoop("idle_sealed");
+    private static final RawAnimation ANIM_BLINDSPOT = RawAnimation.begin().thenLoop("blindspot_open");
+    private static final RawAnimation ANIM_EXPOSED = RawAnimation.begin().thenLoop("exposed_vulnerable");
+    private static final RawAnimation ANIM_DEFLECT = RawAnimation.begin().thenPlay("deflect_flash");
+    private static final RawAnimation ANIM_SHATTER_DEATH = RawAnimation.begin().thenPlayAndHold("shatter_death");
+
+    private final ServerBossEvent bossEvent = (ServerBossEvent) new ServerBossEvent(
+            Component.translatable("entity.zoltraak_cinematic.spiegel_core"),
+            BossEvent.BossBarColor.PURPLE,
+            BossEvent.BossBarOverlay.PROGRESS
+    ).setDarkenScreen(false).setPlayBossMusic(false).setCreateWorldFog(false);
+
     @Nullable
     private Vec3 anchorPos;
     @Nullable
@@ -80,6 +106,8 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
     private final Set<UUID> participatingPlayers = new HashSet<>();
 
     private boolean initialEchoSpawned = false;
+    private int echoRetryCooldown = 0;
+    private int echoMissingTicks = 0;
     private int cloneMaintenanceTimer = 100;
     private int lastBlindspotWindowId = -1;
     private float damageTakenInCurrentBlindspot = 0.0f;
@@ -114,6 +142,57 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
     @Override
     protected void registerGoals() {
         // The Spiegel crystal itself never moves or attacks
+    }
+
+    @Override
+    public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
+        controllers.add(new AnimationController<>(this, "spiegel_core_ctrl", 4, state -> {
+            if (!this.isAlive() || this.isDeadOrDying()) {
+                return state.setAndContinue(ANIM_SHATTER_DEATH);
+            }
+            if (this.isExposed()) {
+                return state.setAndContinue(ANIM_EXPOSED);
+            }
+            if (this.getDeflectFlashTicks() > 0) {
+                return state.setAndContinue(ANIM_DEFLECT);
+            }
+            if (this.isBlindspotActive()) {
+                return state.setAndContinue(ANIM_BLINDSPOT);
+            }
+            return state.setAndContinue(ANIM_IDLE_SEALED);
+        }));
+    }
+
+    @Override
+    public AnimatableInstanceCache getAnimatableInstanceCache() {
+        return this.animCache;
+    }
+
+    @Override
+    public void startSeenByPlayer(ServerPlayer player) {
+        super.startSeenByPlayer(player);
+        this.bossEvent.addPlayer(player);
+    }
+
+    @Override
+    public void stopSeenByPlayer(ServerPlayer player) {
+        super.stopSeenByPlayer(player);
+        this.bossEvent.removePlayer(player);
+    }
+
+    @Override
+    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, MobSpawnType spawnType, SpawnGroupData spawnGroupData) {
+        SpawnGroupData data = super.finalizeSpawn(level, difficulty, spawnType, spawnGroupData);
+        double cfgHp = ZoltraakCinematicConfig.getSpiegelCoreHealth();
+        AttributeInstance hpAttr = this.getAttribute(Attributes.MAX_HEALTH);
+        if (hpAttr != null) {
+            hpAttr.setBaseValue(cfgHp);
+            this.setHealth((float) cfgHp);
+        }
+        if (this.anchorPos == null) {
+            this.anchorPos = this.position();
+        }
+        return data;
     }
 
     public void initializeAnchor(Vec3 pos, @Nullable BlockPos pedestalPos) {
@@ -172,7 +251,7 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
         this.entityData.set(DATA_EXPOSED_TICKS, exposedTicks);
         this.entityData.set(DATA_BLINDSPOT_ACTIVE, false);
         if (this.level() instanceof ServerLevel sl) {
-            sl.playSound(null, this.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 2.2f, 0.85f);
+            sl.playSound(null, this.blockPosition(), ModCinematicSounds.SPIEGEL_CORE_SHATTER.get(), SoundSource.HOSTILE, 2.0f, 1.25f);
             for (ServerPlayer player : getNearbyChallengers(sl)) {
                 player.displayClientMessage(Component.translatable("message.zoltraak_cinematic.spiegel_shield_broken"), true);
             }
@@ -217,7 +296,7 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
 
         if (!res.allowed()) {
             this.entityData.set(DATA_DEFLECT_FLASH_TICKS, 10);
-            serverLevel.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_CLUSTER_HIT, SoundSource.HOSTILE, 1.4f, 1.3f);
+            serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.SPIEGEL_SHIELD_DEFLECT.get(), SoundSource.HOSTILE, 1.5f, 1.0f);
             return false;
         }
 
@@ -225,7 +304,7 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
         boolean damaged = super.hurt(source, res.appliedDamage());
         if (damaged && res.blindspotStrike()) {
             this.damageTakenInCurrentBlindspot += res.appliedDamage();
-            serverLevel.playSound(null, this.blockPosition(), SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.HOSTILE, 1.6f, 1.15f);
+            serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.SPIEGEL_BLINDSPOT_CHIME.get(), SoundSource.HOSTILE, 1.7f, 1.25f);
             if (attacker instanceof ServerPlayer sp) {
                 sp.displayClientMessage(Component.translatable("message.zoltraak_cinematic.spiegel_blindspot_strike"), true);
             }
@@ -249,6 +328,9 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
         }
         SpiegelEvents.registerCore(serverLevel, this.getId());
 
+        float hpRatio = this.getMaxHealth() > 0.0f ? (this.getHealth() / this.getMaxHealth()) : 0.0f;
+        this.bossEvent.setProgress(Math.max(0.0f, Math.min(1.0f, hpRatio)));
+
         int flash = getDeflectFlashTicks();
         if (flash > 0) {
             this.entityData.set(DATA_DEFLECT_FLASH_TICKS, flash - 1);
@@ -259,10 +341,16 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
             this.participatingPlayers.add(sp.getUUID());
         }
 
-        // Initial spawn of Frieren Echo when core enters the world
+        // Initial spawn of Frieren Echo when core enters the world (retry if canceled/failed)
         if (!this.initialEchoSpawned && this.tickCount >= 5) {
-            spawnFrierenEcho(serverLevel, Math.max(1, challengers.size()), 1.0d);
-            this.initialEchoSpawned = true;
+            if (this.echoRetryCooldown > 0) {
+                this.echoRetryCooldown--;
+            } else if (spawnFrierenEcho(serverLevel, Math.max(1, challengers.size()), 1.0d)) {
+                this.initialEchoSpawned = true;
+                this.echoMissingTicks = 0;
+            } else {
+                this.echoRetryCooldown = 40;
+            }
         }
 
         // Exposed window countdown & Echo respawn if player failed to break crystal in time
@@ -271,9 +359,10 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
             int next = exposed - 1;
             this.entityData.set(DATA_EXPOSED_TICKS, next);
             this.entityData.set(DATA_BLINDSPOT_ACTIVE, false);
+            this.echoMissingTicks = 0;
             if (next == 0 && resolveFrierenEcho(serverLevel) == null) {
                 spawnFrierenEcho(serverLevel, Math.max(1, challengers.size()), 0.60d);
-                serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.QUAL_PHASE_TRANSITION.get(), SoundSource.HOSTILE, 1.8f, 1.2f);
+                serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.SPIEGEL_AWAKEN.get(), SoundSource.HOSTILE, 1.8f, 1.12f);
                 for (ServerPlayer sp : challengers) {
                     sp.displayClientMessage(Component.translatable("message.zoltraak_cinematic.spiegel_echo_reformed"), true);
                 }
@@ -281,9 +370,26 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
             return;
         }
 
-        // Sync Echo Blindspot indicator to clients
+        // Sync Echo Blindspot indicator to clients and self-heal if Echo was discarded/unloaded
         FrierenEchoEntity echo = resolveFrierenEcho(serverLevel);
         this.entityData.set(DATA_BLINDSPOT_ACTIVE, echo != null && echo.isInBlindspot());
+        if (this.initialEchoSpawned && echo == null) {
+            this.echoMissingTicks++;
+            if (this.echoMissingTicks >= 120) {
+                this.echoMissingTicks = 0;
+                if (!spawnFrierenEcho(serverLevel, Math.max(1, challengers.size()), 0.60d)) {
+                    // Prevent permanent invulnerability if Echo spawn is blocked by an event listener
+                    onFrierenEchoDefeated();
+                } else {
+                    serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.SPIEGEL_AWAKEN.get(), SoundSource.HOSTILE, 1.8f, 1.12f);
+                    for (ServerPlayer sp : challengers) {
+                        sp.displayClientMessage(Component.translatable("message.zoltraak_cinematic.spiegel_echo_reformed"), true);
+                    }
+                }
+            }
+        } else {
+            this.echoMissingTicks = 0;
+        }
 
         // Maintain Mirror Clones for nearby players
         if (--this.cloneMaintenanceTimer <= 0) {
@@ -292,7 +398,7 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
         }
     }
 
-    private void spawnFrierenEcho(ServerLevel serverLevel, int playerCount, double hpFraction) {
+    private boolean spawnFrierenEcho(ServerLevel serverLevel, int playerCount, double hpFraction) {
         double desiredHp = SpiegelEncounterMath.computeFrierenEchoMaxHealth(
                 playerCount,
                 ZoltraakCinematicConfig.getFrierenEchoBaseHealth(),
@@ -304,14 +410,15 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
         );
         NeoForge.EVENT_BUS.post(event);
         if (event.isCanceled()) {
-            return;
+            return false;
         }
         FrierenEchoEntity echo = ModCinematicEntities.FRIEREN_ECHO.get().create(serverLevel);
         if (echo == null) {
-            return;
+            return false;
         }
         echo.setLinkedCoreUuid(this.getUUID());
-        echo.moveTo(this.getX() + 3.5d, this.getY() + 1.5d, this.getZ(), 0.0f, 0.0f);
+        Vec3 spawnPos = findSafeSpawnPos(serverLevel, echo, 3.5d, 1.5d, 0.0d);
+        echo.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, 0.0f, 0.0f);
         echo.initializeForEncounter(playerCount, hpFraction);
         if (Math.abs(event.getMaxHealth() - desiredHp) > 0.5d) {
             AttributeInstance hpAttr = echo.getAttribute(Attributes.MAX_HEALTH);
@@ -320,8 +427,26 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
                 echo.setHealth((float) (event.getMaxHealth() * Math.max(0.1d, Math.min(1.0d, hpFraction))));
             }
         }
-        serverLevel.addFreshEntity(echo);
+        if (!serverLevel.addFreshEntity(echo)) {
+            return false;
+        }
         this.frierenEchoUuid = echo.getUUID();
+        return true;
+    }
+
+    private Vec3 findSafeSpawnPos(ServerLevel serverLevel, Entity entity, double radius, double yOffset, double startAngle) {
+        double[] radii = {radius, radius * 0.5d, 0.0d};
+        for (double r : radii) {
+            int steps = r <= 0.01d ? 1 : 8;
+            for (int i = 0; i < steps; i++) {
+                double angle = startAngle + i * (Math.PI * 2.0d / steps);
+                Vec3 cand = new Vec3(this.getX() + Math.cos(angle) * r, this.getY() + yOffset, this.getZ() + Math.sin(angle) * r);
+                if (serverLevel.noCollision(entity, entity.getBoundingBox().move(cand.subtract(entity.position())))) {
+                    return cand;
+                }
+            }
+        }
+        return this.position();
     }
 
     private void maintainMirrorClones(ServerLevel serverLevel, List<ServerPlayer> challengers) {
@@ -356,11 +481,14 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
                 continue;
             }
             double angle = (angleIdx++) * (Math.PI * 2.0d / Math.max(1, desiredCap));
-            clone.moveTo(this.getX() + Math.cos(angle) * 5.0d, this.getY(), this.getZ() + Math.sin(angle) * 5.0d, 0.0f, 0.0f);
+            Vec3 spawnPos = findSafeSpawnPos(serverLevel, clone, 5.0d, 0.0d, angle);
+            clone.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, 0.0f, 0.0f);
             if (!clone.copyFromPlayer(player, this)) {
                 continue;
             }
-            serverLevel.addFreshEntity(clone);
+            if (!serverLevel.addFreshEntity(clone)) {
+                continue;
+            }
             this.linkedCloneUuids.add(clone.getUUID());
             alreadyCopied.add(player.getUUID());
         }
@@ -391,8 +519,9 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
     @Override
     public void die(DamageSource cause) {
         super.die(cause);
+        this.bossEvent.removeAllPlayers();
         if (this.level() instanceof ServerLevel serverLevel) {
-            serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.SINGULARITY_EXPLODE.get(), SoundSource.HOSTILE, 2.0f, 1.35f);
+            serverLevel.playSound(null, this.blockPosition(), ModCinematicSounds.SPIEGEL_CORE_SHATTER.get(), SoundSource.HOSTILE, 2.2f, 0.95f);
             clearLinkedConstructs(serverLevel);
 
             if (this.pedestalPos != null) {
@@ -447,6 +576,7 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
 
     @Override
     public void remove(RemovalReason reason) {
+        this.bossEvent.removeAllPlayers();
         SpiegelEvents.unregisterCore(this.level(), this.getId());
         super.remove(reason);
     }
@@ -479,7 +609,7 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
 
     @Override
     protected SoundEvent getDeathSound() {
-        return SoundEvents.GLASS_BREAK;
+        return ModCinematicSounds.SPIEGEL_CORE_SHATTER.get();
     }
 
     @Override
@@ -498,11 +628,18 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
         }
         tag.putBoolean("InitialEchoSpawned", this.initialEchoSpawned);
         tag.putInt("ExposedTicks", getExposedTicks());
+        tag.putInt("LastBlindspotWindowId", this.lastBlindspotWindowId);
+        tag.putFloat("DamageTakenInCurrentBlindspot", this.damageTakenInCurrentBlindspot);
         ListTag clonesTag = new ListTag();
         for (UUID id : this.linkedCloneUuids) {
             clonesTag.add(NbtUtils.createUUID(id));
         }
         tag.put("LinkedClones", clonesTag);
+        ListTag participantsTag = new ListTag();
+        for (UUID id : this.participatingPlayers) {
+            participantsTag.add(NbtUtils.createUUID(id));
+        }
+        tag.put("ParticipatingPlayers", participantsTag);
     }
 
     @Override
@@ -515,11 +652,21 @@ public class SpiegelCoreEntity extends Mob implements Enemy {
         this.frierenEchoUuid = tag.hasUUID("FrierenEchoUuid") ? tag.getUUID("FrierenEchoUuid") : null;
         this.initialEchoSpawned = tag.getBoolean("InitialEchoSpawned");
         this.entityData.set(DATA_EXPOSED_TICKS, Math.max(0, tag.getInt("ExposedTicks")));
+        this.lastBlindspotWindowId = tag.contains("LastBlindspotWindowId") ? tag.getInt("LastBlindspotWindowId") : -1;
+        float savedBlindspotDmg = tag.getFloat("DamageTakenInCurrentBlindspot");
+        this.damageTakenInCurrentBlindspot = Float.isFinite(savedBlindspotDmg) ? Math.max(0.0f, savedBlindspotDmg) : 0.0f;
         this.linkedCloneUuids.clear();
         if (tag.contains("LinkedClones", Tag.TAG_LIST)) {
             ListTag clonesTag = tag.getList("LinkedClones", Tag.TAG_INT_ARRAY);
             for (int i = 0; i < clonesTag.size(); i++) {
                 this.linkedCloneUuids.add(NbtUtils.loadUUID(clonesTag.get(i)));
+            }
+        }
+        this.participatingPlayers.clear();
+        if (tag.contains("ParticipatingPlayers", Tag.TAG_LIST)) {
+            ListTag participantsTag = tag.getList("ParticipatingPlayers", Tag.TAG_INT_ARRAY);
+            for (int i = 0; i < participantsTag.size(); i++) {
+                this.participatingPlayers.add(NbtUtils.loadUUID(participantsTag.get(i)));
             }
         }
     }

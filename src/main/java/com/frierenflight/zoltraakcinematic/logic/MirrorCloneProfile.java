@@ -50,7 +50,9 @@ public final class MirrorCloneProfile {
             "zoltraak_cinematic:gargantua",
             "zoltraak_cinematic:explosion",
             "zoltraak_cinematic:flight",
-            "zoltraak_cinematic:mirror_clone"
+            "zoltraak_cinematic:mirror_clone",
+            "zoltraak_cinematic:convergent_zoltraak",
+            "zoltraak_cinematic:corrupted_convergent_zoltraak"
     );
 
     public static final int DEFAULT_MAX_COPIED_SPELLS = 6;

@@ -20,6 +20,12 @@ float ign(vec2 fragCoord) {
     return fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
 }
 
+float hash13(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
 vec3 hash33(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yxz + 33.33);
@@ -31,14 +37,14 @@ float snoise3(vec3 p) {
     vec3 f = fract(p);
     vec3 u = f * f * (3.0 - 2.0 * f);
 
-    float n000 = hash33(i + vec3(0.0, 0.0, 0.0)).x;
-    float n100 = hash33(i + vec3(1.0, 0.0, 0.0)).x;
-    float n010 = hash33(i + vec3(0.0, 1.0, 0.0)).x;
-    float n110 = hash33(i + vec3(1.0, 1.0, 0.0)).x;
-    float n001 = hash33(i + vec3(0.0, 0.0, 1.0)).x;
-    float n101 = hash33(i + vec3(1.0, 0.0, 1.0)).x;
-    float n011 = hash33(i + vec3(0.0, 1.0, 1.0)).x;
-    float n111 = hash33(i + vec3(1.0, 1.0, 1.0)).x;
+    float n000 = hash13(i);
+    float n100 = hash13(i + vec3(1.0, 0.0, 0.0));
+    float n010 = hash13(i + vec3(0.0, 1.0, 0.0));
+    float n110 = hash13(i + vec3(1.0, 1.0, 0.0));
+    float n001 = hash13(i + vec3(0.0, 0.0, 1.0));
+    float n101 = hash13(i + vec3(1.0, 0.0, 1.0));
+    float n011 = hash13(i + vec3(0.0, 1.0, 1.0));
+    float n111 = hash13(i + vec3(1.0, 1.0, 1.0));
 
     float nx00 = mix(n000, n100, u.x);
     float nx10 = mix(n010, n110, u.x);
@@ -82,28 +88,21 @@ float evalPyroBillow(vec3 p) {
     return clamp(w1 * 0.72 + d2 * 0.28, 0.0, 1.0);
 }
 
-// 0-Hash analytic SDF for Zoltraak impact crown + rolling toroidal ground base surge
-float evalZoltraakBaseSdf(vec3 p, float progress, float grow, out float crownY) {
-    crownY = mix(-0.14, 0.24, smoothstep(0.06, 0.88, progress));
-    float radXZ = mix(0.32, 0.62, grow);
-    float radY = mix(0.30, 0.42, grow) * (1.0 - 0.16 * smoothstep(0.35, 0.95, progress));
+// 0-Hash analytic SDF for Zoltraak impact crown + rolling toroidal ground base surge (loop-invariant params hoisted)
+float evalZoltraakBaseSdf(vec3 p, float crownY, float radXZ, float radY, float minCrownRad, vec2 surgeParams) {
     vec3 cp = p - vec3(0.0, crownY, 0.0);
-    float dCrown = (length(vec3(cp.x / radXZ, cp.y / radY, cp.z / radXZ)) - 1.0) * min(radXZ, radY);
-
-    // Rolling toroidal impact base surge hugging the strike surface
-    float surgeR = mix(0.20, 0.64, grow);
-    float surgeTube = mix(0.11, 0.155, smoothstep(0.0, 0.35, progress)) * (1.0 - 0.34 * smoothstep(0.62, 1.0, progress));
-    float dSurge = sdTorus(p - vec3(0.0, -0.30, 0.0), vec2(surgeR, surgeTube));
-
+    float dCrown = (length(vec3(cp.x / radXZ, cp.y / radY, cp.z / radXZ)) - 1.0) * minCrownRad;
+    float dSurge = sdTorus(p - vec3(0.0, -0.30, 0.0), surgeParams);
     return smin(dCrown, dSurge, 0.14);
 }
 
 // Evaluates volumetric billow density & plasma crevice heat ONLY when inside the SDF skin envelope
 float evalPyroSkin(
-    vec3 p, float sdfBase, float crownY, float progress, float grow, float seedShift, float sec,
+    vec3 p, float rBound, float sdfBase, float crownY, float dispAmp, float qScale, float seedShift,
+    float ph0, float ph1, float phBlend, float invStdFactor,
+    float erodeCut, float erodeBlend, float coreScale, float coreHeatAmp, float fissureAmp, float flashAmp,
     out float heat, out float billow
 ) {
-    float rBound = length(p);
     float rXZ = length(p.xz);
     vec2 radDirXZ = vec2(1.0, 0.0);
     if (rXZ > 1.0e-5) {
@@ -111,20 +110,15 @@ float evalPyroSkin(
     }
     float axisSafe = smoothstep(0.02, 0.16, rXZ);
 
-    // 2-phase variance-preserved outward/buoyant curl advection (sec * 0.50 -> exact 120 integer cycles per 240s wrap)
-    float flowClock = progress * 1.40 + sec * 0.50;
-    float ph0 = fract(flowClock);
-    float ph1 = fract(flowClock + 0.5);
-    float phBlend = abs(ph0 * 2.0 - 1.0);
-
-    float surgeNorm = (p.y + 0.30) / 0.20;
+    float surgeNorm = (p.y + 0.30) * 5.0;
     float surgeWeight = exp(-surgeNorm * surgeNorm) * smoothstep(0.12, 0.34, rXZ);
     float crownWeight = clamp(1.0 - surgeWeight, 0.0, 1.0);
 
-    vec3 adv0 = vec3(radDirXZ * (-ph0 * 0.24 * axisSafe * surgeWeight), -ph0 * (0.38 * crownWeight + 0.08 * surgeWeight));
-    vec3 adv1 = vec3(radDirXZ * (-ph1 * 0.24 * axisSafe * surgeWeight), -ph1 * (0.38 * crownWeight + 0.08 * surgeWeight));
+    vec2 radStep = radDirXZ * (-0.24 * axisSafe * surgeWeight);
+    float yStep = -(0.38 * crownWeight + 0.08 * surgeWeight);
+    vec3 adv0 = vec3(radStep * ph0, yStep * ph0);
+    vec3 adv1 = vec3(radStep * ph1, yStep * ph1);
 
-    float qScale = 3.55 - 0.65 * progress;
     vec3 q0 = (p + adv0) * qScale + vec3(seedShift);
     vec3 q1 = (p + adv1) * qScale + vec3(seedShift) + vec3(13.7, 7.3, 19.1);
     vec3 warp0 = sin(q0.yzx * 1.15 + vec3(0.0, 2.094, 4.189)) * 0.24;
@@ -132,28 +126,34 @@ float evalPyroSkin(
 
     float f0 = evalPyroBillow(q0 + warp0);
     float f1 = evalPyroBillow(q1 + warp1);
-    float w0 = 1.0 - phBlend;
-    float invStd = inversesqrt(max(w0 * w0 + phBlend * phBlend, 0.5));
-    float f = clamp(0.5 + (mix(f0, f1, phBlend) - 0.5) * mix(1.0, invStd, 0.72), 0.0, 1.0);
+    float f = clamp(0.5 + (mix(f0, f1, phBlend) - 0.5) * invStdFactor, 0.0, 1.0);
     float lobe = smoothstep(0.14, 0.82, f);
 
     // Sculpted cauliflower knuckles protrude cleanly while pinched crevices expose internal plasma glow
-    float displacedSdf = sdfBase - (lobe - 0.38) * mix(0.20, 0.28, grow);
+    float displacedSdf = sdfBase - (lobe - 0.38) * dispAmp;
     float boundSoft = 1.0 - smoothstep(0.76, 0.96, rBound);
     float baseDensity = (1.0 - smoothstep(-0.08, 0.11, displacedSdf)) * boundSoft;
+    if (baseDensity <= 0.004) {
+        heat = 0.0;
+        billow = lobe;
+        return 0.0;
+    }
 
     // Clean late-stage turbulent dissolution
-    float erodeCut = smoothstep(0.46, 0.98, progress) * 0.68;
     float erodeMask = smoothstep(erodeCut * 0.60, erodeCut + 0.28, f);
-    float density = baseDensity * mix(1.0, erodeMask, smoothstep(0.44, 0.80, progress));
+    float density = baseDensity * mix(1.0, erodeMask, erodeBlend);
+    if (density <= 0.014) {
+        heat = 0.0;
+        billow = lobe;
+        return density;
+    }
 
     // Incandescent core & pinched Voronoi crevices exposing blazing mana energy inside cel-shaded smoke folds
     float crevice = pow(max(1.0 - lobe, 1.0e-5), 2.35);
     float distCore = length(p - vec3(0.0, crownY * 0.55, 0.0));
-    float coreScale = max(0.14, mix(0.42, 0.18, progress));
-    float coreHeat = exp(-pow(max(distCore / coreScale, 1.0e-5), 1.90)) * (1.35 - 0.92 * progress);
-    float fissureHeat = crevice * (1.0 - smoothstep(-0.12, 0.06, displacedSdf)) * (1.88 - 1.32 * progress);
-    float flashBurst = exp(-progress * 9.0) * 1.90 * (1.0 - smoothstep(-0.05, 0.14, displacedSdf));
+    float coreHeat = exp(-pow(max(distCore / coreScale, 1.0e-5), 1.90)) * coreHeatAmp;
+    float fissureHeat = crevice * (1.0 - smoothstep(-0.12, 0.06, displacedSdf)) * fissureAmp;
+    float flashBurst = flashAmp * (1.0 - smoothstep(-0.05, 0.14, displacedSdf));
 
     heat = clamp(coreHeat + fissureHeat + flashBurst, 0.0, 2.4);
     billow = lobe;
@@ -181,7 +181,8 @@ void main() {
     float tEnt = 0.0;
 
     if (isInside) {
-        if (gl_FrontFacing) discard;
+        // Hardware CULL + inside-flipped sphere winding passes only the inner far shell (gl_FrontFacing == true)
+        if (!gl_FrontFacing) discard;
         vec3 pExit = pUnit;
         float distNorm = clamp(length(vViewPos) / boundR, 0.01, 3.0);
         vec3 pCam = pExit - rd * distNorm;
@@ -227,19 +228,46 @@ void main() {
     float cosTheta = dot(rd, lightDir);
     float hgPhase = 0.78 + 0.38 * (0.55 / pow(max(1.30 - 1.05 * cosTheta, 0.16), 1.5));
 
+    // Hoist all loop-invariant SDF, advection, erosion & heat parameters out of the 26-step raymarch loop
+    float crownY = mix(-0.14, 0.24, smoothstep(0.06, 0.88, progress));
+    float radXZ = mix(0.32, 0.62, grow);
+    float radY = mix(0.30, 0.42, grow) * (1.0 - 0.16 * smoothstep(0.35, 0.95, progress));
+    float minCrownRad = min(radXZ, radY);
+    float surgeR = mix(0.20, 0.64, grow);
+    float surgeTube = mix(0.11, 0.155, smoothstep(0.0, 0.35, progress)) * (1.0 - 0.34 * smoothstep(0.62, 1.0, progress));
+    vec2 surgeParams = vec2(surgeR, surgeTube);
+
+    float flowClock = progress * 1.40 + sec * 0.50;
+    float ph0 = fract(flowClock);
+    float ph1 = fract(flowClock + 0.5);
+    float phBlend = abs(ph0 * 2.0 - 1.0);
+    float w0 = 1.0 - phBlend;
+    float invStdFactor = mix(1.0, inversesqrt(max(w0 * w0 + phBlend * phBlend, 0.5)), 0.72);
+    float dispAmp = mix(0.20, 0.28, grow);
+    float qScale = 3.55 - 0.65 * progress;
+    float erodeCut = smoothstep(0.46, 0.98, progress) * 0.68;
+    float erodeBlend = smoothstep(0.44, 0.80, progress);
+    float coreScale = max(0.14, mix(0.42, 0.18, progress));
+    float coreHeatAmp = 1.35 - 0.92 * progress;
+    float fissureAmp = 1.88 - 1.32 * progress;
+    float flashAmp = exp(-progress * 9.0) * 1.90;
+    float internalDecay = 1.28 - 0.86 * progress;
+    float rimFade = 1.0 - smoothstep(0.55, 0.96, progress);
+    vec3 lightStep = lightDir * 0.12;
+
     vec4 sum = vec4(0.0);
 
     for (int i = 0; i < MAX_ITERS; i++) {
         if (sum.a > 0.96 || travel >= maxTravel) break;
         vec3 p = pStart + rd * travel;
 
-        if (length(p) > 0.96) {
+        float rBound = length(p);
+        if (rBound > 0.96) {
             travel += fineStep * 1.5;
             continue;
         }
 
-        float crownY;
-        float sdfBase = evalZoltraakBaseSdf(p, progress, grow, crownY);
+        float sdfBase = evalZoltraakBaseSdf(p, crownY, radXZ, radY, minCrownRad, surgeParams);
 
         // Conservative 0-hash empty-space leap
         if (sdfBase > 0.28) {
@@ -248,12 +276,16 @@ void main() {
         }
 
         float heat, billow;
-        float den = evalPyroSkin(p, sdfBase, crownY, progress, grow, seedShift, sec, heat, billow);
+        float den = evalPyroSkin(
+            p, rBound, sdfBase, crownY, dispAmp, qScale, seedShift,
+            ph0, ph1, phBlend, invStdFactor,
+            erodeCut, erodeBlend, coreScale, coreHeatAmp, fissureAmp, flashAmp,
+            heat, billow
+        );
 
         if (den > 0.014) {
             // 0-Hash directional SDF self-shadowing + cauliflower knuckle relief
-            float dummyCrownY;
-            float sdfLit = evalZoltraakBaseSdf(p + lightDir * 0.12, progress, grow, dummyCrownY);
+            float sdfLit = evalZoltraakBaseSdf(p + lightStep, crownY, radXZ, radY, minCrownRad, surgeParams);
             float macroShadow = clamp((sdfLit - sdfBase) * 4.4, -0.36, 0.56);
             float knuckleLit = (billow - 0.42) * 0.56;
             float rawShadow = clamp(0.38 + macroShadow + knuckleLit + clamp(p.y * 0.38 + 0.14, -0.12, 0.40), 0.06, 1.28);
@@ -261,8 +293,8 @@ void main() {
             // Studio MADHOUSE 3-Band Volumetric Cel-Shading
             float bandMid = smoothstep(0.24, 0.36, rawShadow);
             float bandTop = smoothstep(0.64, 0.78, rawShadow);
-            float internalLit = clamp(exp(-length(p) * 2.1) * (1.28 - 0.86 * progress), 0.0, 1.0);
-            float rimEdge = smoothstep(0.0, 0.20, sdfBase + 0.08) * (1.0 - smoothstep(0.55, 0.96, progress));
+            float internalLit = clamp(exp(-rBound * 2.1) * internalDecay, 0.0, 1.0);
+            float rimEdge = smoothstep(0.0, 0.20, sdfBase + 0.08) * rimFade;
 
             vec3 sampleRgb;
             if (isBlack) {

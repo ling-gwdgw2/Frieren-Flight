@@ -12,6 +12,26 @@ public interface IZoltraakVisualEntity {
    default int chargeTicks() {
       return mode().charge;
    }
+   /** {@code < 0.0f} for legacy fixed-charge beams; {@code [0.0..1.0]} for Convergent charged shots. */
+   default float chargeRatio() {
+      return -1.0f;
+   }
+   /** {@code true} when a persistent {@code ZoltraakChargeCircleEntity} already renders the casting circle. */
+   default boolean skipMagicCircle() {
+      return false;
+   }
+   /** Visual post-fire animation time stretch ({@code 1.0f} for legacy beams, {@code 0.88..1.85} for Convergent shots). */
+   default float beamDurationScale() {
+      return 1.0f;
+   }
+   /** Impact VFX scale multiplier (pyroclast, supersonic dome, Mach collar, crater scorch). */
+   default float impactScale() {
+      return scale();
+   }
+   /** Impact VFX duration in ticks. */
+   default float impactDuration() {
+      return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeZoltraakImpactDuration(mode() == ZoltraakMode.LARGE);
+   }
    Vec3 visualOrigin(float partial);
    Vec3 visualDirection(float partial);
    Vec3 getPosition(float partial);

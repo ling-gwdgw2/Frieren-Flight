@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.EnderDragonPart;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Spell damage utility handling rapid invulnerability-frame bypass, multipart resolution, and magic resistance scaling.
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.player.Player;
 public final class ZoltraakDamage {
 
     private static final ThreadLocal<Boolean> BYPASS_BARRIER = ThreadLocal.withInitial(() -> false);
+    private static final ThreadLocal<Vec3> DAMAGE_ORIGIN_OVERRIDE = new ThreadLocal<>();
 
     public static void runBypassingBarriers(Runnable action) {
         boolean prev = BYPASS_BARRIER.get();
@@ -32,6 +34,32 @@ public final class ZoltraakDamage {
 
     public static boolean isBypassingBarriers() {
         return BYPASS_BARRIER.get();
+    }
+
+    /**
+     * Temporarily overrides the geometric attack origin inspected by {@code DefenseBarrierInterceptor}
+     * (for example, radial impact splash originating at the impact crater rather than the caster).
+     */
+    public static void runWithOrigin(Vec3 origin, Runnable action) {
+        Vec3 prev = DAMAGE_ORIGIN_OVERRIDE.get();
+        if (origin != null) {
+            DAMAGE_ORIGIN_OVERRIDE.set(origin);
+        } else {
+            DAMAGE_ORIGIN_OVERRIDE.remove();
+        }
+        try {
+            action.run();
+        } finally {
+            if (prev != null) {
+                DAMAGE_ORIGIN_OVERRIDE.set(prev);
+            } else {
+                DAMAGE_ORIGIN_OVERRIDE.remove();
+            }
+        }
+    }
+
+    public static Vec3 getDamageOriginOverride() {
+        return DAMAGE_ORIGIN_OVERRIDE.get();
     }
 
     /**

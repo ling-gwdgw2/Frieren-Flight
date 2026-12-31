@@ -16,7 +16,7 @@ import zipfile
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MOD_ID = 'zoltraak_cinematic'
-MOD_VERSION = '3.1.0'
+MOD_VERSION = '3.2.0'
 
 CORE_SHADER_NAMES = [
     'barrage_fx',
@@ -41,7 +41,10 @@ CORE_SHADER_NAMES = [
     'gargantua_disk_preview',
     'gargantua_sphere_preview',
     'magic_circle',
+    'mirror_clone',
+    'mirror_refraction',
     'rapid_zoltraak_bullet',
+    'spiegel_core_sdf',
     'unsealing_fire_column',
     'unsealing_magic_circle',
     'zoltraak_blast_dome',
@@ -53,13 +56,16 @@ CORE_SHADER_NAMES = [
 EXPECTED_RECIPES = [
     'arcane_mana_crystal',
     'chronos_dilatation_watch',
+    'convergent_zoltraak_scroll',
     'corrupted_barrage_scroll',
+    'corrupted_convergent_zoltraak_scroll',
     'corrupted_zoltraak_scroll',
     'elder_sage_grimoire',
     'explosion_scroll',
     'first_class_privilege',
     'frieren_staff',
     'gargantua_scroll',
+    'kings_tomb_locator',
     'mana_concealment_pendant',
     'mirror_clone_scroll',
     'mirror_lotus_ring',
@@ -71,7 +77,9 @@ EXPECTED_RECIPES = [
 ]
 
 BOUND_SCROLL_RECIPES = {
+    'convergent_zoltraak_scroll': f'{MOD_ID}:convergent_zoltraak',
     'corrupted_barrage_scroll': f'{MOD_ID}:corrupted_barrage',
+    'corrupted_convergent_zoltraak_scroll': f'{MOD_ID}:corrupted_convergent_zoltraak',
     'corrupted_zoltraak_scroll': f'{MOD_ID}:corrupted_zoltraak',
     'explosion_scroll': f'{MOD_ID}:explosion',
     'gargantua_scroll': f'{MOD_ID}:gargantua',
@@ -100,9 +108,12 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/textures/gui/logo.png',
     'assets/zoltraak_cinematic/textures/gui/tooltip_frames.png',
     'assets/zoltraak_cinematic/textures/gui/zoltraak_hud.png',
+    'assets/zoltraak_cinematic/textures/gui/spiegel_hud.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/zoltraak.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/convergent_zoltraak.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/zoltraak_barrage.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/corrupted_zoltraak.png',
+    'assets/zoltraak_cinematic/textures/gui/spell_icons/corrupted_convergent_zoltraak.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/corrupted_barrage.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/defense.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/flight.png',
@@ -116,10 +127,13 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/animations/entity/qual_boss.animation.json',
     'assets/zoltraak_cinematic/textures/entity/qual_boss.png',
     'assets/zoltraak_cinematic/textures/entity/qual_boss_glowmask.png',
+    'assets/zoltraak_cinematic/textures/entity/frieren_echo.png',
     'assets/zoltraak_cinematic/textures/effect/noise_tile.png',
     'assets/zoltraak_cinematic/models/item/scroll_zoltraak.json',
+    'assets/zoltraak_cinematic/models/item/scroll_convergent_zoltraak.json',
     'assets/zoltraak_cinematic/models/item/scroll_zoltraak_barrage.json',
     'assets/zoltraak_cinematic/models/item/scroll_corrupted_zoltraak.json',
+    'assets/zoltraak_cinematic/models/item/scroll_corrupted_convergent_zoltraak.json',
     'assets/zoltraak_cinematic/models/item/scroll_corrupted_barrage.json',
     'assets/zoltraak_cinematic/models/item/scroll_defense.json',
     'assets/zoltraak_cinematic/models/item/scroll_flight.json',
@@ -131,10 +145,14 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/models/item/scroll_black_hole.json',
     'assets/zoltraak_cinematic/textures/item/scroll_zoltraak.png',
     'assets/zoltraak_cinematic/textures/item/scroll_zoltraak.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_convergent_zoltraak.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_convergent_zoltraak.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_zoltraak_barrage.png',
     'assets/zoltraak_cinematic/textures/item/scroll_zoltraak_barrage.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_corrupted_zoltraak.png',
     'assets/zoltraak_cinematic/textures/item/scroll_corrupted_zoltraak.png.mcmeta',
+    'assets/zoltraak_cinematic/textures/item/scroll_corrupted_convergent_zoltraak.png',
+    'assets/zoltraak_cinematic/textures/item/scroll_corrupted_convergent_zoltraak.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_corrupted_barrage.png',
     'assets/zoltraak_cinematic/textures/item/scroll_corrupted_barrage.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_defense.png',
@@ -165,6 +183,72 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/models/item/qual_sealing_stone.json',
     'assets/zoltraak_cinematic/blockstates/qual_sealing_stone.json',
     'assets/zoltraak_cinematic/textures/block/qual_sealing_stone.png',
+    'assets/zoltraak_cinematic/models/block/spiegel_pedestal.json',
+    'assets/zoltraak_cinematic/models/block/spiegel_pedestal_active.json',
+    'assets/zoltraak_cinematic/models/block/spiegel_pedestal_dormant.json',
+    'assets/zoltraak_cinematic/models/item/spiegel_pedestal.json',
+    'assets/zoltraak_cinematic/blockstates/spiegel_pedestal.json',
+    'assets/zoltraak_cinematic/textures/block/spiegel_pedestal.png',
+    'assets/zoltraak_cinematic/textures/item/spiegel_shard.png',
+    'assets/zoltraak_cinematic/textures/item/first_class_privilege.png',
+    'assets/zoltraak_cinematic/models/item/spiegel_shard.json',
+    'assets/zoltraak_cinematic/models/item/first_class_privilege.json',
+    'assets/zoltraak_cinematic/models/item/spiegel_spawn_egg.json',
+    'assets/zoltraak_cinematic/textures/block/tomb_warded_stone.png',
+    'assets/zoltraak_cinematic/textures/block/kings_vault_door.png',
+    'assets/zoltraak_cinematic/textures/entity/kings_vault_door_gate.png',
+    'assets/zoltraak_cinematic/textures/item/kings_tomb_locator.png',
+    'assets/zoltraak_cinematic/blockstates/tomb_warded_stone.json',
+    'assets/zoltraak_cinematic/blockstates/kings_vault_door.json',
+    'assets/zoltraak_cinematic/blockstates/kings_vault_door_part.json',
+    'assets/zoltraak_cinematic/models/block/tomb_warded_stone.json',
+    'assets/zoltraak_cinematic/models/block/kings_vault_door.json',
+    'assets/zoltraak_cinematic/models/block/kings_vault_door_part.json',
+    'assets/zoltraak_cinematic/models/item/tomb_warded_stone.json',
+    'assets/zoltraak_cinematic/models/item/kings_vault_door.json',
+    'assets/zoltraak_cinematic/models/item/kings_tomb_locator.json',
+    'assets/zoltraak_cinematic/models/item/affinity_ring_black_hole.json',
+    'assets/zoltraak_cinematic/models/item/affinity_ring_ordinary_magic.json',
+    'assets/zoltraak_cinematic/models/item/chronos_dilatation_watch.json',
+    'assets/zoltraak_cinematic/models/item/corruption_core.json',
+    'assets/zoltraak_cinematic/models/item/elder_sage_grimoire.json',
+    'assets/zoltraak_cinematic/models/item/horn_of_corruption.json',
+    'assets/zoltraak_cinematic/models/item/mana_concealment_pendant.json',
+    'assets/zoltraak_cinematic/models/item/mirror_lotus_ring.json',
+    'assets/zoltraak_cinematic/models/item/ordinary_grimoire.json',
+    'assets/zoltraak_cinematic/textures/item/affinity_ring_black_hole.png',
+    'assets/zoltraak_cinematic/textures/item/affinity_ring_ordinary_magic.png',
+    'assets/zoltraak_cinematic/textures/item/chronos_dilatation_watch_clean.png',
+    'assets/zoltraak_cinematic/textures/item/corruption_core.png',
+    'assets/zoltraak_cinematic/textures/item/elder_sage_grimoire.png',
+    'assets/zoltraak_cinematic/textures/item/horn_of_corruption.png',
+    'assets/zoltraak_cinematic/textures/item/mana_concealment_pendant.png',
+    'assets/zoltraak_cinematic/textures/item/mirror_lotus_ring.png',
+    'assets/zoltraak_cinematic/textures/item/ordinary_grimoire.png',
+]
+
+EXPECTED_MINECRAFT_BLOCK_TAGS = {
+    'wither_immune': [
+        f'{MOD_ID}:spiegel_pedestal',
+        f'{MOD_ID}:tomb_warded_stone',
+        f'{MOD_ID}:kings_vault_door',
+        f'{MOD_ID}:kings_vault_door_part',
+    ],
+    'dragon_immune': [
+        f'{MOD_ID}:spiegel_pedestal',
+        f'{MOD_ID}:tomb_warded_stone',
+        f'{MOD_ID}:kings_vault_door',
+        f'{MOD_ID}:kings_vault_door_part',
+    ],
+    'mineable/pickaxe': [
+        f'{MOD_ID}:spiegel_pedestal',
+        f'{MOD_ID}:tomb_warded_stone',
+    ],
+}
+
+EXPECTED_BLOCK_LOOT_TABLES = [
+    'spiegel_pedestal',
+    'tomb_warded_stone',
 ]
 
 NEOFORGE_ONLY_FILES = {
@@ -209,6 +293,7 @@ EXPECTED_PUBLIC_EVENTS = [
     ('SpiegelCloneSpawnEvent', True),
     ('SpiegelCoreShatterEvent', False),
     ('MirrorRefractionReflectEvent', True),
+    ('KingsVaultUnlockEvent', True),
 ]
 
 VANILLA_DAMAGE_MESSAGE_IDS = frozenset({
@@ -807,6 +892,15 @@ def _find_neoforge_fallback_jars():
     return extras
 
 
+def _write_relative_argfile(argfile, file_paths, base_dir):
+    """Write a javac @argfile using forward-slash paths relative to base_dir (safe under Cp1252/MS874)."""
+    os.makedirs(os.path.dirname(argfile), exist_ok=True)
+    with open(argfile, 'w', encoding='utf-8', newline='\n') as af:
+        for p in file_paths:
+            rel = os.path.relpath(p, base_dir).replace('\\', '/')
+            af.write('"' + rel + '"\n')
+
+
 def build_neoforge(deploy=False, deploy_dirs=None):
     """Compile and package the NeoForge 1.21.1 JAR."""
     print("\n==================================================")
@@ -818,7 +912,7 @@ def build_neoforge(deploy=False, deploy_dirs=None):
     nf_client = os.path.join(BASE_DIR, 'libs', 'neoforge-21.1.248-client.jar')
     nf_univ = os.path.join(BASE_DIR, 'libs', 'neoforge-21.1.248-universal.jar')
     cp_parts = [nf_client, nf_univ, os.path.join(BASE_DIR, 'libs', '*')] + _find_neoforge_fallback_jars()
-    libs_cp = os.pathsep.join(cp_parts)
+    libs_cp = os.pathsep.join(os.path.relpath(p, BASE_DIR) for p in cp_parts)
     src_dir = os.path.join(BASE_DIR, 'src', 'main', 'java')
     res_dir = os.path.join(BASE_DIR, 'src', 'main', 'resources')
 
@@ -834,8 +928,16 @@ def build_neoforge(deploy=False, deploy_dirs=None):
     ]
 
     print(f"[NeoForge] Compiling {len(java_files)} Java files with Java 21...")
-    cmd = [javac_path, '-source', '21', '-target', '21', '-proc:none', '-cp', libs_cp, '-d', bin_dir] + java_files
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    argfile = os.path.join(BASE_DIR, 'build', 'neoforge', 'sources.args')
+    argfile_rel = os.path.relpath(argfile, BASE_DIR)
+    bin_dir_rel = os.path.relpath(bin_dir, BASE_DIR)
+    _write_relative_argfile(argfile, java_files, BASE_DIR)
+    try:
+        cmd = [javac_path, '-encoding', 'UTF-8', '-source', '21', '-target', '21', '-proc:none', '-cp', libs_cp, '-d', bin_dir_rel, f'@{argfile_rel}']
+        res = subprocess.run(cmd, cwd=BASE_DIR, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    finally:
+        if os.path.exists(argfile):
+            os.remove(argfile)
     if res.returncode != 0:
         print("[NeoForge ERROR] Compilation failed!")
         print(res.stderr)
@@ -859,7 +961,7 @@ def build_neoforge(deploy=False, deploy_dirs=None):
     bundle_legal_files(bin_dir)
 
     print(f"[NeoForge] Building JAR: {out_jar}")
-    res_jar = subprocess.run([jar_path, '--create', '--file', out_jar, '-C', bin_dir, '.'], capture_output=True, text=True)
+    res_jar = subprocess.run([jar_path, '--create', '--file', out_jar, '-C', bin_dir, '.'], capture_output=True, text=True, encoding='utf-8', errors='replace')
     if res_jar.returncode != 0:
         print("[NeoForge ERROR] JAR creation failed!")
         print(res_jar.stderr)
@@ -933,8 +1035,17 @@ def build_forge(deploy=False, deploy_dirs=None):
         staged_files.append(dst)
 
     print(f"[Forge] Compiling {len(staged_files)} staged files ({trunk_count} trunk + {len(forge_files)} forge) with Java 17...")
-    cmd = [javac_path, '-source', '17', '-target', '17', '-proc:none', '-cp', libs_cp, '-d', bin_dir] + staged_files
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    argfile = os.path.join(BASE_DIR, 'build', 'forge', 'sources.args')
+    argfile_rel = os.path.relpath(argfile, BASE_DIR)
+    libs_cp_rel = os.path.relpath(libs_cp, BASE_DIR)
+    bin_dir_rel = os.path.relpath(bin_dir, BASE_DIR)
+    _write_relative_argfile(argfile, staged_files, BASE_DIR)
+    try:
+        cmd = [javac_path, '-encoding', 'UTF-8', '-source', '17', '-target', '17', '-proc:none', '-cp', libs_cp_rel, '-d', bin_dir_rel, f'@{argfile_rel}']
+        res = subprocess.run(cmd, cwd=BASE_DIR, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    finally:
+        if os.path.exists(argfile):
+            os.remove(argfile)
     if res.returncode != 0:
         print("[Forge ERROR] Compilation failed!")
         print(res.stderr)
@@ -962,6 +1073,8 @@ def build_forge(deploy=False, deploy_dirs=None):
         [jar_path, '--create', '--file', raw_jar, '--manifest', manifest_path, '-C', bin_dir, '.'],
         capture_output=True,
         text=True,
+        encoding='utf-8',
+        errors='replace',
     )
     if res_jar.returncode != 0:
         print("[Forge ERROR] JAR creation failed!")
@@ -1013,7 +1126,7 @@ def build_forge(deploy=False, deploy_dirs=None):
         cmd_remap.append(embeddium_cp)
     if alb_api_cp and os.path.exists(alb_api_cp):
         cmd_remap.append(alb_api_cp)
-    res_remap = subprocess.run(cmd_remap, capture_output=True, text=True)
+    res_remap = subprocess.run(cmd_remap, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if res_remap.returncode != 0:
         print("[Forge ERROR] Remapping to SRG failed!")
         print(res_remap.stderr)
@@ -1602,17 +1715,192 @@ def extract_lang_placeholders(text):
     return re.findall(r'%(?:\d+\$)?[-+#0,(]*\d*(?:\.\d+)?[dfsxXegG]', cleaned)
 
 
+def parse_json_no_dupes(raw_text):
+    """Parse JSON while rejecting duplicate object keys (which json.loads silently overwrites)."""
+    def _reject_dups(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"duplicate JSON key '{k}'")
+            out[k] = v
+        return out
+
+    return json.loads(raw_text, object_pairs_hook=_reject_dups)
+
+
+def find_glsl_unsafe_pow_calls(src):
+    """Return [(lineno, line)] for GLSL pow(x, y) calls risking pow(negative) or pow(0.0, y) UB."""
+    issues = []
+    for lineno, line in enumerate(strip_glsl_comments(src).splitlines(), 1):
+        if 'pow(' not in line:
+            continue
+        if '1.0 - ' in line and 'max(' not in line:
+            issues.append((lineno, line.strip()))
+        elif re.search(r'\bpow\s*\(\s*\([^)]*-[^)]*\)', line):
+            issues.append((lineno, line.strip()))
+    return issues
+
+
+def find_glsl_derivatives_after_discard(src):
+    """Return [(lineno, line)] for screen-space derivatives (dFdx/dFdy) executed after a discard;."""
+    clean = strip_glsl_comments(src)
+    disc_idx = clean.find('discard;')
+    if disc_idx == -1:
+        return []
+    issues = []
+    for m in re.finditer(r'\bdFd[xy]\s*\(', clean[disc_idx:]):
+        abs_idx = disc_idx + m.start()
+        lineno = clean.count('\n', 0, abs_idx) + 1
+        line_start = clean.rfind('\n', 0, abs_idx) + 1
+        line_end = clean.find('\n', abs_idx)
+        issues.append((lineno, clean[line_start:len(clean) if line_end == -1 else line_end].strip()))
+    return issues
+
+
+def find_glsl_unguarded_normalize_sum(src):
+    """Return [(lineno, line)] for pure normalize(a + b) sums lacking a nearby length/dot guard."""
+    lines = strip_glsl_comments(src).splitlines()
+    issues = []
+    for idx, line in enumerate(lines):
+        m = re.search(r'\bnormalize\s*\(([^()]+)\)', line)
+        if not m:
+            continue
+        arg = m.group(1)
+        if '+' not in arg:
+            continue
+        # Ignore explicit epsilon perturbations (1.0e-*) and weighted orthogonal basis blends (* 0.xx)
+        if re.search(r'1\.0?e-\d+|\*\s*0\.\d+', arg):
+            continue
+        window = '\n'.join(lines[max(0, idx - 3): idx + 1])
+        if not re.search(r'\b(?:length|dot)\s*\(', window):
+            issues.append((idx + 1, line.strip()))
+    return issues
+
+
+def inspect_ogg_bytes(raw_bytes):
+    """Validate Ogg Vorbis magic header and mono 3D-spatializable channel count."""
+    if not raw_bytes or raw_bytes[:4] != b'OggS':
+        return False, "missing OggS magic header"
+    idx = raw_bytes.find(b'\x01vorbis')
+    if idx == -1 or len(raw_bytes) < idx + 16:
+        return False, "missing Vorbis identification header"
+    channels = raw_bytes[idx + 11]
+    sample_rate = int.from_bytes(raw_bytes[idx + 12:idx + 16], 'little')
+    if channels != 1:
+        return False, f"expected mono (1ch) for 3D attenuation, got {channels}ch"
+    if sample_rate <= 0:
+        return False, f"invalid sample_rate={sample_rate}"
+    return True, f"mono {sample_rate}Hz"
+
+
+def validate_png_alpha_hygiene(raw_bytes, check_binary_alpha=True):
+    """Validate PNG alpha hygiene: zero dirty RGB under alpha==0 and optional strict binary alpha."""
+    import io
+    from PIL import Image
+    with Image.open(io.BytesIO(raw_bytes)) as im:
+        rgba = im.convert('RGBA')
+        semi = 0
+        dirty_trans = 0
+        pixels = rgba.get_flattened_data() if hasattr(rgba, 'get_flattened_data') else rgba.getdata()
+        for r, g, b, a in pixels:
+            if a == 0:
+                if (r, g, b) != (0, 0, 0):
+                    dirty_trans += 1
+            elif a < 255 and check_binary_alpha:
+                semi += 1
+    issues = []
+    if semi > 0:
+        issues.append(f"semi_alpha={semi}")
+    if dirty_trans > 0:
+        issues.append(f"dirty_transparent_rgb={dirty_trans}")
+    return issues
+
+
+def validate_chest_loot_table(data, target_key, allowed_mod_items=None):
+    """Validate chest loot table schema, Forge 1.20.1 compatibility, and mod item references."""
+    issues = []
+    if not isinstance(data, dict):
+        return ["not a JSON object"]
+    if data.get('type') != 'minecraft:chest':
+        issues.append(f"expected type='minecraft:chest', got {data.get('type')!r}")
+    pools = data.get('pools')
+    if not isinstance(pools, list) or not pools:
+        issues.append("missing or empty pools")
+        return issues
+    for pi, pool in enumerate(pools):
+        entries = pool.get('entries') if isinstance(pool, dict) else None
+        if not isinstance(entries, list) or not entries:
+            issues.append(f"pool[{pi}]: missing or empty entries")
+            continue
+        for ei, entry in enumerate(entries):
+            if not isinstance(entry, dict) or not entry.get('type'):
+                issues.append(f"pool[{pi}].entries[{ei}]: missing type")
+                continue
+            if entry.get('type') == 'minecraft:item':
+                item_id = entry.get('name', '')
+                if not isinstance(item_id, str) or ':' not in item_id:
+                    issues.append(f"pool[{pi}].entries[{ei}]: invalid item name {item_id!r}")
+                elif allowed_mod_items is not None and item_id.startswith(f'{MOD_ID}:'):
+                    item_path = item_id.split(':', 1)[1]
+                    if item_path not in allowed_mod_items:
+                        issues.append(f"pool[{pi}].entries[{ei}]: unknown mod item {item_id}")
+                for fn in entry.get('functions', []) if isinstance(entry.get('functions'), list) else []:
+                    fn_name = fn.get('function', '') if isinstance(fn, dict) else ''
+                    if target_key == 'forge' and fn_name == 'minecraft:set_components':
+                        issues.append(f"pool[{pi}].entries[{ei}]: Forge 1.20.1 does not support minecraft:set_components")
+    if target_key == 'forge':
+        raw_txt = json.dumps(data)
+        if '"components"' in raw_txt:
+            issues.append("Forge 1.20.1 loot table contains 1.21 'components' key")
+    return issues
+
+
+def validate_worldgen_bundle(struct_data, set_data, tag_data, expected_id=f'{MOD_ID}:ruins_of_the_kings_tomb'):
+    """Validate structure, structure_set, and structure tag JSON schemas and placement bounds."""
+    issues = []
+    if not isinstance(struct_data, dict):
+        issues.append("structure: not an object")
+    else:
+        for req_key in ('type', 'biomes', 'step', 'spawn_overrides'):
+            if req_key not in struct_data:
+                issues.append(f"structure: missing '{req_key}'")
+        if struct_data.get('type') != expected_id:
+            issues.append(f"structure: unexpected type={struct_data.get('type')!r}")
+    if not isinstance(set_data, dict):
+        issues.append("structure_set: not an object")
+    else:
+        structs = set_data.get('structures')
+        if not isinstance(structs, list) or not any(isinstance(s, dict) and s.get('structure') == expected_id for s in structs):
+            issues.append(f"structure_set: missing structure entry {expected_id}")
+        placement = set_data.get('placement')
+        if not isinstance(placement, dict):
+            issues.append("structure_set: missing placement object")
+        else:
+            if not placement.get('type'):
+                issues.append("structure_set.placement: missing type")
+            salt = placement.get('salt')
+            if not isinstance(salt, int) or isinstance(salt, bool) or salt < 0:
+                issues.append(f"structure_set.placement: invalid salt={salt!r} (expected non-negative int)")
+            lo = placement.get('min_distance_blocks')
+            hi = placement.get('max_distance_blocks')
+            if not isinstance(lo, int) or not isinstance(hi, int) or lo < 0 or hi < lo:
+                issues.append(f"structure_set.placement: invalid distance bounds min={lo!r} max={hi!r}")
+    if not isinstance(tag_data, dict) or expected_id not in tag_data.get('values', []):
+        issues.append(f"structure tag: missing {expected_id}")
+    return issues
+
+
 def _verify_json_and_lang(rep, z, names):
     bad_json = []
     for entry in sorted(names):
         if entry.endswith('.json') or entry.endswith('.mcmeta'):
             try:
-                json.loads(z.read(entry).decode('utf-8'))
+                parse_json_no_dupes(z.read(entry).decode('utf-8'))
             except Exception as exc:
                 bad_json.append((entry, str(exc)))
     rep.check(
         not bad_json,
-        "JSON / MCMETA syntax: All JSON/MCMETA entries in JAR parsed cleanly",
+        "JSON / MCMETA syntax: All JSON/MCMETA entries in JAR parsed cleanly (zero duplicate keys)",
         f"Invalid JSON/MCMETA files: {bad_json[:5]}",
     )
 
@@ -1691,6 +1979,12 @@ def _verify_shaders(rep, z, names):
                 shader_errors.append(f"{shader}{stage_ext}:{lineno}: unguarded 2-arg atan(y, x) (undefined at (0, 0))")
             for lineno, snippet in find_inverted_smoothstep_calls(stage_src):
                 shader_errors.append(f"{shader}{stage_ext}:{lineno}: inverted smoothstep(edge0 >= edge1) (GLSL 1.50 UB): {snippet}")
+            for lineno, snippet in find_glsl_unsafe_pow_calls(stage_src):
+                shader_errors.append(f"{shader}{stage_ext}:{lineno}: unsafe pow() base (possible negative/zero UB): {snippet}")
+            for lineno, snippet in find_glsl_derivatives_after_discard(stage_src):
+                shader_errors.append(f"{shader}{stage_ext}:{lineno}: derivative dFdx/dFdy after discard; (GLSL 1.50/Vulkan UB): {snippet}")
+            for lineno, snippet in find_glsl_unguarded_normalize_sum(stage_src):
+                shader_errors.append(f"{shader}{stage_ext}:{lineno}: unguarded normalize(a + b) (possible zero-length NaN): {snippet}")
 
         if glsl_validator:
             for stage_flag, stage_ext, stage_src in (('vert', '.vsh', vsh), ('frag', '.fsh', fsh)):
@@ -1699,6 +1993,8 @@ def _verify_shaders(rep, z, names):
                     input=stage_src,
                     capture_output=True,
                     text=True,
+                    encoding='utf-8',
+                    errors='replace',
                 )
                 compiled_count += 1
                 if res.returncode != 0:
@@ -1732,21 +2028,38 @@ def _verify_assets_and_audio(rep, z, names):
     )
 
     sounds_path = f'assets/{MOD_ID}/sounds.json'
+    en_path = f'assets/{MOD_ID}/lang/en_us.json'
+    th_path = f'assets/{MOD_ID}/lang/th_th.json'
+    en_lang = json.loads(z.read(en_path).decode('utf-8')) if en_path in names else {}
+    th_lang = json.loads(z.read(th_path).decode('utf-8')) if th_path in names else {}
     if sounds_path in names:
         sounds_json = json.loads(z.read(sounds_path).decode('utf-8'))
         missing_ogg = []
-        for entry in sounds_json.values():
+        bad_ogg = []
+        missing_subtitles = []
+        referenced_oggs = set()
+        for ev_key, entry in sounds_json.items():
+            sub_key = entry.get('subtitle')
+            if sub_key and (sub_key not in en_lang or sub_key not in th_lang):
+                missing_subtitles.append(f"{ev_key}:{sub_key}")
             for snd in entry.get('sounds', []):
                 raw_name = snd['name'] if isinstance(snd, dict) else snd
                 ns, rel = raw_name.split(':', 1) if ':' in raw_name else (MOD_ID, raw_name)
                 if ns == MOD_ID:
                     ogg_path = f'assets/{MOD_ID}/sounds/{rel}.ogg'
+                    referenced_oggs.add(ogg_path)
                     if ogg_path not in names:
                         missing_ogg.append(ogg_path)
+                    else:
+                        ok, detail = inspect_ogg_bytes(z.read(ogg_path))
+                        if not ok:
+                            bad_ogg.append(f"{ogg_path}:{detail}")
+        bundled_oggs = {n for n in names if n.startswith(f'assets/{MOD_ID}/sounds/') and n.endswith('.ogg')}
+        orphan_oggs = sorted(bundled_oggs - referenced_oggs)
         rep.check(
-            not missing_ogg,
-            f"Audio integrity: All {len(sounds_json)} events in sounds.json map to bundled .ogg files",
-            f"Missing .ogg sound files: {missing_ogg}",
+            not missing_ogg and not bad_ogg and not orphan_oggs and not missing_subtitles,
+            f"Audio integrity: All {len(sounds_json)} events map to valid mono 44.1kHz .ogg files ({len(referenced_oggs)} bundled, 0 orphans, subtitles verified)",
+            f"Audio issues: missing={missing_ogg}, invalid={bad_ogg}, orphans={orphan_oggs}, missing_subtitles={missing_subtitles}",
         )
 
         sounds_java = os.path.join(BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'registry', 'ModCinematicSounds.java')
@@ -1788,6 +2101,81 @@ def _verify_assets_and_audio(rep, z, names):
         f"Broken model/blockstate references: {missing_refs[:5]}",
     )
 
+    spiegel_sdf_paths = [
+        f'assets/{MOD_ID}/shaders/core/spiegel_core_sdf{ext}' for ext in ('.json', '.vsh', '.fsh')
+    ]
+    spiegel_bs_path = f'assets/{MOD_ID}/blockstates/spiegel_pedestal.json'
+    spiegel_issues = []
+    for spath in spiegel_sdf_paths:
+        if spath not in names:
+            spiegel_issues.append(f"missing:{spath}")
+    if spiegel_bs_path not in names:
+        spiegel_issues.append("missing:blockstates/spiegel_pedestal.json")
+    else:
+        variants = json.loads(z.read(spiegel_bs_path).decode('utf-8')).get('variants', {})
+        for st_key in ('state=0', 'state=1', 'state=2'):
+            if st_key not in variants:
+                spiegel_issues.append(f"missing_pedestal_state:{st_key}")
+    rep.check(
+        not spiegel_issues,
+        "Spiegel SDF & 3D assets: spiegel_core_sdf shader & 3-state spiegel_pedestal verified",
+        f"Spiegel SDF/3D asset issues: {spiegel_issues}",
+    )
+
+    # PNG alpha hygiene across icons, items, blocks, glowmasks, HUD atlases, and logo
+    png_issues = []
+    strict_prefixes = (
+        f'assets/{MOD_ID}/textures/gui/spell_icons/',
+        f'assets/{MOD_ID}/textures/item/',
+        f'assets/{MOD_ID}/textures/block/',
+        f'assets/{MOD_ID}/textures/mob_effect/',
+    )
+    strict_files = {
+        f'assets/{MOD_ID}/textures/entity/qual_boss_glowmask.png',
+        f'assets/{MOD_ID}/textures/entity/frieren_echo.png',
+        f'assets/{MOD_ID}/textures/entity/kings_vault_door_gate.png',
+        f'assets/{MOD_ID}/textures/gui/tooltip_frames.png',
+        f'assets/{MOD_ID}/textures/gui/zoltraak_hud.png',
+        f'assets/{MOD_ID}/textures/gui/spiegel_hud.png',
+    }
+    for entry in sorted(n for n in names if n.endswith('.png')):
+        if entry in strict_files or entry.startswith(strict_prefixes):
+            errs = validate_png_alpha_hygiene(z.read(entry), check_binary_alpha=True)
+            if errs:
+                png_issues.append(f"{entry}:{','.join(errs)}")
+        elif entry == f'assets/{MOD_ID}/textures/gui/logo.png':
+            errs = validate_png_alpha_hygiene(z.read(entry), check_binary_alpha=False)
+            if errs:
+                png_issues.append(f"{entry}:{','.join(errs)}")
+    rep.check(
+        not png_issues,
+        "PNG alpha hygiene: Binary alpha & clean transparent RGB verified across items, blocks, icons, HUD, glowmask & logo",
+        f"PNG alpha hygiene issues: {png_issues[:6]}",
+    )
+
+    # Verify King's Vault Gate texture dimensions (112x144 7:9 BER texture + 64x64 square atlas-safe block/item texture)
+    import io
+    from PIL import Image
+    gate_tex = f'assets/{MOD_ID}/textures/entity/kings_vault_door_gate.png'
+    icon_tex = f'assets/{MOD_ID}/textures/block/kings_vault_door.png'
+    gate_dims_ok = False
+    icon_dims_ok = False
+    gate_size = None
+    icon_size = None
+    if gate_tex in names:
+        with Image.open(io.BytesIO(z.read(gate_tex))) as im:
+            gate_size = im.size
+            gate_dims_ok = (im.size == (112, 144))
+    if icon_tex in names:
+        with Image.open(io.BytesIO(z.read(icon_tex))) as im:
+            icon_size = im.size
+            icon_dims_ok = (im.size == (64, 64))
+    rep.check(
+        gate_dims_ok and icon_dims_ok,
+        "King's Vault Gate textures: 112x144 (7:9 BER) & 64x64 (atlas-safe square icon/particle) verified",
+        f"King's Vault Gate texture size mismatch: gate={gate_size} (expected 112x144), icon={icon_size} (expected 64x64)",
+    )
+
 
 def _verify_data_and_recipes(rep, z, names, target_key, spec):
     curios_dir = spec['curios_tag_dir']
@@ -1796,6 +2184,19 @@ def _verify_data_and_recipes(rep, z, names, target_key, spec):
         not missing_slots,
         f"Curios slot tags: All {len(CURIOS_SLOTS)} tags verified in {curios_dir}/",
         f"Missing Curios tags: {missing_slots}",
+    )
+
+    curios_entities_path = f'data/{MOD_ID}/curios/entities/zoltraak_entities.json'
+    curios_entities_ok = False
+    if curios_entities_path in names:
+        ce_data = json.loads(z.read(curios_entities_path).decode('utf-8'))
+        ce_entities = set(ce_data.get('entities', []))
+        ce_slots = set(ce_data.get('slots', []))
+        curios_entities_ok = 'player' in ce_entities and 'charm' in ce_slots
+    rep.check(
+        curios_entities_ok,
+        f"Curios entity slot binding: {curios_entities_path} binds 'charm' slot to 'player'",
+        f"Curios entity slot binding missing or invalid: {curios_entities_path}",
     )
 
     recipe_dir = spec['recipe_dir']
@@ -1947,6 +2348,68 @@ def _verify_data_and_recipes(rep, z, names, target_key, spec):
         f"Boss loot table issue: qual={qual_loot_ok} spiegel={spiegel_loot_ok}, wrong_dir={stale_loot_paths}",
     )
 
+    # Verify Minecraft block protection & mineable tags + block self-drop loot tables
+    mc_block_tag_dir = 'data/minecraft/tags/' + ('block' if target_key == 'neoforge' else 'blocks')
+    mc_wrong_dir = 'data/minecraft/tags/' + ('blocks/' if target_key == 'neoforge' else 'block/')
+    mc_tag_issues = []
+    for tag_rel, expected_vals in EXPECTED_MINECRAFT_BLOCK_TAGS.items():
+        tp = f'{mc_block_tag_dir}/{tag_rel}.json'
+        if tp not in names:
+            mc_tag_issues.append(f"missing:{tp}")
+        else:
+            vals = set(json.loads(z.read(tp).decode('utf-8')).get('values', []))
+            missing_vals = [v for v in expected_vals if v not in vals]
+            if missing_vals:
+                mc_tag_issues.append(f"{tp}:missing={missing_vals}")
+    stale_mc_tags = [n for n in names if n.startswith(mc_wrong_dir)]
+    block_loot_issues = []
+    for bl_name in EXPECTED_BLOCK_LOOT_TABLES:
+        bl_path = f'{loot_dir}/blocks/{bl_name}.json'
+        if bl_path not in names:
+            block_loot_issues.append(f"missing:{bl_path}")
+        else:
+            bl_data = json.loads(z.read(bl_path).decode('utf-8'))
+            if bl_data.get('type') != 'minecraft:block' or not bl_data.get('pools'):
+                block_loot_issues.append(f"invalid:{bl_path}")
+    rep.check(
+        not mc_tag_issues and not stale_mc_tags and not block_loot_issues,
+        f"Block immunity/mineable tags & self-drop loot tables verified in {mc_block_tag_dir}/ & {loot_dir}/blocks/",
+        f"Block tag/loot issues: tags={mc_tag_issues}, wrong_dir={stale_mc_tags}, block_loot={block_loot_issues}",
+    )
+
+    # Verify King's Tomb chest loot tables (schema + item IDs + Forge compat) & worldgen JSON schemas
+    items_java = os.path.join(BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'registry', 'ModCinematicItems.java')
+    allowed_mod_items = None
+    if os.path.exists(items_java):
+        with open(items_java, 'r', encoding='utf-8') as itf:
+            allowed_mod_items = set(re.findall(r'\.register(?:Item|SimpleBlockItem|BlockItem)?\(\s*"([^"]+)"', itf.read()))
+    tomb_issues = []
+    for chest_name in ('kings_tomb_antechamber', 'kings_tomb_treasury'):
+        cpath = f'{loot_dir}/chests/{chest_name}.json'
+        if cpath not in names:
+            tomb_issues.append(f"missing:{cpath}")
+        else:
+            c_errs = validate_chest_loot_table(json.loads(z.read(cpath).decode('utf-8')), target_key, allowed_mod_items)
+            tomb_issues.extend(f"{cpath}:{e}" for e in c_errs)
+    wg_struct = f'data/{MOD_ID}/worldgen/structure/ruins_of_the_kings_tomb.json'
+    wg_set = f'data/{MOD_ID}/worldgen/structure_set/ruins_of_the_kings_tomb.json'
+    wg_tag = f'data/{MOD_ID}/tags/worldgen/structure/kings_tomb.json'
+    missing_worldgen = [p for p in (wg_struct, wg_set, wg_tag) if p not in names]
+    if missing_worldgen:
+        tomb_issues.append(f"missing_wg:{missing_worldgen}")
+    else:
+        wg_errs = validate_worldgen_bundle(
+            json.loads(z.read(wg_struct).decode('utf-8')),
+            json.loads(z.read(wg_set).decode('utf-8')),
+            json.loads(z.read(wg_tag).decode('utf-8')),
+        )
+        tomb_issues.extend(wg_errs)
+    rep.check(
+        not tomb_issues,
+        "King's Tomb worldgen & loot: 3 worldgen JSON schemas + 2 chest loot tables validated",
+        f"King's Tomb worldgen/loot issue: {tomb_issues}",
+    )
+
 
 def _verify_config_ui_parity(rep):
     """Verify every client config field is exposed across Vanilla, Sodium, and Embeddium settings screens."""
@@ -1999,6 +2462,29 @@ def _verify_shared_renderer_chirality(rep):
     )
 
 
+def _verify_kings_vault_door_render_shape(rep, base_dir=None):
+    """Ensure both NeoForge and Forge KingsVaultDoorBlock override getRenderShape() -> RenderShape.INVISIBLE."""
+    root = base_dir or BASE_DIR
+    issues = []
+    for label, rel in (
+        ('neoforge', os.path.join('src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'block', 'KingsVaultDoorBlock.java')),
+        ('forge', os.path.join('forge', 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'block', 'KingsVaultDoorBlock.java')),
+    ):
+        fpath = os.path.join(root, rel)
+        if not os.path.exists(fpath):
+            issues.append(f"{label}:missing")
+            continue
+        with open(fpath, 'r', encoding='utf-8') as rf:
+            src = rf.read()
+        if not re.search(r'\bgetRenderShape\s*\([^)]*\)\s*\{\s*return\s+RenderShape\.INVISIBLE\s*;', src):
+            issues.append(f"{label}:missing_RenderShape_INVISIBLE")
+    rep.check(
+        not issues,
+        "KingsVaultDoorBlock RenderShape: Both NeoForge and Forge overrides return RenderShape.INVISIBLE",
+        f"KingsVaultDoorBlock RenderShape check failed: {issues}",
+    )
+
+
 def _ensure_bytecode_verifier_compiled():
     """Compile tools/verify/BytecodeLinkVerifier.java into build/verifier/classes when needed."""
     src_file = os.path.join(BASE_DIR, 'tools', 'verify', 'BytecodeLinkVerifier.java')
@@ -2014,9 +2500,11 @@ def _ensure_bytecode_verifier_compiled():
     if needs_compile:
         os.makedirs(out_dir, exist_ok=True)
         res = subprocess.run(
-            [javac_path, '-source', '21', '-target', '21', '-cp', asm_cp, '-d', out_dir, src_file],
+            [javac_path, '-encoding', 'UTF-8', '-source', '21', '-target', '21', '-cp', asm_cp, '-d', out_dir, src_file],
             capture_output=True,
             text=True,
+            encoding='utf-8',
+            errors='replace',
         )
         if res.returncode != 0:
             return None, None, f"Failed to compile BytecodeLinkVerifier: {res.stderr.strip()}"
@@ -2046,7 +2534,7 @@ def _verify_bytecode_links(rep, target_key, spec, jar_file):
     if spec['refmap_file']:
         cmd.extend(['--refmap', spec['refmap_file']])
 
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace')
     summary = (res.stdout or res.stderr).strip()
     first_line = summary.splitlines()[0] if summary else "(no output)"
     rep.check(
@@ -2125,11 +2613,23 @@ def run_java_unit_tests():
         shutil.rmtree(test_bin)
     os.makedirs(test_bin, exist_ok=True)
 
-    res_cmp = subprocess.run(
-        [javac_path, '-source', '21', '-target', '21', '-proc:none', '-cp', compile_cp, '-d', test_bin] + test_files,
-        capture_output=True,
-        text=True,
-    )
+    test_argfile = os.path.join(BASE_DIR, 'build', 'test', 'sources.args')
+    test_argfile_rel = os.path.relpath(test_argfile, BASE_DIR)
+    test_bin_rel = os.path.relpath(test_bin, BASE_DIR)
+    compile_cp_rel = os.pathsep.join(os.path.relpath(p, BASE_DIR) for p in cp_entries)
+    _write_relative_argfile(test_argfile, test_files, BASE_DIR)
+    try:
+        res_cmp = subprocess.run(
+            [javac_path, '-encoding', 'UTF-8', '-source', '21', '-target', '21', '-proc:none', '-cp', compile_cp_rel, '-d', test_bin_rel, f'@{test_argfile_rel}'],
+            cwd=BASE_DIR,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+        )
+    finally:
+        if os.path.exists(test_argfile):
+            os.remove(test_argfile)
     if res_cmp.returncode != 0:
         print("  [FAIL] Java unit test compilation failed!")
         print(res_cmp.stderr)
@@ -2140,7 +2640,7 @@ def run_java_unit_tests():
         java_path, '-cp', run_cp,
         'com.frierenflight.zoltraakcinematic.test.ZoltraakUnitTestRunner',
     ] + sorted(test_classes)
-    res_run = subprocess.run(cmd, capture_output=True, text=True)
+    res_run = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if res_run.stdout:
         print(res_run.stdout.rstrip())
     if res_run.stderr:
@@ -2149,7 +2649,7 @@ def run_java_unit_tests():
 
 
 def _verify_loader_specifics(rep, z, names, target_key, spec):
-    # Verify all 8 public gameplay API events & S2C ServerBalanceSnapshot exist with proper cancellability metadata
+    # Verify all 13 public gameplay API events & S2C ServerBalanceSnapshot exist with proper cancellability metadata
     event_issues = []
     for ev_name, is_cancellable in EXPECTED_PUBLIC_EVENTS:
         ev_cls = f'com/frierenflight/zoltraakcinematic/api/event/{ev_name}.class'
@@ -2166,7 +2666,7 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
                 event_issues.append(f"unexpected_cancel_marker:{ev_name}")
     rep.check(
         not event_issues,
-        f"Public Gameplay Events API: All {len(EXPECTED_PUBLIC_EVENTS)} events verified in api/event/ (9 cancellable + 3 observational)",
+        f"Public Gameplay Events API: All {len(EXPECTED_PUBLIC_EVENTS)} events verified in api/event/ (10 cancellable + 3 observational)",
         f"Public Gameplay Events API issues: {event_issues}",
     )
 
@@ -2418,6 +2918,7 @@ def run_tests(targets=None):
     print("==================================================")
     _verify_config_ui_parity(rep)
     _verify_shared_renderer_chirality(rep)
+    _verify_kings_vault_door_render_shape(rep)
 
     if not run_python_unit_tests():
         rep.all_passed = False

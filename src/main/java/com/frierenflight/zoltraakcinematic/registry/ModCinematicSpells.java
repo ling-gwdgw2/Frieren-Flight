@@ -19,6 +19,12 @@ public class ModCinematicSpells {
     public static final DeferredHolder<AbstractSpell, AbstractSpell> CORRUPTED_ZOLTRAAK =
             SPELLS.register("corrupted_zoltraak", com.frierenflight.zoltraakcinematic.spell.CorruptedZoltraakSpell::new);
 
+    public static final DeferredHolder<AbstractSpell, AbstractSpell> CONVERGENT_ZOLTRAAK =
+            SPELLS.register("convergent_zoltraak", com.frierenflight.zoltraakcinematic.spell.ConvergentZoltraakSpell::new);
+
+    public static final DeferredHolder<AbstractSpell, AbstractSpell> CORRUPTED_CONVERGENT_ZOLTRAAK =
+            SPELLS.register("corrupted_convergent_zoltraak", com.frierenflight.zoltraakcinematic.spell.CorruptedConvergentZoltraakSpell::new);
+
     public static final DeferredHolder<AbstractSpell, AbstractSpell> ZOLTRAAK_BARRAGE =
             SPELLS.register("zoltraak_barrage", com.frierenflight.zoltraakcinematic.spell.FernBarrageSpell::new);
 

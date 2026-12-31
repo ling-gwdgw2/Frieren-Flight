@@ -84,6 +84,10 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             SynchedEntityData.defineId(ZoltraakCinematicBeamEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> DATA_CHARGE_TICKS =
             SynchedEntityData.defineId(ZoltraakCinematicBeamEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> DATA_CHARGE_RATIO =
+            SynchedEntityData.defineId(ZoltraakCinematicBeamEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> DATA_SKIP_CIRCLE =
+            SynchedEntityData.defineId(ZoltraakCinematicBeamEntity.class, EntityDataSerializers.BOOLEAN);
 
     public static final int LIFETIME = 46; // Minimum 2.3s duration; auto-extends to chargeTicks + 28 when configured > 18t
     public static final int FIRE_TICK = 18; // Default 0.90s charge (0.20s Snap-In + 0.70s Anticipation Hold); configurable 8-30t
@@ -91,15 +95,19 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     public static final float SINGLE_BEAM_SPEED = 140.0F; // Minimum synced blocks/tick for Single/Black instant-snap smear
     public static final int MAX_BEAM_DRILL_BLOCKS = 256;
     public static final int MAX_LARGE_BEAM_DRILL_BLOCKS = 768;
+    private static final int OCCLUDED_LOS_RECHECK_TICKS = 6;
 
     private LivingEntity owner;
     private UUID ownerUUID;
+    private boolean castByPlayer = false;
+    private double nearBackReach = 0.0d;
     private float damage = 14.0f;
     private float maxRange = 128.0f;
     private boolean soundPlayed = false;
     private boolean barrierAbsorbed = false;
     private float barrierAbsorbedAmount = 0.0f;
     private float barrierHitDistance = Float.MAX_VALUE;
+    private DefenseBarrierEntity interceptedBarrier = null;
     private float resolvedBeamDamage = -1.0f;
     private boolean beamEventCanceled = false;
     private int reflectionDepth = 0;
@@ -108,6 +116,8 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     private boolean clientImpactShockTriggered = false;
     private final Set<Integer> hitEntityIds = new HashSet<>();
     private final Map<BlockPos, Boolean> drillPermissionCache = new HashMap<>();
+    private final Map<Integer, Long> occludedLosBlockCache = new HashMap<>();
+    private final Map<Integer, Integer> occludedLosTickCache = new HashMap<>();
 
     private record PreRaycastResult(
             com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.BeamMirrorHit hitMirror,
@@ -131,8 +141,18 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
      * Locks origin, direction, and fast snap-fire timing for beams reflected by {@code MirrorRefractionEntity}.
      */
     public void configureReflectedBeam(Vec3 origin, Vec3 dir, int reflectionDepth) {
+        configureReflectedBeam(origin, dir, reflectionDepth, -1.0f, ZoltraakMode.SINGLE);
+    }
+
+    /**
+     * Locks origin, direction, fast snap-fire timing, and incoming visual/hitbox scale (including Convergent
+     * charged ratio or Great Zoltraak mode) for beams reflected by {@code MirrorRefractionEntity}.
+     */
+    public void configureReflectedBeam(Vec3 origin, Vec3 dir, int reflectionDepth,
+                                       float incomingChargeRatio, ZoltraakMode incomingMode) {
         Vec3 norm = dir.lengthSqr() > 1.0E-6 ? dir.normalize() : new Vec3(0.0, 0.0, 1.0);
         this.reflectionDepth = Math.max(1, reflectionDepth);
+        this.nearBackReach = 0.0d;
         this.lockedOrigin = origin;
         this.lockedDirection = norm;
         this.syncedLockedTransform = true;
@@ -142,9 +162,79 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         float pitch = (float) -(Mth.atan2(norm.y, Math.max(0.001d, horiz)) * (180.0d / Math.PI));
         this.setYRot(Mth.wrapDegrees(yaw));
         this.setXRot(Mth.clamp(pitch, -90.0f, 90.0f));
+        if (incomingChargeRatio >= 0.0f) {
+            this.entityData.set(DATA_CHARGE_RATIO, Mth.clamp(incomingChargeRatio, 0.0f, 1.0f));
+            this.entityData.set(DATA_SKIP_CIRCLE, true);
+        } else if (incomingMode != null && incomingMode != ZoltraakMode.SINGLE) {
+            this.entityData.set(DATA_MODE, incomingMode.ordinal());
+        }
         this.entityData.set(DATA_CHARGE_TICKS, 2);
         this.entityData.set(DATA_TRANSFORM_LOCKED, true);
         setSyncedBeamTransform(origin, norm);
+    }
+
+    /**
+     * Configures an immediately-firing, continuously scaled Convergent Zoltraak shot launched from a
+     * persistent {@link ZoltraakChargeCircleEntity} (Tick 0 fire, zero duplicate circle, scaled visuals &amp; combat).
+     */
+    public void configureChargedShot(Vec3 origin, Vec3 dir, float chargeRatio) {
+        Vec3 norm = dir.lengthSqr() > 1.0E-6 ? dir.normalize() : new Vec3(0.0, 0.0, 1.0);
+        float clamped = Mth.clamp(chargeRatio, 0.0f, 1.0f);
+        if (this.owner != null && this.owner.isAlive()) {
+            double eyeToStartDot = origin.subtract(this.owner.getEyePosition(1.0f)).dot(norm);
+            this.nearBackReach = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamNearBackReach(eyeToStartDot);
+        } else {
+            this.nearBackReach = 0.0d;
+        }
+        this.lockedOrigin = origin;
+        this.lockedDirection = norm;
+        this.syncedLockedTransform = true;
+        this.setPos(origin.x, origin.y, origin.z);
+        double horiz = Math.sqrt(norm.x * norm.x + norm.z * norm.z);
+        float yaw = (float) (Mth.atan2(norm.z, norm.x) * (180.0d / Math.PI)) - 90.0f;
+        float pitch = (float) -(Mth.atan2(norm.y, Math.max(0.001d, horiz)) * (180.0d / Math.PI));
+        this.setYRot(Mth.wrapDegrees(yaw));
+        this.setXRot(Mth.clamp(pitch, -90.0f, 90.0f));
+        this.entityData.set(DATA_CHARGE_TICKS, 0);
+        this.entityData.set(DATA_CHARGE_RATIO, clamped);
+        this.entityData.set(DATA_SKIP_CIRCLE, true);
+        this.entityData.set(DATA_TRANSFORM_LOCKED, true);
+        setSyncedBeamTransform(origin, norm);
+    }
+
+    public boolean isChargedShot() {
+        return this.entityData.get(DATA_CHARGE_RATIO) >= 0.0f;
+    }
+
+    @Override
+    public float chargeRatio() {
+        return this.entityData.get(DATA_CHARGE_RATIO);
+    }
+
+    @Override
+    public boolean skipMagicCircle() {
+        return this.entityData.get(DATA_SKIP_CIRCLE);
+    }
+
+    @Override
+    public float beamDurationScale() {
+        return isChargedShot()
+                ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeBeamDurationScale(chargeRatio())
+                : 1.0f;
+    }
+
+    @Override
+    public float impactScale() {
+        return isChargedShot()
+                ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeImpactVfxScale(chargeRatio())
+                : scale();
+    }
+
+    @Override
+    public float impactDuration() {
+        return isChargedShot()
+                ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeImpactVfxDuration(chargeRatio())
+                : com.frierenflight.zoltraakcinematic.logic.SpellMath.computeZoltraakImpactDuration(mode() == ZoltraakMode.LARGE);
     }
 
     public boolean markClientFireShockTriggered() {
@@ -209,6 +299,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         this.owner = owner;
         if (owner != null) {
             this.ownerUUID = owner.getUUID();
+            this.castByPlayer = owner instanceof Player;
         }
         this.damage = damage;
         this.maxRange = maxRange;
@@ -247,6 +338,8 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         builder.define(DATA_HAS_SYNCED_VEC, false);
         builder.define(DATA_TRANSFORM_LOCKED, false);
         builder.define(DATA_CHARGE_TICKS, FIRE_TICK);
+        builder.define(DATA_CHARGE_RATIO, -1.0f);
+        builder.define(DATA_SKIP_CIRCLE, false);
     }
 
     private void setSyncedBeamTransform(Vec3 origin, Vec3 dir) {
@@ -339,8 +432,15 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     @Override
     public int chargeTicks() {
+        if (isChargedShot()) {
+            return Mth.clamp(this.entityData.get(DATA_CHARGE_TICKS), 0, 30);
+        }
+        if (this.reflectionDepth > 0 || (isTransformLocked() && this.entityData.get(DATA_CHARGE_TICKS) <= 2)) {
+            return Mth.clamp(this.entityData.get(DATA_CHARGE_TICKS), 1, 30);
+        }
         if (mode() == ZoltraakMode.SINGLE) {
-            return Mth.clamp(this.entityData.get(DATA_CHARGE_TICKS), 8, 30);
+            int minCharge = isTransformLocked() ? 1 : 8;
+            return Mth.clamp(this.entityData.get(DATA_CHARGE_TICKS), minCharge, 30);
         }
         return mode().charge;
     }
@@ -369,6 +469,13 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     @Override
     public float age(float partial) {
+        if (isChargedShot()) {
+            float shotAge = rawAge(partial) - (float) chargeTicks();
+            if (shotAge < 0.0F) {
+                return 0.0F;
+            }
+            return Mth.clamp(14.0F + shotAge / Math.max(0.25F, beamDurationScale()), 14.0F, 46.0F);
+        }
         return com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamVisualAge(mode(), rawAge(partial), chargeTicks());
     }
 
@@ -385,6 +492,64 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     private Vec3 lockedDirection = null;
     private boolean syncedLockedTransform = false;
     private boolean clientLockedFromServer = false;
+    private Vec3 clientWeldedOrigin = null;
+    private boolean clientWeldDetached = false;
+
+    private static final int MAX_CLIENT_DEBRIS_PARTICLES_PER_TICK = 36;
+    private static final BlockPos.MutableBlockPos SCRATCH_CLIENT_DEBRIS_POS = new BlockPos.MutableBlockPos();
+    private static long clientDebrisBudgetTick = Long.MIN_VALUE;
+    private static int clientDebrisSpawnedThisTick = 0;
+
+    public boolean isClientWeldDetached() {
+        return this.clientWeldDetached;
+    }
+
+    public Vec3 getCachedClientWeldedOrigin(Vec3 fallback) {
+        return this.clientWeldedOrigin != null ? this.clientWeldedOrigin : fallback;
+    }
+
+    /**
+     * Client-side visual recoil weld for Convergent charged shots: keeps the beam's emergence mouth
+     * flush on the caster's active {@link ZoltraakChargeCircleEntity} while knockback slides the player
+     * backward (zero air gap between circle and beam), then freezes cleanly if the player turns away or
+     * releases Right-Click so the beam never snaps or bends sideways.
+     */
+    public Vec3 updateClientWeldedOrigin(
+            @org.jetbrains.annotations.Nullable Vec3 circlePos,
+            @org.jetbrains.annotations.Nullable Vec3 circleDir,
+            boolean circleDispersing,
+            Vec3 baseOrigin,
+            Vec3 baseDir,
+            Vec3 fixedEnd
+    ) {
+        if (!isChargedShot()) {
+            return baseOrigin;
+        }
+        if (!this.clientWeldDetached) {
+            if (circlePos != null && circleDir != null) {
+                Vec3 delta = circlePos.subtract(baseOrigin);
+                double axial = delta.dot(baseDir);
+                double lateralSq = delta.subtract(baseDir.scale(axial)).lengthSqr();
+                double forwardRem = fixedEnd.subtract(circlePos).dot(baseDir);
+                boolean aligned = circleDir.dot(baseDir) >= 0.88d
+                        && axial <= 0.45d
+                        && axial >= -4.50d
+                        && lateralSq <= 2.25d
+                        && forwardRem > 0.35d;
+                if (aligned) {
+                    this.clientWeldedOrigin = circlePos;
+                    if (circleDispersing) {
+                        this.clientWeldDetached = true;
+                    }
+                } else if (this.clientWeldedOrigin != null) {
+                    this.clientWeldDetached = true;
+                }
+            } else {
+                this.clientWeldDetached = true;
+            }
+        }
+        return this.clientWeldedOrigin != null ? this.clientWeldedOrigin : baseOrigin;
+    }
 
     private void syncClientLockedTransform() {
         if (level().isClientSide && !clientLockedFromServer && isTransformLocked() && hasSyncedVec()) {
@@ -450,6 +615,9 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     @Override
     public float scale() {
+        if (isChargedShot()) {
+            return com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeBeamVisualScale(chargeRatio());
+        }
         return mode().scale;
     }
 
@@ -567,7 +735,9 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     public void tick() {
         super.tick();
 
-        int maxLifetime = maxLifetimeForMode(mode(), chargeTicks());
+        int maxLifetime = isChargedShot()
+                ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeChargedBeamLifetimeTicks(chargeRatio()) + chargeTicks()
+                : maxLifetimeForMode(mode(), chargeTicks());
         if (tickCount >= maxLifetime) {
             discard();
             return;
@@ -614,6 +784,10 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                 }
             }
             if (!level().isClientSide && !syncedLockedTransform && lockedOrigin != null && lockedDirection != null) {
+                if (this.reflectionDepth == 0 && !isChargedShot() && owner != null && owner.isAlive()) {
+                    double eyeToStartDot = lockedOrigin.subtract(owner.getEyePosition(1.0f)).dot(lockedDirection);
+                    this.nearBackReach = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamNearBackReach(eyeToStartDot);
+                }
                 setSyncedBeamTransform(lockedOrigin, lockedDirection);
                 this.entityData.set(DATA_TRANSFORM_LOCKED, true);
                 syncedLockedTransform = true;
@@ -627,8 +801,11 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         Vec3 end = start.add(look.scale(currentLength));
 
         int fireTick = chargeTicks();
+        int activePulse = isChargedShot()
+                ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeBeamPulseTicks(chargeRatio())
+                : mode().pulse;
         if (level().isClientSide) {
-            if (tickCount == 1 && com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.isClient()) {
+            if (tickCount == 1 && !isChargedShot() && com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.isClient()) {
                 if (mode() == ZoltraakMode.LARGE) {
                     ClientHandler.triggerGreatCutscene(this);
                 } else if (mode() == ZoltraakMode.SINGLE) {
@@ -636,45 +813,61 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                 }
             }
 
-            if (tickCount >= fireTick && tickCount <= fireTick + mode().pulse) {
-                float len = getBeamLength();
+            if (tickCount >= fireTick && tickCount <= fireTick + activePulse) {
+                long gameTick = level().getGameTime();
+                if (gameTick != clientDebrisBudgetTick) {
+                    clientDebrisBudgetTick = gameTick;
+                    clientDebrisSpawnedThisTick = 0;
+                }
+                if (clientDebrisSpawnedThisTick < MAX_CLIENT_DEBRIS_PARTICLES_PER_TICK) {
+                    boolean charged = isChargedShot();
+                    float len = charged ? Math.min(getBeamLength(), 56.0f) : getBeamLength();
+                    float stride = charged ? Mth.lerp(chargeRatio(), 2.8f, 2.0f) : 1.8f;
 
-                // Ground physical debris tracer
-                for (float d = 2.5f; d < len; d += 1.8f) {
-                    Vec3 bpWorld = start.add(look.scale(d));
-                    for (double dy = 0.2; dy >= -2.4; dy -= 0.6) {
-                        BlockPos checkBp = BlockPos.containing(bpWorld.x, bpWorld.y + dy, bpWorld.z);
-                        BlockState bs = level().getBlockState(checkBp);
-                        if (!bs.isAir() && bs.isSolidRender(level(), checkBp)) {
-                            double groundY = checkBp.getY() + 1.0;
-                            double beamHeightAboveGround = bpWorld.y - groundY;
+                    // Ground physical debris tracer (zero BlockPos allocations + per-tick global cap for rapid-fire bursts)
+                    for (float d = 2.5f; d < len && clientDebrisSpawnedThisTick < MAX_CLIENT_DEBRIS_PARTICLES_PER_TICK; d += stride) {
+                        double bx = start.x + look.x * d;
+                        double by = start.y + look.y * d;
+                        double bz = start.z + look.z * d;
+                        int blockX = Mth.floor(bx);
+                        int blockZ = Mth.floor(bz);
+                        for (double dy = 0.2; dy >= -2.4; dy -= 0.6) {
+                            SCRATCH_CLIENT_DEBRIS_POS.set(blockX, Mth.floor(by + dy), blockZ);
+                            BlockState bs = level().getBlockState(SCRATCH_CLIENT_DEBRIS_POS);
+                            if (!bs.isAir() && bs.isSolidRender(level(), SCRATCH_CLIENT_DEBRIS_POS)) {
+                                double groundY = SCRATCH_CLIENT_DEBRIS_POS.getY() + 1.0;
+                                double beamHeightAboveGround = by - groundY;
 
-                            if (beamHeightAboveGround >= -0.5 && beamHeightAboveGround <= 2.2) {
-                                if (random.nextFloat() < 0.45f) {
-                                    level().addParticle(new BlockParticleOption(ParticleTypes.BLOCK, bs),
-                                            bpWorld.x + (random.nextDouble() - 0.5) * 0.65,
-                                            groundY + 0.1,
-                                            bpWorld.z + (random.nextDouble() - 0.5) * 0.65,
-                                            (random.nextDouble() - 0.5) * 0.32,
-                                            0.22 + random.nextDouble() * 0.30,
-                                            (random.nextDouble() - 0.5) * 0.32);
+                                if (beamHeightAboveGround >= -0.5 && beamHeightAboveGround <= 2.2) {
+                                    if (random.nextFloat() < 0.45f) {
+                                        level().addParticle(new BlockParticleOption(ParticleTypes.BLOCK, bs),
+                                                bx + (random.nextDouble() - 0.5) * 0.65,
+                                                groundY + 0.1,
+                                                bz + (random.nextDouble() - 0.5) * 0.65,
+                                                (random.nextDouble() - 0.5) * 0.32,
+                                                0.22 + random.nextDouble() * 0.30,
+                                                (random.nextDouble() - 0.5) * 0.32);
+                                        clientDebrisSpawnedThisTick++;
+                                    }
+                                    if (clientDebrisSpawnedThisTick < MAX_CLIENT_DEBRIS_PARTICLES_PER_TICK && random.nextFloat() < 0.35f) {
+                                        level().addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,
+                                                bx + (random.nextDouble() - 0.5) * 0.4,
+                                                groundY + 0.15,
+                                                bz + (random.nextDouble() - 0.5) * 0.4,
+                                                (random.nextDouble() - 0.5) * 0.08,
+                                                0.06 + random.nextDouble() * 0.08,
+                                                (random.nextDouble() - 0.5) * 0.08);
+                                        clientDebrisSpawnedThisTick++;
+                                    }
+                                    if (clientDebrisSpawnedThisTick < MAX_CLIENT_DEBRIS_PARTICLES_PER_TICK && random.nextFloat() < 0.25f) {
+                                        level().addParticle(black() ? ParticleTypes.PORTAL : ParticleTypes.ELECTRIC_SPARK,
+                                                bx, groundY + 0.1, bz,
+                                                (random.nextDouble() - 0.5) * 0.2, 0.15, (random.nextDouble() - 0.5) * 0.2);
+                                        clientDebrisSpawnedThisTick++;
+                                    }
                                 }
-                                if (random.nextFloat() < 0.35f) {
-                                    level().addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,
-                                            bpWorld.x + (random.nextDouble() - 0.5) * 0.4,
-                                            groundY + 0.15,
-                                            bpWorld.z + (random.nextDouble() - 0.5) * 0.4,
-                                            (random.nextDouble() - 0.5) * 0.08,
-                                            0.06 + random.nextDouble() * 0.08,
-                                            (random.nextDouble() - 0.5) * 0.08);
-                                }
-                                if (random.nextFloat() < 0.25f) {
-                                    level().addParticle(black() ? ParticleTypes.PORTAL : ParticleTypes.ELECTRIC_SPARK,
-                                            bpWorld.x, groundY + 0.1, bpWorld.z,
-                                            (random.nextDouble() - 0.5) * 0.2, 0.15, (random.nextDouble() - 0.5) * 0.2);
-                                }
+                                break;
                             }
-                            break;
                         }
                     }
                 }
@@ -682,24 +875,35 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             return;
         }
 
-        if (tickCount >= fireTick && tickCount <= fireTick + mode().pulse) {
+        if (tickCount >= fireTick && tickCount <= fireTick + activePulse) {
             if (!soundPlayed) {
                 soundPlayed = true;
 
-                // Stage A: Read-only pre-raycast (probes barriers & solid blocks WITHOUT mutating HP or drilling)
+                // Stage A: Read-only pre-raycast (probes mirrors, barriers & solid blocks WITHOUT mutating HP or drilling)
                 PreRaycastResult pre = preRaycast(start, look, maxRange);
-                boolean barrierFirst = pre.hitBarrier() != null && pre.barrierHitDist() <= pre.blockHitDist();
-                boolean blockFirst = !barrierFirst && pre.blockHitPos() != null && pre.blockHitDist() < maxRange;
-                boolean preliminaryImpact = barrierFirst || blockFirst;
-                Vec3 preliminaryImpactPos = barrierFirst
-                        ? pre.barrierContact()
-                        : (blockFirst ? pre.blockHitPos() : start.add(look.scale(maxRange)));
+                boolean mirrorFirst = pre.hitMirror() != null
+                        && pre.hitMirror().distance() <= pre.barrierHitDist()
+                        && pre.hitMirror().distance() <= pre.blockHitDist();
+                boolean barrierFirst = !mirrorFirst && pre.hitBarrier() != null && pre.barrierHitDist() <= pre.blockHitDist();
+                boolean blockFirst = !mirrorFirst && !barrierFirst && pre.blockHitPos() != null && pre.blockHitDist() < maxRange;
+                boolean preliminaryImpact = mirrorFirst || barrierFirst || blockFirst;
+                Vec3 preliminaryImpactPos = mirrorFirst
+                        ? pre.hitMirror().contactPoint()
+                        : (barrierFirst
+                                ? pre.barrierContact()
+                                : (blockFirst ? pre.blockHitPos() : start.add(look.scale(maxRange))));
 
                 boolean isLarge = mode() == ZoltraakMode.LARGE;
+                boolean charged = isChargedShot();
+                float chgRatio = charged ? chargeRatio() : 0.0f;
                 float initialDamage = effectiveBeamDamage();
                 double initialSplashRadius = isLarge
                         ? ZoltraakCinematicConfig.getGreatBeamSplashRadius()
-                        : ZoltraakCinematicConfig.getBeamSplashRadius();
+                        : (charged
+                                ? ZoltraakCinematicConfig.getBeamSplashRadius()
+                                        * com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeSplashMultiplier(
+                                                chgRatio, ZoltraakCinematicConfig.getConvergentMaxSplashMultiplier())
+                                : ZoltraakCinematicConfig.getBeamSplashRadius());
                 boolean mobGriefing = (level() instanceof ServerLevel slCheck)
                         && slCheck.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
                 boolean initialAllowBreak = ZoltraakCinematicConfig.isBeamBreakBlocks() && mobGriefing;
@@ -718,7 +922,9 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                     if (impactEvent.isCanceled()) {
                         this.beamEventCanceled = true;
                         this.resolvedBeamDamage = 0.0f;
-                        float stoppedLen = barrierFirst ? pre.barrierHitDist() : (blockFirst ? pre.blockHitDist() : maxRange);
+                        float stoppedLen = mirrorFirst
+                                ? pre.hitMirror().distance()
+                                : (barrierFirst ? pre.barrierHitDist() : (blockFirst ? pre.blockHitDist() : maxRange));
                         this.entityData.set(DATA_DID_IMPACT, false);
                         this.entityData.set(DATA_IMPACT_DIST, stoppedLen);
                         this.entityData.set(DATA_LENGTH, stoppedLen);
@@ -739,10 +945,14 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                 end = start.add(look.scale(currentLength));
 
                 // Pure custom Zoltraak beam discharge audio (zero vanilla lightning/sonic overlays)
+                boolean useGreatFireSound = isLarge || (charged && chgRatio >= com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.TIER_OVERCHARGED_THRESHOLD);
+                float fireVol = isLarge ? 2.8f
+                        : (charged ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeFireSoundVolume(chgRatio) : 2.2f);
+                float firePitch = isLarge ? (black() ? 0.9f : 1.0f)
+                        : (charged ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeFireSoundPitch(chgRatio, black()) : (black() ? 0.78f : 1.0f));
                 level().playSound(null, getX(), getY(), getZ(),
-                        (isLarge ? ModCinematicSounds.ZOLTRAAK_GREAT_FIRE.get() : ModCinematicSounds.ZOLTRAAK_FIRE.get()),
-                        SoundSource.PLAYERS, isLarge ? 2.8f : 2.2f,
-                        isLarge ? (black() ? 0.9f : 1.0f) : (black() ? 0.78f : 1.0f));
+                        (useGreatFireSound ? ModCinematicSounds.ZOLTRAAK_GREAT_FIRE.get() : ModCinematicSounds.ZOLTRAAK_FIRE.get()),
+                        SoundSource.PLAYERS, fireVol, firePitch);
 
                 boolean didImpact = this.entityData.get(DATA_DID_IMPACT);
                 float impactDist = this.entityData.get(DATA_IMPACT_DIST);
@@ -750,110 +960,30 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
                 // Target impact explosion sound ONLY if an obstacle was hit
                 if (didImpact) {
+                    float impVol = isLarge ? 2.8f : (charged ? (1.85f + 1.15f * chgRatio) : 2.1f);
+                    float impPitch = (black() ? 0.78f : 1.0f) * (isLarge ? 0.82f : (charged ? (1.04f - 0.24f * chgRatio) : 1.0f));
                     level().playSound(null, impactPos.x, impactPos.y, impactPos.z,
                             ModCinematicSounds.ZOLTRAAK_IMPACT.get(),
-                            SoundSource.PLAYERS, isLarge ? 2.8f : 2.1f,
-                            (black() ? 0.78f : 1.0f) * (isLarge ? 0.82f : 1.0f));
+                            SoundSource.PLAYERS, impVol, impPitch);
                 }
 
                 if (owner != null) {
-                    Vec3 recoil = look.scale(mode() == ZoltraakMode.LARGE ? -0.32 : -0.16);
+                    double recoilMag = mode() == ZoltraakMode.LARGE ? 0.32d
+                            : (charged ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeRecoilStrength(chgRatio) : 0.16d);
+                    Vec3 recoil = look.scale(-recoilMag);
                     owner.push(recoil.x, 0.04, recoil.z);
                     owner.hurtMarked = true;
                 }
 
                 if (level() instanceof ServerLevel serverLevel) {
-                    // Run direct piercing core beam damage FIRST so entities directly in the beam path
-                    // receive 100% core beam damage rather than reduced radial splash falloff.
-                    applyPiercingBeamDamage(serverLevel, start, look);
-
-                    if (didImpact && !this.mirrorReflected) {
-                        // Guard resolvedSplashRadius > 0.01 to prevent 0.0 / 0.0 = NaN damage when splash is disabled
-                        if (resolvedSplashRadius > 0.01d && this.resolvedBeamDamage > 0.001f) {
-                            double blastRadius = resolvedSplashRadius;
-                            AABB blastBox = new AABB(impactPos.x - blastRadius, impactPos.y - blastRadius, impactPos.z - blastRadius,
-                                    impactPos.x + blastRadius, impactPos.y + blastRadius, impactPos.z + blastRadius);
-                            List<Entity> rawBlastEntities = serverLevel.getEntities(this, blastBox, Entity::isAlive);
-
-                            float directBeamDamage = this.resolvedBeamDamage;
-                            net.minecraft.world.damagesource.DamageSource spellSource = getSpellDamageSource();
-                            java.util.Map<Integer, Entity> blastHits = new java.util.LinkedHashMap<>();
-                            java.util.Map<Integer, Double> blastDists = new java.util.HashMap<>();
-
-                            for (Entity rawEntity : rawBlastEntities) {
-                                LivingEntity target = ZoltraakDamage.resolveLivingTarget(rawEntity);
-                                if (!isValidTarget(target) || hitEntityIds.contains(target.getId())) {
-                                    continue;
-                                }
-                                if (barrierAbsorbed) {
-                                    List<DefenseBarrierEntity> prot = serverLevel.getEntitiesOfClass(
-                                            DefenseBarrierEntity.class, target.getBoundingBox().inflate(3.5),
-                                            b -> b.active() && b.friendly(target));
-                                    if (!prot.isEmpty()) {
-                                        continue;
-                                    }
-                                }
-
-                                double dist = Math.sqrt(rawEntity.getBoundingBox().distanceToSqr(impactPos));
-                                if (dist <= blastRadius) {
-                                    int id = target.getId();
-                                    Entity prev = blastHits.get(id);
-                                    if (prev == null || ZoltraakDamage.isPreferredPart(rawEntity, prev)
-                                            || (!ZoltraakDamage.isPreferredPart(prev, rawEntity) && dist < blastDists.get(id))) {
-                                        blastHits.put(id, rawEntity);
-                                        blastDists.put(id, dist);
-                                    }
-                                }
-                            }
-
-                            for (java.util.Map.Entry<Integer, Entity> entry : blastHits.entrySet()) {
-                                Entity rawEntity = entry.getValue();
-                                LivingEntity target = ZoltraakDamage.resolveLivingTarget(rawEntity);
-                                if (target == null || !hitEntityIds.add(target.getId())) {
-                                    continue;
-                                }
-                                double dist = blastDists.get(entry.getKey());
-                                float factor = (float) (1.0 - (dist / blastRadius));
-                                float effectiveBaseDamage = Math.max(0.0f, directBeamDamage - barrierAbsorbedAmount);
-                                if (effectiveBaseDamage <= 0.001f) {
-                                    continue;
-                                }
-                                float blastDmg = effectiveBaseDamage * factor;
-                                if (blastDmg <= 0.01f) {
-                                    continue;
-                                }
-
-                                applyBeamDamage(rawEntity, target, blastDmg, spellSource);
-                            }
-                        }
-
-                        // Impact explosion particles at the real obstacle contact point
-                        if (mode() == ZoltraakMode.LARGE) {
-                            if (black()) {
-                                serverLevel.sendParticles(ParticleTypes.WITCH, impactPos.x, impactPos.y, impactPos.z, 28, 1.2, 1.2, 1.2, 0.35);
-                                serverLevel.sendParticles(ParticleTypes.SMOKE, impactPos.x, impactPos.y, impactPos.z, 20, 0.8, 0.8, 0.8, 0.08);
-                                serverLevel.sendParticles(ParticleTypes.LARGE_SMOKE, impactPos.x, impactPos.y, impactPos.z, 10, 0.6, 0.6, 0.6, 0.05);
-                            } else {
-                                serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, impactPos.x, impactPos.y, impactPos.z, 36, 1.2, 1.2, 1.2, 0.45);
-                                serverLevel.sendParticles(ParticleTypes.POOF, impactPos.x, impactPos.y, impactPos.z, 16, 0.8, 0.8, 0.8, 0.12);
-                                serverLevel.sendParticles(ParticleTypes.FLASH, impactPos.x, impactPos.y, impactPos.z, 1, 0.0, 0.0, 0.0, 0.0);
-                            }
-                        } else {
-                            // Keep custom 3D pyroclast smoke clean of chunky vanilla POOF/SMOKE sprites; keep only crisp sparks
-                            if (black()) {
-                                serverLevel.sendParticles(ParticleTypes.REVERSE_PORTAL, impactPos.x, impactPos.y, impactPos.z, 18, 0.9, 0.9, 0.9, 0.45);
-                            } else {
-                                serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, impactPos.x, impactPos.y, impactPos.z, 22, 0.9, 0.9, 0.9, 0.45);
-                            }
-                        }
-                    }
-
-                    // Carve limited penetration pocket (2-4 solid blocks by default) strictly where beam struck solid blocks
+                    // Carve limited penetration pocket (2-4 solid blocks by default) BEFORE damage so
+                    // newly drilled tunnels immediately open solid-block LOS onto targets inside/behind them.
                     boolean hitBlockSurface = this.entityData.get(DATA_DID_IMPACT);
                     if (!barrierAbsorbed && hitBlockSurface && resolvedAllowBreak) {
                         float firstImpact = this.entityData.get(DATA_IMPACT_DIST);
-                        double drillR = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamBreakRadius()
-                                * (mode() == ZoltraakMode.LARGE ? 1.85 : 1.0);
+                        double drillMult = mode() == ZoltraakMode.LARGE ? 1.85
+                                : (charged ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeDrillRadiusMultiplier(chgRatio) : 1.0);
+                        double drillR = com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig.getBeamBreakRadius() * drillMult;
                         int rInt = (int) Math.ceil(drillR);
 
                         // Read-only pass: collect centerline sample distances inside solid breakable blocks so flying over open plains never carves floor trenches
@@ -913,6 +1043,106 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                         }
                     }
                     this.drillPermissionCache.clear();
+
+                    // Run direct piercing core beam damage FIRST so entities directly in the beam path
+                    // receive 100% core beam damage rather than reduced radial splash falloff.
+                    applyPiercingBeamDamage(serverLevel, start, look);
+
+                    if (didImpact && !this.mirrorReflected) {
+                        // Guard resolvedSplashRadius > 0.01 to prevent 0.0 / 0.0 = NaN damage when splash is disabled
+                        if (resolvedSplashRadius > 0.01d && this.resolvedBeamDamage > 0.001f) {
+                            double blastRadius = resolvedSplashRadius;
+                            Vec3 impactNorm = getImpactNormal();
+                            Vec3 splashOffsetDir = impactNorm.lengthSqr() > 1.0e-5d ? impactNorm.normalize() : look.scale(-1.0d);
+                            Vec3 splashOrigin = impactPos.add(splashOffsetDir.scale(0.18d));
+
+                            AABB blastBox = new AABB(impactPos.x - blastRadius, impactPos.y - blastRadius, impactPos.z - blastRadius,
+                                    impactPos.x + blastRadius, impactPos.y + blastRadius, impactPos.z + blastRadius);
+                            List<Entity> rawBlastEntities = serverLevel.getEntities(this, blastBox, Entity::isAlive);
+
+                            float directBeamDamage = this.resolvedBeamDamage;
+                            net.minecraft.world.damagesource.DamageSource spellSource = getSpellDamageSource();
+                            java.util.Map<Integer, Entity> blastHits = new java.util.LinkedHashMap<>();
+                            java.util.Map<Integer, Double> blastDists = new java.util.HashMap<>();
+
+                            for (Entity rawEntity : rawBlastEntities) {
+                                LivingEntity target = ZoltraakDamage.resolveLivingTarget(rawEntity);
+                                if (!isValidTarget(target) || hitEntityIds.contains(target.getId())) {
+                                    continue;
+                                }
+                                if (barrierAbsorbed) {
+                                    // Protect both active barriers and the exact barrier that stopped this Human beam
+                                    // (even if that impact shattered a low-HP barrier so active() flipped false).
+                                    if (this.interceptedBarrier != null
+                                            && this.interceptedBarrier.friendly(target)
+                                            && rawEntity.getBoundingBox().distanceToSqr(this.interceptedBarrier.position()) <= 16.0d) {
+                                        continue;
+                                    }
+                                    List<DefenseBarrierEntity> prot = serverLevel.getEntitiesOfClass(
+                                            DefenseBarrierEntity.class, target.getBoundingBox().inflate(3.5),
+                                            b -> b.active() && b.friendly(target));
+                                    if (!prot.isEmpty()) {
+                                        continue;
+                                    }
+                                }
+
+                                double dist = Math.sqrt(rawEntity.getBoundingBox().distanceToSqr(impactPos));
+                                if (dist <= blastRadius) {
+                                    if (!hasBeamLineOfSight(serverLevel, splashOrigin, rawEntity)) {
+                                        continue;
+                                    }
+                                    int id = target.getId();
+                                    Entity prev = blastHits.get(id);
+                                    if (prev == null || ZoltraakDamage.isPreferredPart(rawEntity, prev)
+                                            || (!ZoltraakDamage.isPreferredPart(prev, rawEntity) && dist < blastDists.get(id))) {
+                                        blastHits.put(id, rawEntity);
+                                        blastDists.put(id, dist);
+                                    }
+                                }
+                            }
+
+                            for (java.util.Map.Entry<Integer, Entity> entry : blastHits.entrySet()) {
+                                Entity rawEntity = entry.getValue();
+                                LivingEntity target = ZoltraakDamage.resolveLivingTarget(rawEntity);
+                                if (target == null || !hitEntityIds.add(target.getId())) {
+                                    continue;
+                                }
+                                double dist = blastDists.get(entry.getKey());
+                                float factor = (float) (1.0 - (dist / blastRadius));
+                                float effectiveBaseDamage = Math.max(0.0f, directBeamDamage - barrierAbsorbedAmount);
+                                if (effectiveBaseDamage <= 0.001f) {
+                                    continue;
+                                }
+                                float blastDmg = effectiveBaseDamage * factor;
+                                if (blastDmg <= 0.01f) {
+                                    continue;
+                                }
+
+                                ZoltraakDamage.runWithOrigin(splashOrigin, () ->
+                                        applyBeamDamage(rawEntity, target, blastDmg, spellSource));
+                            }
+                        }
+
+                        // Impact explosion particles at the real obstacle contact point
+                        if (mode() == ZoltraakMode.LARGE) {
+                            if (black()) {
+                                serverLevel.sendParticles(ParticleTypes.WITCH, impactPos.x, impactPos.y, impactPos.z, 28, 1.2, 1.2, 1.2, 0.35);
+                                serverLevel.sendParticles(ParticleTypes.SMOKE, impactPos.x, impactPos.y, impactPos.z, 20, 0.8, 0.8, 0.8, 0.08);
+                                serverLevel.sendParticles(ParticleTypes.LARGE_SMOKE, impactPos.x, impactPos.y, impactPos.z, 10, 0.6, 0.6, 0.6, 0.05);
+                            } else {
+                                serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, impactPos.x, impactPos.y, impactPos.z, 36, 1.2, 1.2, 1.2, 0.45);
+                                serverLevel.sendParticles(ParticleTypes.POOF, impactPos.x, impactPos.y, impactPos.z, 16, 0.8, 0.8, 0.8, 0.12);
+                                serverLevel.sendParticles(ParticleTypes.FLASH, impactPos.x, impactPos.y, impactPos.z, 1, 0.0, 0.0, 0.0, 0.0);
+                            }
+                        } else {
+                            // Keep custom 3D pyroclast smoke clean of chunky vanilla POOF/SMOKE sprites; keep only crisp sparks
+                            if (black()) {
+                                serverLevel.sendParticles(ParticleTypes.REVERSE_PORTAL, impactPos.x, impactPos.y, impactPos.z, 18, 0.9, 0.9, 0.9, 0.45);
+                            } else {
+                                serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, impactPos.x, impactPos.y, impactPos.z, 22, 0.9, 0.9, 0.9, 0.45);
+                            }
+                        }
+                    }
                 }
             } else if (!this.beamEventCanceled && level() instanceof ServerLevel serverLevel) {
                 // Piercing beam active raycast damage on subsequent pulse ticks (uses event-resolved damage)
@@ -930,9 +1160,17 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             return;
         }
         float postBarrierDamage = Math.max(0.0f, fullBeamDamage - barrierAbsorbedAmount);
-        Vec3 pEnd = start.add(look.scale(getBeamLength()));
-        AABB beamBox = new AABB(start, pEnd).inflate(mode() == ZoltraakMode.LARGE ? 5.25 : 2.25);
+        double beamLen = (double) getBeamLength();
+        Vec3 pStart = this.nearBackReach > 0.0d ? start.add(look.scale(-this.nearBackReach)) : start;
+        Vec3 pEnd = start.add(look.scale(beamLen));
+        double hitRadius = isChargedShot()
+                ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeHitboxRadius(chargeRatio())
+                : com.frierenflight.zoltraakcinematic.logic.SpellMath.computeStandardBeamHitboxRadius(mode());
+        AABB beamBox = new AABB(pStart, pEnd).inflate(hitRadius + 0.75d);
         List<Entity> rawBeamEntities = serverLevel.getEntities(this, beamBox, Entity::isAlive);
+
+        boolean didImpact = this.entityData.get(DATA_DID_IMPACT);
+        double impactDist = (double) this.entityData.get(DATA_IMPACT_DIST);
 
         net.minecraft.world.damagesource.DamageSource spellSource = getSpellDamageSource();
         java.util.Map<Integer, Entity> beamHits = new java.util.LinkedHashMap<>();
@@ -944,19 +1182,58 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                 continue;
             }
 
-            Vec3 toTarget = rawEntity.getBoundingBox().getCenter().subtract(start);
-            double proj = toTarget.dot(look);
-            if (proj >= 0 && proj <= getBeamLength()) {
-                Vec3 closest = start.add(look.scale(proj));
-                if (rawEntity.getBoundingBox().distanceToSqr(closest) <= (mode() == ZoltraakMode.LARGE ? 20.25 : 4.05)) {
-                    int id = target.getId();
-                    Entity prev = beamHits.get(id);
-                    if (prev == null || ZoltraakDamage.isPreferredPart(rawEntity, prev)
-                            || (!ZoltraakDamage.isPreferredPart(prev, rawEntity) && proj < beamProjs.get(id))) {
-                        beamHits.put(id, rawEntity);
-                        beamProjs.put(id, proj);
-                    }
+            AABB box = rawEntity.getBoundingBox();
+            com.frierenflight.zoltraakcinematic.logic.SpellMath.BeamAabbHit hit =
+                    com.frierenflight.zoltraakcinematic.logic.SpellMath.evaluateBeamAabbHit(
+                            start.x, start.y, start.z,
+                            look.x, look.y, look.z,
+                            beamLen, this.nearBackReach, hitRadius,
+                            box.minX, box.minY, box.minZ,
+                            box.maxX, box.maxY, box.maxZ
+                    );
+            if (!hit.hit()) {
+                continue;
+            }
+
+            boolean behindBarrier = (barrierHitDistance < Float.MAX_VALUE) && (hit.proj() >= barrierHitDistance - 0.15d);
+            if (this.barrierAbsorbed) {
+                boolean shieldedByIntercepted = this.interceptedBarrier != null
+                        && this.interceptedBarrier.friendly(target)
+                        && box.distanceToSqr(this.interceptedBarrier.position()) <= 16.0d
+                        && hit.proj() >= this.barrierHitDistance - 2.0d;
+                if (behindBarrier || shieldedByIntercepted) {
+                    continue;
                 }
+            }
+
+            int rawId = rawEntity.getId();
+            long packedBlockPos = rawEntity.blockPosition().asLong();
+            Long cachedBlock = this.occludedLosBlockCache.get(rawId);
+            if (cachedBlock != null && cachedBlock.longValue() == packedBlockPos) {
+                Integer lastCheckTick = this.occludedLosTickCache.get(rawId);
+                if (lastCheckTick != null && (this.tickCount - lastCheckTick.intValue()) < OCCLUDED_LOS_RECHECK_TICKS) {
+                    continue;
+                }
+            }
+
+            Vec3 probeOrigin = new Vec3(hit.closestX(), hit.closestY(), hit.closestZ());
+            if (didImpact && hit.clampedProj() >= impactDist - 0.15d) {
+                probeOrigin = start.add(look.scale(Math.max(-this.nearBackReach, impactDist - 0.15d)));
+            }
+            if (!hasBeamLineOfSight(serverLevel, probeOrigin, rawEntity)) {
+                this.occludedLosBlockCache.put(rawId, packedBlockPos);
+                this.occludedLosTickCache.put(rawId, this.tickCount);
+                continue;
+            }
+            this.occludedLosBlockCache.remove(rawId);
+            this.occludedLosTickCache.remove(rawId);
+
+            int id = target.getId();
+            Entity prev = beamHits.get(id);
+            if (prev == null || ZoltraakDamage.isPreferredPart(rawEntity, prev)
+                    || (!ZoltraakDamage.isPreferredPart(prev, rawEntity) && hit.proj() < beamProjs.get(id))) {
+                beamHits.put(id, rawEntity);
+                beamProjs.put(id, hit.proj());
             }
         }
 
@@ -967,7 +1244,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                 continue;
             }
             double proj = beamProjs.get(entry.getKey());
-            boolean behindBarrier = (barrierHitDistance < Float.MAX_VALUE) && (proj >= barrierHitDistance - 0.15);
+            boolean behindBarrier = (barrierHitDistance < Float.MAX_VALUE) && (proj >= barrierHitDistance - 0.15d);
             float targetDamage = behindBarrier ? postBarrierDamage : fullBeamDamage;
             if (targetDamage <= 0.001f) {
                 continue;
@@ -978,7 +1255,37 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         }
     }
 
+    private boolean hasBeamLineOfSight(ServerLevel serverLevel, Vec3 origin, Entity rawEntity) {
+        AABB box = rawEntity.getBoundingBox();
+        if (box.contains(origin) || box.distanceToSqr(origin) <= 0.02d) {
+            return true;
+        }
+        AABB inflated = box.inflate(0.18d);
+        Vec3 center = box.getCenter();
+        if (isProbePointVisible(serverLevel, origin, center, inflated)) {
+            return true;
+        }
+        double upperY = box.minY + (box.maxY - box.minY) * 0.80d;
+        if (Math.abs(upperY - center.y) > 0.08d) {
+            Vec3 upper = new Vec3(center.x, upperY, center.z);
+            return isProbePointVisible(serverLevel, origin, upper, inflated);
+        }
+        return false;
+    }
+
+    private boolean isProbePointVisible(ServerLevel serverLevel, Vec3 origin, Vec3 targetPoint, AABB targetBounds) {
+        BlockHitResult clip = serverLevel.clip(new ClipContext(
+                origin, targetPoint,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this
+        ));
+        return clip.getType() == HitResult.Type.MISS || targetBounds.contains(clip.getLocation());
+    }
+
     private float effectiveBeamDamage() {
+        if (this.reflectionDepth > 0) {
+            // Reflected counter-beams already carry the event-resolved, beamDamageScale-applied incoming damage.
+            return this.damage;
+        }
         boolean isQualBoss = owner instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
         float largeMult = (mode() == ZoltraakMode.LARGE) ? (isQualBoss ? 1.35f : 2.0f) : 1.0f;
         float bossMult = isQualBoss
@@ -1003,7 +1310,8 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     }
 
     private boolean applyBeamDamage(Entity rawEntity, LivingEntity target, float amount, net.minecraft.world.damagesource.DamageSource spellSource) {
-        boolean damaged = ZoltraakDamage.applyToHitEntity(rawEntity, target, amount, spellSource, ModCinematicSchools.ORDINARY_MAGIC.get(), true);
+        boolean damaged = ZoltraakDamage.applyToHitEntity(
+                rawEntity, target, amount, spellSource, ModCinematicSchools.ORDINARY_MAGIC.get(), true, this.castByPlayer);
         if (!damaged) {
             return false;
         }
@@ -1042,6 +1350,11 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
 
     private net.minecraft.world.damagesource.DamageSource getSpellDamageSource() {
         if (owner != null) {
+            if (isChargedShot()) {
+                return black()
+                        ? ModCinematicSpells.CORRUPTED_CONVERGENT_ZOLTRAAK.get().getDamageSource(this, owner)
+                        : ModCinematicSpells.CONVERGENT_ZOLTRAAK.get().getDamageSource(this, owner);
+            }
             return black()
                     ? ModCinematicSpells.CORRUPTED_ZOLTRAAK.get().getDamageSource(this, owner)
                     : ModCinematicSpells.ZOLTRAAK.get().getDamageSource(this, owner);
@@ -1154,6 +1467,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                     Vec3 bNorm = hitBarrier.normal();
                     firstHitNormal = (bNorm != null && bNorm.lengthSqr() > 0.001) ? bNorm : look.scale(-1.0);
                     this.barrierAbsorbed = true;
+                    this.interceptedBarrier = hitBarrier;
 
                     this.entityData.set(DATA_DID_IMPACT, true);
                     this.entityData.set(DATA_IMPACT_DIST, firstHitDist);
@@ -1195,8 +1509,11 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         // In drilling mode, penetrate up to maxPenetration blocks of solid destructible terrain
         // (default: 2 blocks for Standard/Corrupted Zoltraak, 4 blocks for Great Zoltraak),
         // stopping immediately at claim-protected walls so neither beam nor piercing damage leaks inside.
-        float maxPenetration = (float) com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamMaxPenetrationBlocks(
-                mode(), ZoltraakCinematicConfig.getBeamBreakDepth());
+        float maxPenetration = (float) (com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamMaxPenetrationBlocks(
+                mode(), ZoltraakCinematicConfig.getBeamBreakDepth())
+                + (isChargedShot()
+                        ? com.frierenflight.zoltraakcinematic.logic.ZoltraakChargeMath.computeDrillDepthBonus(chargeRatio())
+                        : 0));
         float step = 0.25f;
         float solidTraversed = 0.0f;
         ServerLevel slCheck = (level() instanceof ServerLevel sl) ? sl : null;
@@ -1228,6 +1545,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     protected void readAdditionalSaveData(CompoundTag compound) {
         this.damage = compound.getFloat("Damage");
         this.maxRange = compound.getFloat("MaxRange");
+        this.castByPlayer = compound.getBoolean("CastByPlayer");
         setColorTheme(compound.getInt("ColorTheme"));
         setMode(ZoltraakMode.from(compound.getInt("Mode")));
     }
@@ -1246,7 +1564,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     public AABB getBoundingBoxForCulling() {
         Vec3 start = visualOrigin(1.0F);
         Vec3 tip = end();
-        double inflate = mode() == ZoltraakMode.LARGE ? 26.0d : 14.0d;
+        double inflate = mode() == ZoltraakMode.LARGE ? 26.0d : Math.max(14.0d, 6.5d * (double) scale());
         return new AABB(start, tip).inflate(inflate);
     }
 
@@ -1254,6 +1572,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     protected void addAdditionalSaveData(CompoundTag compound) {
         compound.putFloat("Damage", this.damage);
         compound.putFloat("MaxRange", this.maxRange);
+        compound.putBoolean("CastByPlayer", this.castByPlayer);
         compound.putInt("ColorTheme", getColorTheme());
         compound.putInt("Mode", mode().ordinal());
     }

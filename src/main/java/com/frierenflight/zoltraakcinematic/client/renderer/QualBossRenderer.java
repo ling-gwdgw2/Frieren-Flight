@@ -32,6 +32,22 @@ import java.util.Map;
  */
 public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
 
+    private static final int IRIS_VORTEX_STEPS = 12;
+    private static final int PHASE2_VORTEX_STEPS = 16;
+    private static final float[] VORTEX_R_12 = new float[IRIS_VORTEX_STEPS + 1];
+    private static final float[] VORTEX_R_16 = new float[PHASE2_VORTEX_STEPS + 1];
+
+    static {
+        for (int i = 0; i <= IRIS_VORTEX_STEPS; i++) {
+            float u = (float) i / IRIS_VORTEX_STEPS;
+            VORTEX_R_12[i] = 4.2f * (float) Math.pow(1.0f - u, 1.6);
+        }
+        for (int i = 0; i <= PHASE2_VORTEX_STEPS; i++) {
+            float u = (float) i / PHASE2_VORTEX_STEPS;
+            VORTEX_R_16[i] = 4.2f * (float) Math.pow(1.0f - u, 1.6);
+        }
+    }
+
     private static final Map<Integer, DeferredQualVfxDraw> DEFERRED_DRAWS = new LinkedHashMap<>();
 
     public record DeferredQualVfxDraw(
@@ -124,6 +140,7 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
         boolean isCataclysmic = entity.isCataclysmicCharging() || entity.getCastingState() == QualBossEntity.CAST_STATE_CATACLYSMIC;
         int flashTicks = entity.getTeleportFlashTicks();
 
+        // Keep explicit `new Vector3f(1.0f, 0.0f, 0.0f).rotate(camera.rotation())` form for Forge 1.20.1 Rule #19b chirality parity
         Vec3 camRight = new Vec3(new Vector3f(1.0f, 0.0f, 0.0f).rotate(camera.rotation()));
         Vec3 camUp = new Vec3(new Vector3f(0.0f, 1.0f, 0.0f).rotate(camera.rotation()));
         VertexConsumer quadVc = bufferSource.getBuffer(ZoltraakRenderTypes.IRIS_EMISSIVE_QUAD);
@@ -164,22 +181,23 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
                     quadVc, baseMat, vortexCenter, camRight, camUp, corePulse * 0.52f,
                     0.96f, 0.52f, 1.00f, 0.78f
             );
+            Vec3 camForward = camRight.cross(camUp);
+            float timeSpin = gameTime * 0.45f;
             int arms = 4;
-            int steps = 12;
             for (int a = 0; a < arms; a++) {
-                float armOffset = (float) (a * Math.PI * 2.0 / arms);
-                for (int i = 0; i < steps; i++) {
-                    float u0 = (float) i / steps;
-                    float u1 = (float) (i + 1) / steps;
-                    float r0 = 4.2f * (float) Math.pow(1.0f - u0, 1.6);
-                    float r1 = 4.2f * (float) Math.pow(1.0f - u1, 1.6);
-                    float th0 = u0 * (float) Math.PI * 6.0f + armOffset + gameTime * 0.45f;
-                    float th1 = u1 * (float) Math.PI * 6.0f + armOffset + gameTime * 0.45f;
+                float armOffset = (float) (a * Math.PI * 2.0 / arms) + timeSpin;
+                for (int i = 0; i < IRIS_VORTEX_STEPS; i++) {
+                    float u0 = (float) i / IRIS_VORTEX_STEPS;
+                    float u1 = (float) (i + 1) / IRIS_VORTEX_STEPS;
+                    float r0 = VORTEX_R_12[i];
+                    float r1 = VORTEX_R_12[i + 1];
+                    float th0 = u0 * (float) Math.PI * 6.0f + armOffset;
+                    float th1 = u1 * (float) Math.PI * 6.0f + armOffset;
                     Vec3 p0 = new Vec3(vortexX + r0 * Mth.cos(th0), 1.85 + (u0 - 0.5f) * 0.8f, vortexZ + r0 * Mth.sin(th0));
                     Vec3 p1 = new Vec3(vortexX + r1 * Mth.cos(th1), 1.85 + (u1 - 0.5f) * 0.8f, vortexZ + r1 * Mth.sin(th1));
                     Vec3 seg = p1.subtract(p0);
                     if (seg.lengthSqr() < 1.0E-6) continue;
-                    Vec3 segSide = seg.cross(camRight.cross(camUp));
+                    Vec3 segSide = seg.cross(camForward);
                     segSide = segSide.lengthSqr() < 1.0E-5 ? camUp : segSide.normalize();
                     float sa = Mth.clamp(0.88f * (1.0f - u0) * 0.72f, 0.0f, 0.70f);
                     float sg = ZoltraakRenderPass.irisFadeGuard(sa);
@@ -220,39 +238,36 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
         }
         Minecraft mc = Minecraft.getInstance();
         Camera camera = mc.gameRenderer.getMainCamera();
+        // Keep explicit `new Vector3f(1.0F, 0.0F, 0.0F).rotate(camera.rotation())` form for Forge 1.20.1 Rule #19b chirality parity
+        Vector3f camRight = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camera.rotation());
+        Vector3f camUp = new Vector3f(0.0F, 1.0F, 0.0F).rotate(camera.rotation());
+
         float gameTime = entity.tickCount + partialTick;
         int phase = entity.getPhase();
         boolean isCataclysmic = entity.isCataclysmicCharging() || entity.getCastingState() == QualBossEntity.CAST_STATE_CATACLYSMIC;
         boolean isOverdrive = phase == 4;
 
-        // Ambient dark mana wisps
-        renderSubtleDarkMiasma(entity, camera, gameTime, poseStack, bufferSource, isOverdrive);
+        // Ambient dark mana wisps (flushes BLACK_GLOW internally when non-empty)
+        renderSubtleDarkMiasma(camRight, camUp, gameTime, poseStack, bufferSource, isOverdrive, bloomScale);
 
-        // Charge vortex
+        // Charge vortex (flushes CORONA, BLACK_GLOW, LIGHT internally)
         if (isCataclysmic) {
-            renderCataclysmicSingularity(entity, camera, partialTick, gameTime, poseStack, bufferSource);
+            renderCataclysmicSingularity(entity, camRight, camUp, partialTick, gameTime, poseStack, bufferSource, bloomScale);
         }
 
-        // Teleport shockwave
+        // Teleport shockwave (flushes ZOL_IMPACT internally)
         int flashTicks = entity.getTeleportFlashTicks();
         if (flashTicks > 0) {
-            renderTeleportShockwave(flashTicks, partialTick, poseStack, bufferSource);
+            renderTeleportShockwave(flashTicks, partialTick, poseStack, bufferSource, bloomScale);
         }
-
-        // Flush batches for draw order and bloom scaling
-        ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.BLACK_GLOW, bloomScale);
-        ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.CORONA, bloomScale);
-        ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.LIGHT, bloomScale);
-        ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.ZOL_IMPACT, bloomScale);
     }
 
     /** Ambient dark mana wisps floating around Qual. */
-    private void renderSubtleDarkMiasma(QualBossEntity entity, Camera camera, float gameTime, PoseStack poseStack, MultiBufferSource bufferSource, boolean isOverdrive) {
+    private void renderSubtleDarkMiasma(Vector3f camRight, Vector3f camUp, float gameTime, PoseStack poseStack, MultiBufferSource bufferSource, boolean isOverdrive, float bloomScale) {
         VertexConsumer glowBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
         Matrix4f mat = poseStack.last().pose();
-        Vector3f camRight = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camera.rotation());
-        Vector3f camUp = new Vector3f(0.0F, 1.0F, 0.0F).rotate(camera.rotation());
         int particleCount = isOverdrive ? 8 : 5;
+        boolean emitted = false;
 
         for (int i = 0; i < particleCount; i++) {
             // Deterministic pseudo-random drifting cycle per particle
@@ -274,12 +289,15 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
 
             // Dark void / corrupted purple wisp (explicit camera basis keeps UV chirality identical on Forge 1.20.1 & NeoForge 1.21.1)
             renderBillboardQuad(mat, glowBuilder, px, py, pz, camRight, camUp, size, 110, 15, 160, alpha);
+            emitted = true;
         }
-        flush(bufferSource, ZoltraakRenderTypes.BLACK_GLOW);
+        if (emitted) {
+            ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.BLACK_GLOW, bloomScale);
+        }
     }
 
     /** Charge vortex around Qual before casting (positioned along interpolated body facing). */
-    private void renderCataclysmicSingularity(QualBossEntity entity, Camera camera, float partialTick, float gameTime, PoseStack poseStack, MultiBufferSource bufferSource) {
+    private void renderCataclysmicSingularity(QualBossEntity entity, Vector3f camRight, Vector3f camUp, float partialTick, float gameTime, PoseStack poseStack, MultiBufferSource bufferSource, float bloomScale) {
         float bodyYawRad = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot) * Mth.DEG_TO_RAD;
         double vortexX = -Mth.sin(bodyYawRad) * 1.35;
         double vortexZ = Mth.cos(bodyYawRad) * 1.35;
@@ -288,35 +306,33 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
 
         float corePulse = 1.6f + 0.35f * Mth.sin(gameTime * 0.8f);
         Matrix4f coreMat = poseStack.last().pose();
-        Vector3f camRight = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camera.rotation());
-        Vector3f camUp = new Vector3f(0.0F, 1.0F, 0.0F).rotate(camera.rotation());
 
         VertexConsumer coronaBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.CORONA);
         int coronaAge = Mth.clamp(Math.round(gameTime % 255.0f), 0, 255);
         renderBillboardQuad(coreMat, coronaBuilder, 0.0f, 0.0f, 0.0f, camRight, camUp, corePulse, coronaAge, 80, 255, 255);
-        flush(bufferSource, ZoltraakRenderTypes.CORONA);
+        ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.CORONA, bloomScale);
 
-        if (com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
+        if (ZoltraakCinematicClientConfig.isLensFlaresEnabled()) {
             VertexConsumer flareBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.BLACK_GLOW);
             renderBillboardQuad(coreMat, flareBuilder, 0.0f, 0.0f, 0.0f, camRight, camUp, corePulse * 1.8f, 230, 30, 255, 240);
-            flush(bufferSource, ZoltraakRenderTypes.BLACK_GLOW);
+            ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.BLACK_GLOW, bloomScale);
         }
 
         VertexConsumer lightBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.LIGHT);
         Matrix4f mat = poseStack.last().pose();
+        float timeSpin = gameTime * 0.45f;
         int arms = 4;
-        int steps = 16;
         for (int a = 0; a < arms; a++) {
-            float armOffset = (float) (a * Math.PI * 2.0 / arms);
-            for (int i = 0; i < steps; i++) {
-                float u0 = (float) i / steps;
-                float u1 = (float) (i + 1) / steps;
+            float armOffset = (float) (a * Math.PI * 2.0 / arms) + timeSpin;
+            for (int i = 0; i < PHASE2_VORTEX_STEPS; i++) {
+                float u0 = (float) i / PHASE2_VORTEX_STEPS;
+                float u1 = (float) (i + 1) / PHASE2_VORTEX_STEPS;
 
-                float r0 = 4.2f * (float) Math.pow(1.0f - u0, 1.6);
-                float r1 = 4.2f * (float) Math.pow(1.0f - u1, 1.6);
+                float r0 = VORTEX_R_16[i];
+                float r1 = VORTEX_R_16[i + 1];
 
-                float theta0 = u0 * (float) Math.PI * 6.0f + armOffset + gameTime * 0.45f;
-                float theta1 = u1 * (float) Math.PI * 6.0f + armOffset + gameTime * 0.45f;
+                float theta0 = u0 * (float) Math.PI * 6.0f + armOffset;
+                float theta1 = u1 * (float) Math.PI * 6.0f + armOffset;
 
                 float x0 = r0 * Mth.cos(theta0);
                 float z0 = r0 * Mth.sin(theta0);
@@ -341,18 +357,17 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
                 lightBuilder.addVertex(mat, x0, y0 + w, z0).setColor(red, green, blue, alpha);
             }
         }
-        flush(bufferSource, ZoltraakRenderTypes.LIGHT);
+        ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.LIGHT, bloomScale);
 
         poseStack.popPose();
     }
 
     /** Teleport shockwave ring. */
-    private void renderTeleportShockwave(int flashTicks, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource) {
-        VertexConsumer impactBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.ZOL_IMPACT);
-
+    private void renderTeleportShockwave(int flashTicks, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, float bloomScale) {
         float progress = 1.0f - Math.max(0.0f, (flashTicks - partialTick) / 12.0f);
         if (progress < 0.0f || progress > 1.0f) return;
 
+        VertexConsumer impactBuilder = bufferSource.getBuffer(ZoltraakRenderTypes.ZOL_IMPACT);
         float radius = 5.2f * (1.0f - (float) Math.exp(-4.5 * progress));
         int progressByte = Mth.clamp(Math.round(progress * 255.0f), 0, 255);
         int alpha = Mth.clamp((int) (255 * (1.0f - progress) * (1.0f - progress)), 0, 255);
@@ -363,7 +378,7 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
         // zoltraak_impact.fsh packs parameters into vertexColor: R = progress (0..1), G > 0.5 = isBlack, B > 0.5 = isSurface
         renderQuad(poseStack, impactBuilder, radius, progressByte, 255, 255, alpha);
         poseStack.popPose();
-        flush(bufferSource, ZoltraakRenderTypes.ZOL_IMPACT);
+        ZoltraakRenderPass.endBatchWithBloom(bufferSource, ZoltraakRenderTypes.ZOL_IMPACT, bloomScale);
     }
 
     private static void renderBillboardQuad(Matrix4f mat, VertexConsumer builder,
@@ -384,9 +399,5 @@ public class QualBossRenderer extends GeoEntityRenderer<QualBossEntity> {
         builder.addVertex(mat, radius, radius, 0.0f).setUv(1.0f, 0.0f).setColor(r, g, b, a);
         builder.addVertex(mat, radius, -radius, 0.0f).setUv(1.0f, 1.0f).setColor(r, g, b, a);
         builder.addVertex(mat, -radius, -radius, 0.0f).setUv(0.0f, 1.0f).setColor(r, g, b, a);
-    }
-
-    private static void flush(MultiBufferSource b, RenderType t) {
-        ZoltraakRenderPass.endBatchWithBloom(b, t, ZoltraakCinematicClientConfig.getQualGlow());
     }
 }

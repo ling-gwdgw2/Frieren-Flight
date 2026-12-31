@@ -95,6 +95,19 @@ public class ModCinematicItems {
     public static final DeferredItem<Item> FIRST_CLASS_PRIVILEGE =
             ITEMS.register("first_class_privilege", com.frierenflight.zoltraakcinematic.item.FirstClassPrivilegeItem::new);
 
+    public static final DeferredItem<Item> TOMB_WARDED_STONE =
+            ITEMS.register("tomb_warded_stone", () -> new net.minecraft.world.item.BlockItem(
+                    ModCinematicBlocks.TOMB_WARDED_STONE.get(),
+                    new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE).fireResistant()));
+
+    public static final DeferredItem<Item> KINGS_VAULT_DOOR =
+            ITEMS.register("kings_vault_door", () -> new net.minecraft.world.item.BlockItem(
+                    ModCinematicBlocks.KINGS_VAULT_DOOR.get(),
+                    new Item.Properties().rarity(net.minecraft.world.item.Rarity.EPIC).fireResistant()));
+
+    public static final DeferredItem<Item> KINGS_TOMB_LOCATOR =
+            ITEMS.register("kings_tomb_locator", com.frierenflight.zoltraakcinematic.item.KingsTombLocatorItem::new);
+
     public static void register(IEventBus eventBus) {
         ITEMS.register(eventBus);
     }

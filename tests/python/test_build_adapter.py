@@ -897,7 +897,7 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
         recipe_dir = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID, 'recipe')
         actual = sorted(f[:-5] for f in os.listdir(recipe_dir) if f.endswith('.json'))
         self.assertEqual(actual, sorted(bm.EXPECTED_RECIPES))
-        self.assertEqual(len(actual), 17)
+        self.assertEqual(len(actual), 20)
 
         forbidden_ingredients = {
             'irons_spellbooks:silver_ring',
@@ -941,6 +941,8 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
 
     def test_scroll_recipes_output_inscribable_iss_scroll_and_adapt_components_to_nbt(self):
         expected = {
+            'convergent_zoltraak_scroll': 'zoltraak_cinematic:convergent_zoltraak',
+            'corrupted_convergent_zoltraak_scroll': 'zoltraak_cinematic:corrupted_convergent_zoltraak',
             'explosion_scroll': 'zoltraak_cinematic:explosion',
             'gargantua_scroll': 'zoltraak_cinematic:gargantua',
             'corrupted_zoltraak_scroll': 'zoltraak_cinematic:corrupted_zoltraak',
@@ -992,7 +994,8 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
         from PIL import Image
         specs = [
             (os.path.join('textures', 'gui', 'zoltraak_hud.png'), (256, 256), None),
-            (os.path.join('textures', 'gui', 'tooltip_frames.png'), (128, 128), None),
+            (os.path.join('textures', 'gui', 'spiegel_hud.png'), (256, 128), None),
+            (os.path.join('textures', 'gui', 'tooltip_frames.png'), (128, 256), None),
             (os.path.join('textures', 'mob_effect', 'flight.png'), (32, 32), 24),
         ]
         tex_root = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'assets', bm.MOD_ID)
@@ -1064,6 +1067,238 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
             with open(os.path.join(bm.BASE_DIR, rel_charm), 'r', encoding='utf-8') as cf:
                 vals = set(json.load(cf).get('values', []))
             self.assertIn('zoltraak_cinematic:first_class_privilege', vals, f"Missing charm tag in {rel_charm}")
+
+    def test_spiegel_phase_c_shaders_geckolib_3d_pedestal_and_sfx(self):
+        res_root = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'assets', bm.MOD_ID)
+
+        # 1. Core Shaders: 32 total including mirror_clone, mirror_refraction & spiegel_core_sdf
+        self.assertEqual(len(bm.CORE_SHADER_NAMES), 32)
+        self.assertIn('mirror_clone', bm.CORE_SHADER_NAMES)
+        self.assertIn('mirror_refraction', bm.CORE_SHADER_NAMES)
+        self.assertIn('spiegel_core_sdf', bm.CORE_SHADER_NAMES)
+
+        # 2. Full Raymarched SDF spiegel_core_sdf shader files exist; orphaned legacy GeckoLib core assets removed
+        from PIL import Image
+        for ext in ('.json', '.vsh', '.fsh'):
+            sdf_path = os.path.join(res_root, 'shaders', 'core', f'spiegel_core_sdf{ext}')
+            self.assertTrue(os.path.isfile(sdf_path), f"Missing {sdf_path}")
+        for legacy_rel in (
+            os.path.join('animations', 'entity', 'spiegel_core.animation.json'),
+            os.path.join('textures', 'entity', 'spiegel_core.png'),
+            os.path.join('textures', 'entity', 'spiegel_core_glowmask.png'),
+            os.path.join('geo', 'entity', 'spiegel_core.geo.json'),
+        ):
+            self.assertFalse(os.path.isfile(os.path.join(res_root, legacy_rel)), f"Legacy file should stay deleted: {legacy_rel}")
+
+        # 3. 3-state bespoke 3D spiegel_pedestal blockstate + valid 64x64 frieren_echo skin
+        with open(os.path.join(res_root, 'blockstates', 'spiegel_pedestal.json'), 'r', encoding='utf-8') as f:
+            variants = json.load(f).get('variants', {})
+        self.assertEqual(variants['state=0']['model'], 'zoltraak_cinematic:block/spiegel_pedestal')
+        self.assertEqual(variants['state=1']['model'], 'zoltraak_cinematic:block/spiegel_pedestal_active')
+        self.assertEqual(variants['state=2']['model'], 'zoltraak_cinematic:block/spiegel_pedestal_dormant')
+        with Image.open(os.path.join(res_root, 'textures', 'entity', 'frieren_echo.png')) as skin:
+            self.assertEqual(skin.size, (64, 64))
+
+        # 4. 6 custom Spiegel .ogg SFX files exist with valid OggS header
+        for sfx in (
+            'spiegel_awaken',
+            'spiegel_shield_deflect',
+            'spiegel_blindspot_chime',
+            'spiegel_core_shatter',
+            'mirror_refraction_cast',
+            'mirror_clone_swap',
+        ):
+            ogg_path = os.path.join(res_root, 'sounds', f'{sfx}.ogg')
+            self.assertTrue(os.path.isfile(ogg_path), f"Missing {ogg_path}")
+            with open(ogg_path, 'rb') as sf:
+                self.assertEqual(sf.read(4), b'OggS', f"Invalid OggS header in {sfx}.ogg")
+
+    def test_spiegel_phase_d_verifier_invariants(self):
+        # 1. Core verifier lists stay strictly aligned with v3.2.0 Spiegel + King's Tomb + Convergent Zoltraak scope
+        self.assertEqual(len(bm.CORE_SHADER_NAMES), 32)
+        self.assertEqual(len(bm.EXPECTED_RECIPES), 20)
+        self.assertEqual(len(bm.BOUND_SCROLL_RECIPES), 8)
+        self.assertEqual(len(bm.REQUIRED_ASSETS), 123)
+        for req_model in (
+            'assets/zoltraak_cinematic/models/item/spiegel_shard.json',
+            'assets/zoltraak_cinematic/models/item/first_class_privilege.json',
+            'assets/zoltraak_cinematic/models/item/spiegel_spawn_egg.json',
+            'assets/zoltraak_cinematic/models/item/kings_tomb_locator.json',
+            'assets/zoltraak_cinematic/models/item/kings_vault_door.json',
+            'assets/zoltraak_cinematic/textures/entity/kings_vault_door_gate.png',
+            'assets/zoltraak_cinematic/models/item/tomb_warded_stone.json',
+            'assets/zoltraak_cinematic/models/item/corruption_core.json',
+            'assets/zoltraak_cinematic/models/item/horn_of_corruption.json',
+            'assets/zoltraak_cinematic/textures/item/corruption_core.png',
+            'assets/zoltraak_cinematic/textures/item/horn_of_corruption.png',
+            'assets/zoltraak_cinematic/textures/item/chronos_dilatation_watch_clean.png',
+        ):
+            self.assertIn(req_model, bm.REQUIRED_ASSETS)
+        for removed in (
+            'assets/zoltraak_cinematic/animations/entity/spiegel_core.animation.json',
+            'assets/zoltraak_cinematic/textures/entity/spiegel_core.png',
+            'assets/zoltraak_cinematic/textures/entity/spiegel_core_glowmask.png',
+        ):
+            self.assertNotIn(removed, bm.REQUIRED_ASSETS)
+
+        # 2. Curios player -> charm entity slot binding present for both loaders
+        ce_path = os.path.join(
+            bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID,
+            'curios', 'entities', 'zoltraak_entities.json',
+        )
+        self.assertTrue(os.path.isfile(ce_path), f"Missing {ce_path}")
+        with open(ce_path, 'r', encoding='utf-8') as f:
+            ce = json.load(f)
+        self.assertIn('player', ce.get('entities', []))
+        self.assertIn('charm', ce.get('slots', []))
+
+        # 3. King's Tomb SFX .ogg files & worldgen JSONs exist
+        res_root = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'assets', bm.MOD_ID)
+        for sfx in ('kings_vault_locked', 'kings_vault_unseal'):
+            ogg_path = os.path.join(res_root, 'sounds', f'{sfx}.ogg')
+            self.assertTrue(os.path.isfile(ogg_path), f"Missing {ogg_path}")
+            with open(ogg_path, 'rb') as sf:
+                self.assertEqual(sf.read(4), b'OggS', f"Invalid OggS header in {sfx}.ogg")
+        data_root = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID)
+        for rel in (
+            'worldgen/structure/ruins_of_the_kings_tomb.json',
+            'worldgen/structure_set/ruins_of_the_kings_tomb.json',
+            'tags/worldgen/structure/kings_tomb.json',
+            'loot_table/chests/kings_tomb_antechamber.json',
+            'loot_table/chests/kings_tomb_treasury.json',
+        ):
+            self.assertTrue(os.path.isfile(os.path.join(data_root, rel)), f"Missing {rel}")
+
+    def test_phase4_verifier_mutation_guards_and_relative_argfile(self):
+        # 1. Relative @argfile succeeds with Thai + spaces path even under Cp1252 and MS874 JVM encodings
+        for enc_flags in (
+            ['-J-Dsun.jnu.encoding=Cp1252', '-J-Dfile.encoding=Cp1252'],
+            ['-J-Dsun.jnu.encoding=MS874', '-J-Dfile.encoding=MS874'],
+        ):
+            with tempfile.TemporaryDirectory(prefix='zt test ') as td:
+                sub = os.path.join(td, 'ทดสอบ_unicode', 'src')
+                os.makedirs(sub, exist_ok=True)
+                jf = os.path.join(sub, 'Sample.java')
+                with open(jf, 'w', encoding='utf-8') as f:
+                    f.write('public class Sample {}\n')
+                af = os.path.join(td, 'sources.args')
+                out_d = os.path.join(td, 'out')
+                os.makedirs(out_d, exist_ok=True)
+                bm._write_relative_argfile(af, [jf], sub)
+                res = subprocess.run(
+                    [bm.javac_path, '-encoding', 'UTF-8'] + enc_flags + ['-d', out_d, f'@{af}'],
+                    cwd=sub,
+                    capture_output=True,
+                    text=True,
+                    encoding='utf-8',
+                    errors='replace',
+                )
+                self.assertEqual(res.returncode, 0, f"Relative @argfile failed under {enc_flags}: {res.stderr}")
+
+        # 2. Forge path adaptation covers minecraft block tags & block loot tables
+        self.assertEqual(
+            bm.adapt_forge_resource_path('data/minecraft/tags/block/wither_immune.json'),
+            'data/minecraft/tags/blocks/wither_immune.json',
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path('data/minecraft/tags/block/mineable/pickaxe.json'),
+            'data/minecraft/tags/blocks/mineable/pickaxe.json',
+        )
+        self.assertEqual(
+            bm.adapt_forge_resource_path('data/zoltraak_cinematic/loot_table/blocks/spiegel_pedestal.json'),
+            'data/zoltraak_cinematic/loot_tables/blocks/spiegel_pedestal.json',
+        )
+
+        # 3. Chest loot table negative mutation tests (unknown mod item, wrong type, Forge set_components)
+        bad_loot = {
+            'type': 'minecraft:entity',
+            'pools': [{'entries': [
+                {'type': 'minecraft:item', 'name': 'zoltraak_cinematic:nonexistent_relic',
+                 'functions': [{'function': 'minecraft:set_components'}]},
+            ]}],
+        }
+        loot_errs = bm.validate_chest_loot_table(bad_loot, 'forge', allowed_mod_items={'spiegel_shard'})
+        self.assertTrue(any('minecraft:chest' in e for e in loot_errs))
+        self.assertTrue(any('nonexistent_relic' in e for e in loot_errs))
+        self.assertTrue(any('set_components' in e for e in loot_errs))
+
+        # 4. Worldgen negative mutation tests (min > max, negative salt, wrong tag target)
+        wg_errs = bm.validate_worldgen_bundle(
+            {'type': 'zoltraak_cinematic:wrong'},
+            {'structures': [], 'placement': {'type': 'unique_ring', 'salt': -5, 'min_distance_blocks': 1800, 'max_distance_blocks': 1500}},
+            {'values': []},
+        )
+        self.assertGreaterEqual(len(wg_errs), 5, f"Expected multiple worldgen errors, got {wg_errs}")
+
+        # 5. Audio negative mutation tests (missing OggS header & stereo channel rejection)
+        ok_hdr, _ = bm.inspect_ogg_bytes(b'NOT_OGG_DATA')
+        self.assertFalse(ok_hdr)
+        fake_stereo = b'OggS' + b'\x00' * 16 + b'\x01vorbis' + b'\x00\x00\x00\x00' + bytes([2]) + (44100).to_bytes(4, 'little')
+        ok_st, msg_st = bm.inspect_ogg_bytes(fake_stereo)
+        self.assertFalse(ok_st)
+        self.assertIn('mono', msg_st)
+
+        # 6. Duplicate JSON key detection & PNG alpha hygiene rejection
+        with self.assertRaises(ValueError):
+            bm.parse_json_no_dupes('{"a": 1, "a": 2}')
+
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        im = Image.new('RGBA', (2, 2), (0, 0, 0, 0))
+        im.putpixel((0, 0), (10, 20, 30, 0))
+        im.putpixel((1, 1), (255, 255, 255, 128))
+        im.save(buf, format='PNG')
+        png_errs = bm.validate_png_alpha_hygiene(buf.getvalue(), check_binary_alpha=True)
+        self.assertTrue(any('semi_alpha=1' in e for e in png_errs))
+        self.assertTrue(any('dirty_transparent_rgb=1' in e for e in png_errs))
+
+        # 7. GLSL lint negative mutation tests (pow(neg/0), dFdx after discard, unguarded normalize sum)
+        bad_pow = 'float a = pow(clamp(1.0 - facing, 0.0, 1.0), 2.1);\nfloat b = exp(-pow((r - w) / 0.1, 2.0));\n'
+        self.assertEqual([ln for ln, _ in bm.find_glsl_unsafe_pow_calls(bad_pow)], [1, 2])
+        bad_df = 'void main() { if (m <= 0.0) { discard; } vec3 dx = dFdx(pos); }\n'
+        self.assertEqual(len(bm.find_glsl_derivatives_after_discard(bad_df)), 1)
+        bad_norm = 'void main() { vec3 h = normalize(keyDir + viewDir); }\n'
+        self.assertEqual(len(bm.find_glsl_unguarded_normalize_sum(bad_norm)), 1)
+
+        # 8. KingsVaultDoorBlock RenderShape invariant negative test
+        with tempfile.TemporaryDirectory() as td:
+            nf_p = os.path.join(td, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'block', 'KingsVaultDoorBlock.java')
+            fg_p = os.path.join(td, 'forge', 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', 'block', 'KingsVaultDoorBlock.java')
+            os.makedirs(os.path.dirname(nf_p), exist_ok=True)
+            os.makedirs(os.path.dirname(fg_p), exist_ok=True)
+            with open(nf_p, 'w', encoding='utf-8') as f:
+                f.write('public class KingsVaultDoorBlock {}')
+            with open(fg_p, 'w', encoding='utf-8') as f:
+                f.write('public class KingsVaultDoorBlock { public RenderShape getRenderShape(BlockState s) { return RenderShape.INVISIBLE; } }')
+            rep = bm._Reporter()
+            bm._verify_kings_vault_door_render_shape(rep, base_dir=td)
+            self.assertFalse(rep.all_passed)
+
+    def test_convergent_zoltraak_assets_and_forge_adaptation(self):
+        for rel in (
+            'assets/zoltraak_cinematic/textures/gui/spell_icons/convergent_zoltraak.png',
+            'assets/zoltraak_cinematic/textures/gui/spell_icons/corrupted_convergent_zoltraak.png',
+            'assets/zoltraak_cinematic/models/item/scroll_convergent_zoltraak.json',
+            'assets/zoltraak_cinematic/models/item/scroll_corrupted_convergent_zoltraak.json',
+            'assets/zoltraak_cinematic/textures/item/scroll_convergent_zoltraak.png',
+            'assets/zoltraak_cinematic/textures/item/scroll_convergent_zoltraak.png.mcmeta',
+            'assets/zoltraak_cinematic/textures/item/scroll_corrupted_convergent_zoltraak.png',
+            'assets/zoltraak_cinematic/textures/item/scroll_corrupted_convergent_zoltraak.png.mcmeta',
+        ):
+            self.assertIn(rel, bm.REQUIRED_ASSETS)
+            full = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', *rel.split('/'))
+            self.assertTrue(os.path.isfile(full), f"Missing asset {rel}")
+
+        for fname, rel_java in (
+            ('ZoltraakChargeEvents.java', os.path.join('event', 'ZoltraakChargeEvents.java')),
+            ('ZoltraakChargeCircleEntity.java', os.path.join('entity', 'ZoltraakChargeCircleEntity.java')),
+            ('ZoltraakCinematicClientEvents.java', os.path.join('client', 'ZoltraakCinematicClientEvents.java')),
+        ):
+            fpath = os.path.join(bm.BASE_DIR, 'src', 'main', 'java', 'com', 'frierenflight', 'zoltraakcinematic', rel_java)
+            with open(fpath, 'r', encoding='utf-8') as f:
+                adapted = bm.adapt_common_source_for_forge(fname, f.read())
+            self.assertNotIn('net.neoforged', adapted, f"Forge adaptation left net.neoforged in {fname}")
 
 
 if __name__ == '__main__':

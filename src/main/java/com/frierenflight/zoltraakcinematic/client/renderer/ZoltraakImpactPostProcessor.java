@@ -67,10 +67,6 @@ public final class ZoltraakImpactPostProcessor {
     private static final Vector3f SCRATCH_AUX_EYE = new Vector3f();
     private static final Vector3f SCRATCH_AUX_EYE2 = new Vector3f();
     private static final Vector4f SCRATCH_CLIP = new Vector4f();
-    private static final float[] SCRATCH_CLEAR_COLOR = new float[4];
-
-    private static final String[] AUX_POS_UNIFORMS = {"AuxLight0Pos", "AuxLight1Pos", "AuxLight2Pos", "AuxLight3Pos"};
-    private static final String[] AUX_COL_UNIFORMS = {"AuxLight0Col", "AuxLight1Col", "AuxLight2Col", "AuxLight3Col"};
 
     private ZoltraakImpactPostProcessor() {}
 
@@ -167,7 +163,7 @@ public final class ZoltraakImpactPostProcessor {
             }
 
             ScreenSpaceSceneBundle bundle = (wantTerrain || wantVolumetric)
-                    ? ZoltraakClientLightCollector.collectForImpactPost(mc, camera.getPosition(), partial)
+                    ? ZoltraakClientLightCollector.collectForImpactPost(mc, camera.getPosition(), partial, wantTerrain)
                     : null;
             if (phase < 0.0f && (bundle == null || bundle.isEmpty())) {
                 return;
@@ -206,7 +202,7 @@ public final class ZoltraakImpactPostProcessor {
         }
 
         ScreenSpaceSceneBundle bundle = (wantTerrain || wantVolumetric)
-                ? ZoltraakClientLightCollector.collectForImpactPost(mc, camera.getPosition(), partial)
+                ? ZoltraakClientLightCollector.collectForImpactPost(mc, camera.getPosition(), partial, wantTerrain)
                 : null;
         if (phase < 0.0f && (bundle == null || bundle.isEmpty())) {
             return;
@@ -260,9 +256,9 @@ public final class ZoltraakImpactPostProcessor {
         boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean prevScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         boolean prevStencil = GL11.glIsEnabled(GL11.GL_STENCIL_TEST);
-        GL11.glGetFloatv(GL11.GL_COLOR_CLEAR_VALUE, SCRATCH_CLEAR_COLOR);
         ShaderInstance prevShader = RenderSystem.getShader();
-        float[] prevShaderColor = RenderSystem.getShaderColor().clone();
+        float[] curShaderColor = RenderSystem.getShaderColor();
+        float prevSr = curShaderColor[0], prevSg = curShaderColor[1], prevSb = curShaderColor[2], prevSa = curShaderColor[3];
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
         int depthCompareSavedTex = -1;
         int depthCompareSavedMode = GL14.GL_NONE;
@@ -379,27 +375,29 @@ public final class ZoltraakImpactPostProcessor {
             postTarget.bindWrite(true);
             shader.setSampler("SceneSampler", sceneCopy.getColorTextureId());
             shader.setSampler("DepthSampler", depthSamplerId);
-            shader.safeGetUniform("InverseProjectionMat").set(SCRATCH_INV_PROJ);
-            shader.safeGetUniform("BeamStart").set(SCRATCH_EYE_START.x, SCRATCH_EYE_START.y, SCRATCH_EYE_START.z, job != null ? job.circlePower() : 0.0f);
-            shader.safeGetUniform("BeamEnd").set(SCRATCH_EYE_END.x, SCRATCH_EYE_END.y, SCRATCH_EYE_END.z, job != null ? job.beamPower() : 0.0f);
-            shader.safeGetUniform("BlastPoint").set(SCRATCH_EYE_BLAST.x, SCRATCH_EYE_BLAST.y, SCRATCH_EYE_BLAST.z, job != null ? job.impactPower() : 0.0f);
-            shader.safeGetUniform("LightStyle").set(
+            if (ZoltraakCinematicShaders.uImpactInvProj != null) ZoltraakCinematicShaders.uImpactInvProj.set(SCRATCH_INV_PROJ);
+            if (ZoltraakCinematicShaders.uImpactBeamStart != null) ZoltraakCinematicShaders.uImpactBeamStart.set(SCRATCH_EYE_START.x, SCRATCH_EYE_START.y, SCRATCH_EYE_START.z, job != null ? job.circlePower() : 0.0f);
+            if (ZoltraakCinematicShaders.uImpactBeamEnd != null) ZoltraakCinematicShaders.uImpactBeamEnd.set(SCRATCH_EYE_END.x, SCRATCH_EYE_END.y, SCRATCH_EYE_END.z, job != null ? job.beamPower() : 0.0f);
+            if (ZoltraakCinematicShaders.uImpactBlastPoint != null) ZoltraakCinematicShaders.uImpactBlastPoint.set(SCRATCH_EYE_BLAST.x, SCRATCH_EYE_BLAST.y, SCRATCH_EYE_BLAST.z, job != null ? job.impactPower() : 0.0f);
+            if (ZoltraakCinematicShaders.uImpactLightStyle != null) ZoltraakCinematicShaders.uImpactLightStyle.set(
                     job != null && job.black() ? 1.0f : 0.0f,
                     job != null ? job.scale() : 1.0f,
                     job != null ? job.bloomScale() : 0.0f,
                     lightFlags
             );
-            shader.safeGetUniform("LightTiming").set(
+            if (ZoltraakCinematicShaders.uImpactLightTiming != null) ZoltraakCinematicShaders.uImpactLightTiming.set(
                     job != null ? job.impactProgress() : -1.0f,
                     job != null ? job.fpReduce() : 0.0f,
                     job != null ? job.voidCoreRadius() : 0.25f,
                     job != null ? job.distFactor() : 0.0f
             );
 
-            // Upload top 4 auxiliary 3D point lights (Barrier, Barrage Array/Impacts, Qual Boss, Sealing Ritual, Gargantua Cast)
+            // Upload top 4 auxiliary 3D point lights via cached uniform handles (0 HashMap lookups/frame)
             List<AuxPointLight> auxList = bundle != null ? bundle.auxPoints() : null;
             int auxCount = auxList != null ? Math.min(4, auxList.size()) : 0;
             for (int i = 0; i < 4; i++) {
+                com.mojang.blaze3d.shaders.AbstractUniform uPos = ZoltraakCinematicShaders.uImpactAuxPos[i];
+                com.mojang.blaze3d.shaders.AbstractUniform uCol = ZoltraakCinematicShaders.uImpactAuxCol[i];
                 if (i < auxCount) {
                     AuxPointLight p = auxList.get(i);
                     SCRATCH_REL_POS.set(
@@ -408,15 +406,15 @@ public final class ZoltraakImpactPostProcessor {
                             (float) (p.posWorld().z - camPos.z)
                     );
                     SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_AUX_EYE);
-                    shader.safeGetUniform(AUX_POS_UNIFORMS[i]).set(SCRATCH_AUX_EYE.x, SCRATCH_AUX_EYE.y, SCRATCH_AUX_EYE.z, p.radius());
-                    shader.safeGetUniform(AUX_COL_UNIFORMS[i]).set(p.r(), p.g(), p.b(), p.bloomWeight());
+                    if (uPos != null) uPos.set(SCRATCH_AUX_EYE.x, SCRATCH_AUX_EYE.y, SCRATCH_AUX_EYE.z, p.radius());
+                    if (uCol != null) uCol.set(p.r(), p.g(), p.b(), p.bloomWeight());
                 } else {
-                    shader.safeGetUniform(AUX_POS_UNIFORMS[i]).set(0.0f, 0.0f, -10.0f, 0.0f);
-                    shader.safeGetUniform(AUX_COL_UNIFORMS[i]).set(0.0f, 0.0f, 0.0f, 0.0f);
+                    if (uPos != null) uPos.set(0.0f, 0.0f, -10.0f, 0.0f);
+                    if (uCol != null) uCol.set(0.0f, 0.0f, 0.0f, 0.0f);
                 }
             }
 
-            // Upload top auxiliary 3D capsule segment light (Sealing Stone 28m Skyward Fire Pillar or Rapid Barrage Lance)
+            // Upload top auxiliary 3D capsule segment light via cached uniform handles
             AuxSegLight auxSeg = bundle != null ? bundle.auxSeg() : null;
             if (auxSeg != null) {
                 SCRATCH_REL_POS.set(
@@ -431,17 +429,17 @@ public final class ZoltraakImpactPostProcessor {
                         (float) (auxSeg.endWorld().z - camPos.z)
                 );
                 SCRATCH_VIEW_ROT.transformPosition(SCRATCH_REL_POS, SCRATCH_AUX_EYE2);
-                shader.safeGetUniform("AuxSegStart").set(SCRATCH_AUX_EYE.x, SCRATCH_AUX_EYE.y, SCRATCH_AUX_EYE.z, auxSeg.radius());
-                shader.safeGetUniform("AuxSegEnd").set(SCRATCH_AUX_EYE2.x, SCRATCH_AUX_EYE2.y, SCRATCH_AUX_EYE2.z, auxSeg.bloomWeight());
-                shader.safeGetUniform("AuxSegCol").set(auxSeg.r(), auxSeg.g(), auxSeg.b(), auxSeg.dark() ? 1.0f : 0.0f);
+                if (ZoltraakCinematicShaders.uImpactAuxSegStart != null) ZoltraakCinematicShaders.uImpactAuxSegStart.set(SCRATCH_AUX_EYE.x, SCRATCH_AUX_EYE.y, SCRATCH_AUX_EYE.z, auxSeg.radius());
+                if (ZoltraakCinematicShaders.uImpactAuxSegEnd != null) ZoltraakCinematicShaders.uImpactAuxSegEnd.set(SCRATCH_AUX_EYE2.x, SCRATCH_AUX_EYE2.y, SCRATCH_AUX_EYE2.z, auxSeg.bloomWeight());
+                if (ZoltraakCinematicShaders.uImpactAuxSegCol != null) ZoltraakCinematicShaders.uImpactAuxSegCol.set(auxSeg.r(), auxSeg.g(), auxSeg.b(), auxSeg.dark() ? 1.0f : 0.0f);
             } else {
-                shader.safeGetUniform("AuxSegStart").set(0.0f, 0.0f, -10.0f, 0.0f);
-                shader.safeGetUniform("AuxSegEnd").set(0.0f, 0.0f, -20.0f, 0.0f);
-                shader.safeGetUniform("AuxSegCol").set(0.0f, 0.0f, 0.0f, 0.0f);
+                if (ZoltraakCinematicShaders.uImpactAuxSegStart != null) ZoltraakCinematicShaders.uImpactAuxSegStart.set(0.0f, 0.0f, -10.0f, 0.0f);
+                if (ZoltraakCinematicShaders.uImpactAuxSegEnd != null) ZoltraakCinematicShaders.uImpactAuxSegEnd.set(0.0f, 0.0f, -20.0f, 0.0f);
+                if (ZoltraakCinematicShaders.uImpactAuxSegCol != null) ZoltraakCinematicShaders.uImpactAuxSegCol.set(0.0f, 0.0f, 0.0f, 0.0f);
             }
 
-            shader.safeGetUniform("ImpactScreen").set(screenU, screenV, inFrontWeight, aspect);
-            shader.safeGetUniform("ImpactParams").set(Math.max(0.0f, phase), impactStrength, activeBlack ? 1.0f : 0.0f, (float) activeSeed);
+            if (ZoltraakCinematicShaders.uImpactScreen != null) ZoltraakCinematicShaders.uImpactScreen.set(screenU, screenV, inFrontWeight, aspect);
+            if (ZoltraakCinematicShaders.uImpactParams != null) ZoltraakCinematicShaders.uImpactParams.set(Math.max(0.0f, phase), impactStrength, activeBlack ? 1.0f : 0.0f, (float) activeSeed);
 
             RenderSystem.setShader(() -> shader);
             GargantuaPostProcessor.drawScreenQuad(-1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f);
@@ -467,7 +465,6 @@ public final class ZoltraakImpactPostProcessor {
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, depthCompareSavedMode);
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
             }
-            GL11.glClearColor(SCRATCH_CLEAR_COLOR[0], SCRATCH_CLEAR_COLOR[1], SCRATCH_CLEAR_COLOR[2], SCRATCH_CLEAR_COLOR[3]);
             GlStateManager._activeTexture(prevActiveTex != 0 ? prevActiveTex : GL13.GL_TEXTURE0);
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
@@ -479,7 +476,7 @@ public final class ZoltraakImpactPostProcessor {
             if (prevBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             RenderSystem.colorMask(true, true, true, true);
             RenderSystem.depthMask(prevDepthMask);
-            RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
+            RenderSystem.setShaderColor(prevSr, prevSg, prevSb, prevSa);
             RenderSystem.setShader(() -> prevShader);
             RenderSystem.defaultBlendFunc();
         }

@@ -28,6 +28,9 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
    private static final int SHOCK_RING_SEGS = 44;
    private static final float[] RING44_COS = new float[SHOCK_RING_SEGS + 1];
    private static final float[] RING44_SIN = new float[SHOCK_RING_SEGS + 1];
+   private static final Matrix4f SCRATCH_MV_TOTAL = new Matrix4f();
+   private static final Vector3f SCRATCH_START_EYE = new Vector3f();
+   private static final Vector3f SCRATCH_END_EYE = new Vector3f();
 
    static {
       for (int i = 0; i <= SHOCK_RING_SEGS; i++) {
@@ -43,7 +46,7 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
    }
 
    public ResourceLocation getTextureLocation(T e) {
-      return ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "textures/spell/zoltraak_magic_circle.png");
+      return ZoltraakRenderTypes.TEX_MAGIC_CIRCLE;
    }
 
    private static float ease(float v) {
@@ -80,6 +83,12 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       u = u.lengthSqr() < 0.01 ? new Vec3(1.0, 0.0, 0.0) : u.normalize();
       Vec3 v = u.cross(dir).normalize();
 
+      ZoltraakRenderer.ChargedBeamAnchor chargedAnchor = ZoltraakRenderer.resolveChargedBeamAnchor(e, partial, origin, dir, u, v);
+      origin = chargedAnchor.origin();
+      dir = chargedAnchor.dir();
+      u = chargedAnchor.u();
+      v = chargedAnchor.v();
+
       Vec3 offset = origin.subtract(e.getPosition(partial));
       pose.pushPose();
       pose.translate(offset.x, offset.y, offset.z);
@@ -103,7 +112,7 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
       Vec3 beamDir = dir;
       Vec3 beamU = u;
       Vec3 beamV = v;
-      double head = (e.fired() && shot >= 0.0F) ? Math.min(e.length(), e.beamFront(partial)) : 0.0;
+      double head = (e.fired() && shot >= 0.0F) ? chargedAnchor.weldedHead(e.beamFront(partial)) : 0.0;
       double halfWidthBase = 1.78;
       double fpMuzzleScale = e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2MuzzleSizeScale() : (first ? 0.56 : 1.0);
       float fpComfortFade = 0.0F;
@@ -116,7 +125,9 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          beamDir = fpFrame.beamDir();
          beamU = fpFrame.beamU();
          beamV = fpFrame.beamV();
-         head = fpFrame.beamHead();
+         if (e.chargeRatio() < 0.0F) {
+            head = fpFrame.beamHead();
+         }
          radius *= fpFrame.circleRadiusScale();
          halfWidthBase = fpFrame.beamHalfWidthBase();
          fpMuzzleScale = fpFrame.muzzleSizeScale();
@@ -147,7 +158,9 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          emitTwoPassAnalyticDarkBeam(buffers, mat, primaryCenter, beamDir, beamU, beamV, camera, fpComfortFade, head, halfWidth, t, energy);
       }
 
-      float drawnCircleAlpha = circleAlpha * (e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2CircleAlphaScale() : 1.0F);
+      float drawnCircleAlpha = e.skipMagicCircle()
+         ? 0.0F
+         : (circleAlpha * (e.mode() == ZoltraakMode.SINGLE ? fpCircle.phase2CircleAlphaScale() : 1.0F));
       if (drawnCircleAlpha > 0.001F) {
          float stageT = ProceduralMagicCircleEmitter.singleStageT(rawAge, chargeTicks, shot);
          VertexConsumer b = buffers.getBuffer(ZoltraakRenderTypes.BLACK_CIRCLE);
@@ -241,8 +254,9 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
             );
          }
 
-         // Twin razor-thin expanding Ice-Cyan / Periwinkle 3D Mach shock rings flying downrange
-         for (int k = 0; k < 2; k++) {
+         // Razor-thin expanding Ice-Cyan / Periwinkle 3D Mach shock rings flying downrange (2 standard, up to 4 on charged shots)
+         int machRingCount = e.chargeRatio() >= 0.70F ? 4 : (e.chargeRatio() >= 0.30F ? 3 : 2);
+         for (int k = 0; k < machRingCount; k++) {
             float ringAge = shot - k * 1.8F;
             double z = ringAge * 4.1;
             if (ringAge > 0.08F && z > 0.32 && z < head) {
@@ -256,12 +270,14 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
          }
       }
 
-      float dt = t - e.impactAge();
-      float impactDur = SpellMath.computeZoltraakImpactDuration(e.mode() == ZoltraakMode.LARGE);
+      float dt = (e.chargeRatio() >= 0.0F)
+         ? ((t - e.impactAge()) * e.beamDurationScale())
+         : (t - e.impactAge());
+      float impactDur = e.impactDuration();
       if (e.fired() && e.impact() && dt >= 0.0F && dt < impactDur) {
          ZoltraakImpactFx.renderImpact(
             buffers, mat, lines, origin, e.end(), e.normal(), u, camera, camRight, camUp,
-            t, dt, e.scale(), true, e.mode() == ZoltraakMode.LARGE, impactDur
+            t, dt, e.impactScale(), true, e.mode() == ZoltraakMode.LARGE, impactDur
          );
       } else {
          flush(buffers, ZoltraakRenderTypes.LIGHT);
@@ -281,27 +297,29 @@ public final class BlackZoltraakRenderer<T extends Entity & IZoltraakVisualEntit
    ) {
       Vec3 beamEnd = beamStart.add(dir.scale(head));
       float actualLen = (float) Math.max(0.05, head);
-      Matrix4f mvTotal = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(mat);
-      Vector3f startEye = mvTotal.transformPosition((float) beamStart.x, (float) beamStart.y, (float) beamStart.z, new Vector3f());
-      Vector3f endEye = mvTotal.transformPosition((float) beamEnd.x, (float) beamEnd.y, (float) beamEnd.z, new Vector3f());
+      SCRATCH_MV_TOTAL.set(RenderSystem.getModelViewMatrix()).mul(mat);
+      SCRATCH_START_EYE.set((float) beamStart.x, (float) beamStart.y, (float) beamStart.z);
+      SCRATCH_MV_TOTAL.transformPosition(SCRATCH_START_EYE);
+      SCRATCH_END_EYE.set((float) beamEnd.x, (float) beamEnd.y, (float) beamEnd.z);
+      SCRATCH_MV_TOTAL.transformPosition(SCRATCH_END_EYE);
 
       // Pass 1 (Normal Blend): Infinite-Resolution 3D Void Black Cylinder + shadow veil (true constant radius)
-      if (ZoltraakCinematicShaders.blackZoltraak != null) {
-         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamOptions").set(fpComfortFade, actualLen, t, 2.0F);
-         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamStartEye").set(startEye.x, startEye.y, startEye.z, (float) halfWidth);
-         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamEndEye").set(endEye.x, endEye.y, endEye.z, (float) halfWidth);
-      }
+      ZoltraakCinematicShaders.setBlackBeamUniforms(
+         fpComfortFade, actualLen, t, 2.0F,
+         SCRATCH_START_EYE.x, SCRATCH_START_EYE.y, SCRATCH_START_EYE.z, (float) halfWidth,
+         SCRATCH_END_EYE.x, SCRATCH_END_EYE.y, SCRATCH_END_EYE.z, (float) halfWidth
+      );
       VertexConsumer darkCore = buffers.getBuffer(ZoltraakRenderTypes.BLACK_BEAM);
       ZoltraakRenderer.emitBeamBoundingBox(darkCore, mat, beamStart, beamEnd, dir, u, v, camera, halfWidth, actualLen, energy);
       flush(buffers, ZoltraakRenderTypes.BLACK_BEAM);
 
       // Pass 2 (Additive Blend): Electric Violet Rim + Silky Stippled Aura strictly outside the Void Core
       double auraRadius = halfWidth * 1.16;
-      if (ZoltraakCinematicShaders.blackZoltraak != null) {
-         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamOptions").set(fpComfortFade, actualLen, t, 3.0F);
-         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamStartEye").set(startEye.x, startEye.y, startEye.z, (float) auraRadius);
-         ZoltraakCinematicShaders.blackZoltraak.safeGetUniform("BeamEndEye").set(endEye.x, endEye.y, endEye.z, (float) auraRadius);
-      }
+      ZoltraakCinematicShaders.setBlackBeamUniforms(
+         fpComfortFade, actualLen, t, 3.0F,
+         SCRATCH_START_EYE.x, SCRATCH_START_EYE.y, SCRATCH_START_EYE.z, (float) auraRadius,
+         SCRATCH_END_EYE.x, SCRATCH_END_EYE.y, SCRATCH_END_EYE.z, (float) auraRadius
+      );
       VertexConsumer aura = buffers.getBuffer(ZoltraakRenderTypes.BLACK_BEAM_AURA);
       ZoltraakRenderer.emitBeamBoundingBox(aura, mat, beamStart, beamEnd, dir, u, v, camera, auraRadius, actualLen, energy);
       flush(buffers, ZoltraakRenderTypes.BLACK_BEAM_AURA);

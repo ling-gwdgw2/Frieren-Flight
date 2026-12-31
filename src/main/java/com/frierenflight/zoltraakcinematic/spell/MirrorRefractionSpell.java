@@ -6,6 +6,7 @@ import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicConfig;
 import com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity;
 import com.frierenflight.zoltraakcinematic.logic.MirrorSpellMath;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicSchools;
+import com.frierenflight.zoltraakcinematic.registry.ModCinematicSounds;
 import io.redspace.ironsspellbooks.api.config.DefaultConfig;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
@@ -44,6 +45,7 @@ public class MirrorRefractionSpell extends AbstractSpell {
             .setSchoolResource(ModCinematicSchools.ORDINARY_MAGIC_RESOURCE)
             .setMaxLevel(5)
             .setCooldownSeconds(9.0)
+            .setAllowCrafting(false)
             .build();
 
     public MirrorRefractionSpell() {
@@ -116,7 +118,7 @@ public class MirrorRefractionSpell extends AbstractSpell {
             } else {
                 serverLevel.addFreshEntity(MirrorRefractionEntity.create(serverLevel, caster, spellLevel, duration));
             }
-            serverLevel.playSound(null, caster.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.35f, 1.4f);
+            serverLevel.playSound(null, caster.blockPosition(), ModCinematicSounds.MIRROR_REFRACTION_CAST.get(), SoundSource.PLAYERS, 1.4f, 1.0f);
         }
         super.onCast(level, spellLevel, caster, castSource, playerMagicData);
     }

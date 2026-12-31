@@ -56,6 +56,18 @@ public interface IPlatformHelper {
     void sendFlightToggleToServer();
 
     /**
+     * Sends a Convergent Zoltraak stance action ({@code 0 = FIRE}, {@code 1 = RELEASE}, {@code 2 = HEARTBEAT}) to the server.
+     */
+    void sendZoltraakChargeAction(int action);
+
+    /**
+     * Returns {@code true} if {@code stack} is an Iron's Spells casting implement (staff / wand / casting item)
+     * across both NeoForge 1.21.1 ({@code ComponentRegistry.CASTING_IMPLEMENT} + {@code CastingItem})
+     * and Forge 1.20.1 ({@code CastingItem}).
+     */
+    boolean isCastingImplement(ItemStack stack);
+
+    /**
      * Synchronizes mana data to a specific player.
      */
     void syncPlayerMana(ServerPlayer player, MagicData magicData);
@@ -134,5 +146,14 @@ public interface IPlatformHelper {
      * for live-server QA verification.
      */
     boolean tryEquipCurioForTest(@Nullable LivingEntity entity, String slotId, ItemStack stack);
+
+    /**
+     * Assigns a loot table to a placed container BlockEntity (chest/barrel) during worldgen
+     * ({@code ResourceKey<LootTable>} on 1.21.1, {@code ResourceLocation} on 1.20.1).
+     */
+    void setContainerLootTable(net.minecraft.world.level.WorldGenLevel level,
+                               net.minecraft.util.RandomSource random,
+                               BlockPos pos,
+                               ResourceLocation lootTableId);
 }
 

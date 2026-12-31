@@ -15,11 +15,13 @@ Summary of Permissions & Sole Restriction:
   - Modpack Inclusion:
     Unmodified official compiled mod JAR releases MAY be included in public or
     private Minecraft modpacks (CurseForge, Modrinth, or private packs).
-  - Sound & Image Assets (Permitted As Desired):
-    Original audio files (assets/zoltraak_cinematic/sounds/*.ogg) and original
-    image/texture files (assets/zoltraak_cinematic/textures/**/*.png and
-    logo.png) MAY be extracted, used, modified, and redistributed freely as
-    desired.
+  - Sound & Image Assets (Permitted As Desired — Third-Party Carve-Out):
+    Original audio files created by this mod (12 synthesized .ogg files) and
+    original image/texture files (assets/zoltraak_cinematic/textures/**/*.png
+    and logo.png, excluding user-supplied frieren_echo.png) MAY be extracted,
+    used, modified, and redistributed freely as desired. The 7 Pixabay-derived
+    .ogg files listed in Section 2 remain governed by the Pixabay Content
+    License and may NOT be redistributed standalone as unmodified audio assets.
   - Sole Strict Restriction (No Code Copying, Imitation, or Redistribution):
     Copying, cloning/imitating, reverse-engineering/decompiling for reuse,
     modifying, or redistributing any part of the mod's CODE (Java source code,
@@ -35,8 +37,9 @@ Zoltraak: Cinematic Edition is authored under All Rights Reserved and built
 with original clean-room implementations across all Java code, keyframe camera
 rig choreography (CinematicRigController, CameraTrack, CameraTransform,
 CameraRigFrame, CameraObstacleSolver), Blaze3D/JOML procedural geometry,
-custom Qual boss model/animations/textures, synthesized audio, and all 29
-GLSL 150 core shaders (powering all 10 registered spells and boss encounters):
+custom Qual & Spiegel boss models/animations/textures, synthesized audio, and
+all 32 GLSL 150 core shaders (powering all 12 registered spells and boss
+encounters):
   - Early pre-1.0.4 spell prototypes were permanently replaced in Version 1.0.4.
   - gargantua.fsh and its 3 post-processing bloom passes (gargantua_bloom_down,
     gargantua_bloom_up, gargantua_composite) are written clean-room around
@@ -55,25 +58,40 @@ GLSL 150 core shaders (powering all 10 registered spells and boss encounters):
   - qual_boss (.geo.json, .animation.json, .png, _glowmask.png, .bbmodel — 94
     integer-UV cubes across 27 articulated bones, 16-bit 256x256 texture &
     restrained glowmask, and 6 GeckoLib 4 animations generated via
-    tools/generate_qual_assets.py) is a clean-room original creation with zero
-    third-party skins or character models.
-  - All 8 32x32 16-bit dark-fantasy spell icons under
-    assets/zoltraak_cinematic/textures/gui/spell_icons/, all 8 bespoke
+    tools/generate_qual_assets.py), full procedural Raymarched SDF v3 shader
+    spiegel_core_sdf.{json,vsh,fsh} & Pure-Java SpiegelVisualMath (legacy
+    spiegel_core.{geo.json,animation.json,png,_glowmask.png} removed in v3.2.0),
+    the 3-state 3D spiegel_pedestal (64x64 UV atlas), 32x32 spiegel_shard.png &
+    first_class_privilege.png, and 8 clean-room synthesized Spiegel/Mirror and
+    King's Tomb Vault .ogg sound effects generated via
+    tools/generate_spiegel_assets.py and tools/generate_spiegel_sfx.py are
+    clean-room original creations with zero third-party models (note:
+    textures/entity/frieren_echo.png is a user-supplied 64x64 slim replacement
+    skin; ensure you hold rights/credit if redistributing publicly).
+  - All 12 32x32 16-bit dark-fantasy spell icons under
+    assets/zoltraak_cinematic/textures/gui/spell_icons/, all 12 bespoke
     32x32 12-frame animated per-spell scrolls (plus scroll_ordinary_magic) under
-    assets/zoltraak_cinematic/textures/item/scroll_*.png, the 4-theme 128x128
-    16-bit pixel-art tooltip frame atlas (textures/gui/tooltip_frames.png),
-    the 256x256 16-bit Qual Boss Health Bar & Flight Magic Status HUD atlas
-    (textures/gui/zoltraak_hud.png), the remastered 32x32 16-bit Frieren Wings
-    Flight mob effect icon (textures/mob_effect/flight.png),
-    remodeled 3D java_block assets (frieren_staff, qual_sealing_stone), and
-    32x32 16-bit focus catalysts (arcane_mana_crystal.png,
-    singularity_shard.png) are original clean-room creations authored via
-    tools/generate_spell_icons.py, tools/generate_spell_scrolls.py,
-    tools/generate_tooltip_frames.py, tools/generate_hud_assets.py,
-    tools/generate_focus_items.py, tools/pixel_art_kit.py, and
+    assets/zoltraak_cinematic/textures/item/scroll_*.png, the 5-theme 128x256
+    16-bit pixel-art tooltip frame atlas (textures/gui/tooltip_frames.png,
+    including Band 4 SPIEGEL), the 256x256 16-bit Qual Boss Health Bar & Flight
+    Magic Status HUD atlas (textures/gui/zoltraak_hud.png), the 256x128 16-bit
+    Unified Spiegel Boss Bar atlas (textures/gui/spiegel_hud.png), the remastered
+    32x32 16-bit Frieren Wings Flight mob effect icon
+    (textures/mob_effect/flight.png), remodeled 3D java_block assets
+    (frieren_staff, qual_sealing_stone, spiegel_pedestal), Ruins of the King's
+    Tomb assets (tomb_warded_stone.png, kings_vault_door.png,
+    kings_vault_door_gate.png, kings_tomb_locator.png via
+    tools/generate_kings_tomb_assets.py;
+    kings_vault_locked.ogg & kings_vault_unseal.ogg via
+    tools/generate_spiegel_sfx.py), and 32x32 16-bit
+    focus catalysts (arcane_mana_crystal.png, singularity_shard.png) are
+    original clean-room creations authored via tools/generate_spell_icons.py,
+    tools/generate_spell_scrolls.py, tools/generate_tooltip_frames.py,
+    tools/generate_hud_assets.py, tools/generate_focus_items.py,
+    tools/generate_spiegel_assets.py, tools/pixel_art_kit.py, and
     tools/model3d_kit.py.
 
-Protected Code & GLSL 150 Core Shaders (29 Programs — All Rights Reserved):
+Protected Code & GLSL 150 Core Shaders (32 Programs — All Rights Reserved):
   - barrage_fx (.fsh, .vsh, .json)
   - black_magic_circle (.fsh, .vsh, .json)
   - cinematic_abyssal_beam (.fsh, .vsh, .json)
@@ -95,7 +113,10 @@ Protected Code & GLSL 150 Core Shaders (29 Programs — All Rights Reserved):
   - gargantua_composite (.fsh, .vsh, .json)
   - gargantua_disk_preview & gargantua_sphere_preview (.fsh, .vsh, .json)
   - magic_circle (.fsh, .vsh, .json)
+  - mirror_clone (.fsh, .vsh, .json)
+  - mirror_refraction (.fsh, .vsh, .json)
   - rapid_zoltraak_bullet (.fsh, .vsh, .json)
+  - spiegel_core_sdf (.fsh, .vsh, .json)
   - unsealing_fire_column & unsealing_magic_circle (.fsh, .vsh, .json)
   - zoltraak_blast_dome (.fsh, .vsh, .json)
   - zoltraak_impact (.fsh, .vsh, .json)
@@ -107,17 +128,25 @@ Original Image & Audio Assets (Freely Permitted for Use As Desired):
     * Entity, block, item, spell icon, GUI, and effect textures under
       assets/zoltraak_cinematic/textures/
     * qual_boss.png, qual_boss_glowmask.png, qual_sealing_stone.png,
-      frieren_staff.png, zoltraak_hud.png, tooltip_frames.png, flight.png,
-      spiegel_shard.png, first_class_privilege.png, scroll_*.png
+      frieren_echo.png (user-supplied 64x64 slim replacement skin),
+      spiegel_pedestal.png, frieren_staff.png, zoltraak_hud.png,
+      spiegel_hud.png, tooltip_frames.png, flight.png, spiegel_shard.png,
+      first_class_privilege.png, scroll_*.png, tomb_warded_stone.png,
+      kings_vault_door.png, kings_tomb_locator.png
     * zoltraak_glow.png, zoltraak_magic_circle.png, zoltraak_white.png,
       noise_tile.png, defense.png, and all spell/item icons
-  - Custom Beam, Singularity & Explosion Audio (11 OGG Files under sounds/):
+  - Custom Beam, Singularity, Explosion, Spiegel & King's Tomb Audio (19 OGG Files under sounds/):
     * zoltraak_great_fire.ogg, astral_singularity_collapse.ogg,
       explosion_launch.ogg, explosion_pillar.ogg (original synthesized audio)
-    * zoltraak_fire.ogg, zoltraak_fire_2.ogg (derived from royalty-free Pixabay SFX by yodguard, Pixabay Content License)
-    * zoltraak_impact.ogg, explosion_detonate.ogg (derived from royalty-free Pixabay SFX by soundreality, Pixabay Content License)
-    * singularity_charge.ogg, explosion_charge.ogg (derived from royalty-free Pixabay SFX by audiopapkin, Pixabay Content License)
-    * singularity_active.ogg (derived from royalty-free Pixabay SFX by freesound_community, Pixabay Content License)
+    * spiegel_awaken.ogg, spiegel_shield_deflect.ogg,
+      spiegel_blindspot_chime.ogg, spiegel_core_shatter.ogg,
+      mirror_refraction_cast.ogg, mirror_clone_swap.ogg,
+      kings_vault_locked.ogg, kings_vault_unseal.ogg (original clean-room
+      Python DSP + libvorbis synthesized audio via tools/generate_spiegel_sfx.py)
+    * zoltraak_fire.ogg, zoltraak_fire_2.ogg (derived from royalty-free Pixabay SFX by yodguard, Pixabay Content License — no standalone redistribution)
+    * zoltraak_impact.ogg, explosion_detonate.ogg (derived from royalty-free Pixabay SFX by soundreality, Pixabay Content License — no standalone redistribution)
+    * singularity_charge.ogg, explosion_charge.ogg (derived from royalty-free Pixabay SFX by audiopapkin, Pixabay Content License — no standalone redistribution)
+    * singularity_active.ogg (derived from royalty-free Pixabay SFX by freesound_community, Pixabay Content License — no standalone redistribution)
     * (Qual boss sound events use vanilla Minecraft sound events.)
 
 

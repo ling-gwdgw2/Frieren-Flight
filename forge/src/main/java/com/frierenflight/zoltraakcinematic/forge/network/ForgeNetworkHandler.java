@@ -37,6 +37,13 @@ public class ForgeNetworkHandler {
         );
         CHANNEL.registerMessage(
                 packetId++,
+                ForgeZoltraakChargeActionPacket.class,
+                ForgeZoltraakChargeActionPacket::encode,
+                ForgeZoltraakChargeActionPacket::decode,
+                ForgeZoltraakChargeActionPacket::handle
+        );
+        CHANNEL.registerMessage(
+                packetId++,
                 ForgeServerConfigSyncPacket.class,
                 ForgeServerConfigSyncPacket::encode,
                 ForgeServerConfigSyncPacket::decode,

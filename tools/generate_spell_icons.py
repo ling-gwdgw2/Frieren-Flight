@@ -2,7 +2,7 @@
 """
 Procedural Clean-Room 32x32 16-Bit Dark-Fantasy Spell Icon Generator for Zoltraak: Cinematic Edition.
 
-Generates all 8 cohesive 32x32 spell icons under:
+Generates all 10 cohesive 32x32 spell icons under:
   src/main/resources/assets/zoltraak_cinematic/textures/gui/spell_icons/
 
 Art Direction Standard:
@@ -38,6 +38,7 @@ BLUE = ["#151429", "#1B2C69", "#2861C9", "#4FAEF7", "#9CEBFF", "#F2FFFF"]
 CORR = ["#090612", "#171229", "#47184A", "#8F2462", "#DE4B8F", "#FFA3CF", "#FFF2FA"]
 FIRE = ["#171226", "#4D1730", "#9E2434", "#E3582D", "#FFA83D", "#FFF4C4"]
 GOLD = ["#080612", "#151429", "#4A2029", "#994522", "#E68F2C", "#FFD65E", "#FFFCE0"]
+MIRROR = ["#151429", "#281D59", "#5C3AA6", "#9D7CF2", "#9EEBFF", "#F5FFFF"]
 
 BAYER2 = ((0, 2), (3, 1))
 
@@ -605,16 +606,259 @@ def make_gargantua() -> PixelCanvas:
     return _apply_unified_frame(c)
 
 
+def make_mirror_refraction() -> PixelCanvas:
+    """Water-mirror hexagonal/octagonal prism shield rebounding an arcane beam with spark."""
+    c = _new_icon()
+    f = _empty_field()
+
+    # Angled crystalline water-mirror plane running from (21, 5) -> (15, 26)
+    _add_glow_segment(f, 21.5, 5.5, 14.5, 26.5, 3.2, 0.72)
+    # Mirror outer concentric ripple echo on the right flank
+    for y in range(2, 30):
+        for x in range(16, 30):
+            d = math.hypot((x - 18.0) * 1.15, (y - 16.0) * 0.78)
+            if abs(d - 6.8) < 1.35:
+                f[y][x] = max(f[y][x], 0.48 * max(0.0, 1.0 - abs(d - 6.8) / 1.35))
+
+    # Incoming arcane ray (bottom-left -> mirror center) and amplified reflected beam (mirror -> top-left)
+    _add_glow_segment(f, 3.5, 24.5, 17.5, 16.0, 2.0, 0.85, taper_start=True)
+    _add_glow_segment(f, 17.5, 16.0, 4.5, 6.0, 2.5, 1.05, expand_end=True)
+    # Brilliant refraction impact burst at reflection focal point (17.5, 16.0)
+    _add_radial_glow(f, 17.5, 16.0, 4.0, 1.12)
+
+    _render_intensity_field(c, f, MIRROR, dither=True)
+
+    # Crisp hand-sharpened mirror pane facets (2px crystal prism spine)
+    for t in range(21):
+        u = t / 20.0
+        mx = int(round(21.5 - u * 7.0))
+        my = int(round(5.5 + u * 21.0))
+        if 2 <= mx <= 29 and 2 <= my <= 29:
+            c.px(mx, my, MIRROR[5] if (4 <= t <= 16) else MIRROR[4])
+            if mx + 1 <= 29:
+                c.px(mx + 1, my, MIRROR[3] if (t % 2 == 0) else MIRROR[2])
+            if mx - 1 >= 2 and 6 <= t <= 14:
+                c.px(mx - 1, my, MIRROR[4])
+    # Crisp mirror facet diamond caps at top & bottom of mirror plane
+    for px_i, py_i in [(21, 5), (22, 6), (20, 6), (14, 26), (15, 26), (16, 25)]:
+        c.px(px_i, py_i, MIRROR[4])
+
+    # Crisp 1px ray cores + 4-point reflection flash star
+    for t in range(15):
+        u = t / 14.0
+        ix = int(round(4.0 + u * 13.5))
+        iy = int(round(24.0 - u * 8.0))
+        c.px(ix, iy, MIRROR[4] if u < 0.7 else MIRROR[5])
+        rx = int(round(17.5 - u * 13.0))
+        ry = int(round(16.0 - u * 10.0))
+        c.px(rx, ry, MIRROR[5] if u < 0.75 else MIRROR[4])
+    for dx, dy in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-2, 0), (2, 0), (0, -2), (0, 2)]:
+        c.px(17 + dx, 16 + dy, MIRROR[5] if (abs(dx) + abs(dy) <= 1) else MIRROR[4])
+    # Ambient prismatic specks
+    for sx, sy in [(25, 9), (26, 21), (8, 15), (11, 26)]:
+        c.px(sx, sy, MIRROR[4])
+
+    return _apply_unified_frame(c)
+
+
+def make_mirror_clone() -> PixelCanvas:
+    """Twin mirrored mage silhouettes across a vertical luminous water-mirror seam with swap arcs."""
+    c = _new_icon()
+    f = _empty_field()
+
+    # Vertical water-mirror seam down the exact center (x = 15.5)
+    _add_glow_segment(f, 15.5, 3.0, 15.5, 28.5, 2.3, 0.96)
+    # Twin horizontal water-ripple swap arcs curving across the mirror plane
+    for deg in range(0, 181, 6):
+        rad = math.radians(deg)
+        ux = 15.5 + math.cos(rad) * 8.2
+        uy_top = 8.5 - math.sin(rad) * 3.6
+        uy_bot = 23.5 + math.sin(rad) * 3.6
+        _add_radial_glow(f, ux, uy_top, 1.45, 0.72)
+        _add_radial_glow(f, ux, uy_bot, 1.45, 0.72)
+
+    # Soft twin silhouette aura halos (left real mage, right reflected mirror double)
+    _add_radial_glow(f, 9.0, 16.5, 4.6, 0.68, aspect_y=0.68)
+    _add_radial_glow(f, 22.0, 16.5, 4.6, 0.88, aspect_y=0.68)
+
+    _render_intensity_field(c, f, MIRROR, dither=True)
+
+    # Crisp 16-bit twin mage silhouettes (symmetrical across x=15.5!)
+    # Left = Real caster (bright cyan-white core), Right = Reflected Mirror Clone (radiant lavender-silver)
+    sil_rows = [
+        (10, (-1, 0, 1)),          # head crown
+        (11, (-2, -1, 0, 1, 2)),   # head
+        (12, (-2, -1, 0, 1, 2)),   # face / hair
+        (13, (-1, 0, 1)),          # neck / mantle
+        (14, (-2, -1, 0, 1, 2)),   # shoulders
+        (15, (-3, -2, -1, 0, 1, 2, 3)),
+        (16, (-3, -2, -1, 0, 1, 2, 3)),
+        (17, (-2, -1, 0, 1, 2)),   # waist
+        (18, (-2, -1, 0, 1, 2)),   # robe flare
+        (19, (-3, -2, -1, 0, 1, 2, 3)),
+        (20, (-3, -2, -1, 0, 1, 2, 3)),
+        (21, (-3, -2, -1, 0, 1, 2, 3)),
+    ]
+    for ry, offsets in sil_rows:
+        for ox in offsets:
+            lx = 9 + ox
+            rx = 22 - ox
+            is_edge = (ox == offsets[0] or ox == offsets[-1] or ry in (10, 21))
+            # Left caster silhouette: deep void fill with crisp cyan-white rim
+            c.px(lx, ry, MIRROR[4] if is_edge else MIRROR[1])
+            # Right water-mirror clone: luminous lavender-white silhouette with glowing rim
+            c.px(rx, ry, MIRROR[5] if is_edge else MIRROR[3])
+
+    # Razor-sharp vertical water-mirror seam + diamond nodes
+    for y in range(3, 29):
+        c.px(15, y, MIRROR[5] if (y % 4 != 0) else MIRROR[4])
+        c.px(16, y, MIRROR[4] if (y % 2 == 0) else MIRROR[3])
+    for ny in (5, 16, 26):
+        c.px(14, ny, MIRROR[4]); c.px(17, ny, MIRROR[4])
+        c.px(15, ny, MIRROR[5]); c.px(16, ny, MIRROR[5])
+
+    # Crisp swap arrowheads on top (pointing right) and bottom (pointing left)
+    for ax, ay in [(19, 5), (20, 6), (19, 7), (12, 25), (11, 26), (12, 27)]:
+        c.px(ax, ay, MIRROR[5])
+
+    return _apply_unified_frame(c)
+
+
+def make_convergent_zoltraak() -> PixelCanvas:
+    """Zoltraak: Convergent Blast — dual-ring grand magic circle charging a broad white-gold-cyan super-beam."""
+    c = _new_icon()
+    f = _empty_field()
+
+    # Dual concentric grand magic circles (outer convergence ring + tight inner lock ring)
+    _add_tilted_ring_glow(f, 10.0, 21.5, rx=8.6, ry=8.6, angle_deg=0.0, thickness=0.26, strength=0.92)
+    _add_tilted_ring_glow(f, 10.0, 21.5, rx=5.2, ry=5.2, angle_deg=0.0, thickness=0.30, strength=0.84)
+    _add_radial_glow(f, 10.0, 21.5, 4.4, strength=1.08)
+    # Massive broad expanding convergent blast sweeping diagonally to upper-right
+    _add_glow_segment(f, 10.0, 21.5, 30.0, 1.5, radius=5.1, strength=1.18, expand_end=True)
+    # Crisp convergent intake streaks accelerating into the focal point
+    _add_glow_segment(f, 3.0, 12.0, 9.5, 20.5, radius=1.05, strength=0.68, taper_start=True)
+    _add_glow_segment(f, 19.0, 28.5, 11.0, 22.0, radius=1.05, strength=0.68, taper_start=True)
+    _add_glow_segment(f, 14.0, 10.5, 22.5, 2.5, radius=1.05, strength=0.64, taper_start=True, taper_end=True)
+    _add_glow_segment(f, 20.5, 18.5, 29.0, 10.5, radius=1.05, strength=0.64, taper_start=True, taper_end=True)
+
+    _render_intensity_field(c, f, BLUE, dither=True)
+
+    # Crisp dual concentric circle runes + 8 outer convergence crests
+    _draw_round_ring_crisp(c, 10.0, 21.5, 8.4, BLUE[4])
+    _draw_round_ring_crisp(c, 10.0, 21.5, 5.2, BLUE[3])
+    for i in range(8):
+        a = math.radians(i * 45)
+        rx = int(round(10.0 + math.cos(a) * 8.4))
+        ry = int(round(21.5 + math.sin(a) * 8.4))
+        if 2 <= rx <= 29 and 2 <= ry <= 29:
+            c.px(rx, ry, BLUE[5])
+
+    # Broad multi-pixel white-hot convergent mega-beam core + golden-white focal cross-flare
+    for i in range(21):
+        bx = 10 + i
+        by = 22 - i
+        if 2 <= bx <= 29 and 2 <= by <= 29:
+            c.px(bx, by, BLUE[5])
+            c.px(bx + 1, by, BLUE[5])
+            c.px(bx, by - 1, BLUE[5])
+            if i >= 4:
+                c.px(bx + 1, by - 1, BLUE[5])
+                c.px(bx - 1, by - 1, BLUE[4])
+                c.px(bx + 1, by + 1, BLUE[4])
+            if i >= 9:
+                c.px(bx - 1, by - 2, BLUE[4])
+                c.px(bx + 2, by + 1, BLUE[4])
+
+    # Anamorphic 4-point focal singularity glint at circle hub (10, 22)
+    for d in (-3, -2, -1, 1, 2, 3):
+        col = BLUE[5] if abs(d) <= 1 else BLUE[4]
+        if 2 <= 10 + d <= 29:
+            c.px(10 + d, 22, col)
+        if 2 <= 22 + d <= 29:
+            c.px(10, 22 + d, col)
+    c.px(10, 22, BLUE[5])
+
+    for sx, sy, col in [(13, 5, BLUE[5]), (26, 17, BLUE[5]), (4, 11, BLUE[4]), (22, 27, BLUE[4]), (19, 5, BLUE[5]), (6, 7, BLUE[3])]:
+        c.px(sx, sy, col)
+
+    return _apply_unified_frame(c)
+
+
+def make_corrupted_convergent_zoltraak() -> PixelCanvas:
+    """Corrupted Zoltraak: Convergent Abyss — dual-ring spiked abyssal crown unleashing a colossal void mega-beam."""
+    c = _new_icon()
+    f = _empty_field()
+
+    # Dual concentric spiked abyssal convergence rings
+    _add_tilted_ring_glow(f, 10.0, 21.5, rx=8.6, ry=8.6, angle_deg=0.0, thickness=0.28, strength=0.94)
+    _add_tilted_ring_glow(f, 10.0, 21.5, rx=5.2, ry=5.2, angle_deg=0.0, thickness=0.30, strength=0.86)
+    _add_radial_glow(f, 10.0, 21.5, 4.8, strength=1.08)
+    # Massive expanding void-magenta convergent cannon
+    _add_glow_segment(f, 10.0, 21.5, 30.0, 1.5, radius=5.4, strength=1.18, expand_end=True)
+    # Jagged abyssal discharge lightning arcs flanking the mega-beam
+    _add_glow_segment(f, 15.0, 14.5, 11.0, 8.0, radius=1.05, strength=0.78, taper_end=True)
+    _add_glow_segment(f, 11.0, 8.0, 15.5, 4.5, radius=0.90, strength=0.68, taper_end=True)
+    _add_glow_segment(f, 20.5, 11.5, 26.5, 15.5, radius=1.05, strength=0.78, taper_end=True)
+    _add_glow_segment(f, 26.5, 15.5, 23.0, 21.0, radius=0.90, strength=0.66, taper_end=True)
+
+    _render_intensity_field(c, f, CORR[1:], dither=True)
+
+    # Crisp dual spiked abyssal circles + 8 outer crown thorns
+    _draw_round_ring_crisp(c, 10.0, 21.5, 8.4, CORR[5])
+    _draw_round_ring_crisp(c, 10.0, 21.5, 5.2, CORR[4])
+    for i in range(8):
+        a = math.radians(i * 45 + 12)
+        tx = int(round(10.0 + math.cos(a) * 9.5))
+        ty = int(round(21.5 + math.sin(a) * 9.5))
+        bx = int(round(10.0 + math.cos(a) * 8.4))
+        by = int(round(21.5 + math.sin(a) * 8.4))
+        if 2 <= tx <= 29 and 2 <= ty <= 29:
+            c.px(tx, ty, CORR[6])
+        if 2 <= bx <= 29 and 2 <= by <= 29:
+            c.px(bx, by, CORR[5])
+
+    # Deep void-black singularity hub + colossal expanding void-core mega-beam with crisp rose-white rim
+    for y in range(18, 26):
+        for x in range(6, 15):
+            if math.hypot(x - 10.0, y - 21.5) <= 3.3:
+                c.px(x, y, CORR[0])
+    for i in range(21):
+        bx = 10 + i
+        by = 22 - i
+        if 2 <= bx <= 29 and 2 <= by <= 29:
+            c.px(bx, by, CORR[0])
+            c.px(bx + 1, by, CORR[0])
+            c.px(bx, by - 1, CORR[0])
+            if i >= 5:
+                c.px(bx + 1, by - 1, CORR[0])
+                c.px(bx - 1, by - 1, CORR[6])
+                c.px(bx - 1, by - 2, CORR[5])
+                c.px(bx + 2, by, CORR[6])
+                c.px(bx + 1, by + 1, CORR[5])
+            else:
+                c.px(bx - 1, by - 1, CORR[6])
+                c.px(bx + 2, by, CORR[6])
+
+    for sx, sy, col in [(11, 8, CORR[6]), (15, 4, CORR[6]), (26, 15, CORR[6]), (23, 21, CORR[5]), (4, 8, CORR[4]), (22, 27, CORR[4])]:
+        c.px(sx, sy, col)
+
+    return _apply_unified_frame(c)
+
+
 def main() -> int:
     builders = [
         ("zoltraak", make_zoltraak),
+        ("convergent_zoltraak", make_convergent_zoltraak),
         ("zoltraak_barrage", make_zoltraak_barrage),
         ("corrupted_zoltraak", make_corrupted_zoltraak),
+        ("corrupted_convergent_zoltraak", make_corrupted_convergent_zoltraak),
         ("corrupted_barrage", make_corrupted_barrage),
         ("defense", make_defense),
         ("flight", make_flight),
         ("explosion", make_explosion),
         ("gargantua", make_gargantua),
+        ("mirror_refraction", make_mirror_refraction),
+        ("mirror_clone", make_mirror_clone),
     ]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     failed = 0

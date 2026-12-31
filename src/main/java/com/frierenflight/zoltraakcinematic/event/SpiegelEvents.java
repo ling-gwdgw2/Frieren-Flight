@@ -46,6 +46,7 @@ public final class SpiegelEvents {
         NeoForge.EVENT_BUS.addListener(SpiegelEvents::onEntityLeaveLevel);
         NeoForge.EVENT_BUS.addListener(SpiegelEvents::onLevelUnload);
         NeoForge.EVENT_BUS.addListener(SpiegelEvents::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(SpiegelEvents::onPlayerChangedDimension);
         NeoForge.EVENT_BUS.addListener(SpiegelEvents::onServerStopping);
     }
 
@@ -90,12 +91,35 @@ public final class SpiegelEvents {
             UUID pid = event.getEntity().getUUID();
             BLINDSPOT_STEALTH_UNTIL.remove(pid);
             FirstClassPrivilegeItem.clearThrottle(pid);
-            UUID cloneId = PLAYER_SUMMONED_CLONES.remove(pid);
-            if (cloneId != null && event.getEntity().level() instanceof ServerLevel sl) {
-                Entity clone = sl.getEntity(cloneId);
+            discardTrackedPlayerCloneAcrossLevels(event.getEntity(), pid);
+        }
+    }
+
+    private static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() != null) {
+            discardTrackedPlayerCloneAcrossLevels(event.getEntity(), event.getEntity().getUUID());
+        }
+    }
+
+    private static void discardTrackedPlayerCloneAcrossLevels(Entity player, UUID playerId) {
+        UUID cloneId = PLAYER_SUMMONED_CLONES.remove(playerId);
+        if (cloneId == null) {
+            return;
+        }
+        net.minecraft.server.MinecraftServer server = player.getServer();
+        if (server != null) {
+            for (ServerLevel level : server.getAllLevels()) {
+                Entity clone = level.getEntity(cloneId);
                 if (clone != null && !clone.isRemoved()) {
                     clone.discard();
+                    return;
                 }
+            }
+        }
+        if (player.level() instanceof ServerLevel sl) {
+            Entity clone = sl.getEntity(cloneId);
+            if (clone != null && !clone.isRemoved()) {
+                clone.discard();
             }
         }
     }
