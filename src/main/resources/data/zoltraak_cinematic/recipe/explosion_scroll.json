@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "F": "minecraft:fire_charge",
+    "I": "minecraft:blaze_rod",
+    "C": "minecraft:blaze_powder",
+    "S": "minecraft:nether_star",
+    "P": "minecraft:paper"
+  },
+  "pattern": [
+    "FIF",
+    "CSC",
+    "FPF"
+  ],
+  "result": {
+    "components": {
+      "zoltraak_cinematic:spell_scroll": {
+        "level": 1,
+        "locked": true,
+        "spell_id": "zoltraak_cinematic:explosion"
+      }
+    },
+    "count": 1,
+    "id": "zoltraak_cinematic:spell_scroll"
+  }
+}

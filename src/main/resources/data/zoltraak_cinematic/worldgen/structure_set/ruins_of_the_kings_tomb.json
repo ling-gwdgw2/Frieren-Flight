@@ -1,0 +1,14 @@
+{
+  "structures": [
+    {
+      "structure": "zoltraak_cinematic:ruins_of_the_kings_tomb",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "zoltraak_cinematic:unique_ring",
+    "salt": 778856519,
+    "min_distance_blocks": 1500,
+    "max_distance_blocks": 1700
+  }
+}

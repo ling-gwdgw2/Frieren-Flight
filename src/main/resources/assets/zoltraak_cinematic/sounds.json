@@ -1,0 +1,245 @@
+{
+  "zoltraak_fire": {
+    "subtitle": "subtitles.zoltraak_cinematic.zoltraak_fire",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:zoltraak_fire",
+        "attenuation_distance": 56
+      },
+      {
+        "name": "zoltraak_cinematic:zoltraak_fire_2",
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "zoltraak_impact": {
+    "subtitle": "subtitles.zoltraak_cinematic.zoltraak_impact",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:zoltraak_impact",
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "zoltraak_great_fire": {
+    "subtitle": "subtitles.zoltraak_cinematic.zoltraak_great_fire",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:zoltraak_great_fire",
+        "attenuation_distance": 96
+      }
+    ]
+  },
+  "qual_spawn": {
+    "subtitle": "subtitles.zoltraak_cinematic.qual_spawn",
+    "sounds": [
+      {
+        "name": "minecraft:entity.wither.spawn",
+        "type": "event",
+        "pitch": 0.85,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "qual_ambient": {
+    "subtitle": "subtitles.zoltraak_cinematic.qual_ambient",
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.ambient",
+        "type": "event",
+        "pitch": 0.85,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "qual_hurt": {
+    "subtitle": "subtitles.zoltraak_cinematic.qual_hurt",
+    "sounds": [
+      {
+        "name": "minecraft:entity.wither.hurt",
+        "type": "event",
+        "pitch": 0.85,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "qual_death": {
+    "subtitle": "subtitles.zoltraak_cinematic.qual_death",
+    "sounds": [
+      {
+        "name": "minecraft:entity.wither.death",
+        "type": "event",
+        "pitch": 0.82,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "qual_phase_transition": {
+    "subtitle": "subtitles.zoltraak_cinematic.qual_phase_transition",
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.roar",
+        "type": "event",
+        "pitch": 0.9,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "qual_cataclysmic_charge": {
+    "subtitle": "subtitles.zoltraak_cinematic.qual_cataclysmic_charge",
+    "sounds": [
+      {
+        "name": "minecraft:entity.warden.sonic_charge",
+        "type": "event",
+        "pitch": 0.85,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "qual_teleport": {
+    "subtitle": "subtitles.zoltraak_cinematic.qual_teleport",
+    "sounds": [
+      {
+        "name": "minecraft:entity.enderman.teleport",
+        "type": "event",
+        "pitch": 0.8,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "singularity_charge": {
+    "subtitle": "subtitles.zoltraak_cinematic.singularity_charge",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:singularity_charge",
+        "attenuation_distance": 80
+      }
+    ]
+  },
+  "singularity_active": {
+    "subtitle": "subtitles.zoltraak_cinematic.singularity_active",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:singularity_active",
+        "attenuation_distance": 80
+      }
+    ]
+  },
+  "singularity_explode": {
+    "subtitle": "subtitles.zoltraak_cinematic.singularity_explode",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:astral_singularity_collapse",
+        "attenuation_distance": 128
+      }
+    ]
+  },
+  "explosion_charge": {
+    "subtitle": "subtitles.zoltraak_cinematic.explosion_charge",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:explosion_charge",
+        "attenuation_distance": 72
+      }
+    ]
+  },
+  "explosion_launch": {
+    "subtitle": "subtitles.zoltraak_cinematic.explosion_launch",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:explosion_launch",
+        "attenuation_distance": 80
+      }
+    ]
+  },
+  "explosion_pillar": {
+    "subtitle": "subtitles.zoltraak_cinematic.explosion_pillar",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:explosion_pillar",
+        "attenuation_distance": 96
+      }
+    ]
+  },
+  "explosion_detonate": {
+    "subtitle": "subtitles.zoltraak_cinematic.explosion_detonate",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:explosion_detonate",
+        "attenuation_distance": 140
+      }
+    ]
+  },
+  "spiegel_awaken": {
+    "subtitle": "subtitles.zoltraak_cinematic.spiegel_awaken",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:spiegel_awaken",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "spiegel_shield_deflect": {
+    "subtitle": "subtitles.zoltraak_cinematic.spiegel_shield_deflect",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:spiegel_shield_deflect",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "spiegel_blindspot_chime": {
+    "subtitle": "subtitles.zoltraak_cinematic.spiegel_blindspot_chime",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:spiegel_blindspot_chime",
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "spiegel_core_shatter": {
+    "subtitle": "subtitles.zoltraak_cinematic.spiegel_core_shatter",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:spiegel_core_shatter",
+        "attenuation_distance": 80
+      }
+    ]
+  },
+  "mirror_refraction_cast": {
+    "subtitle": "subtitles.zoltraak_cinematic.mirror_refraction_cast",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:mirror_refraction_cast",
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "mirror_clone_swap": {
+    "subtitle": "subtitles.zoltraak_cinematic.mirror_clone_swap",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:mirror_clone_swap",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "kings_vault_locked": {
+    "subtitle": "subtitles.zoltraak_cinematic.kings_vault_locked",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:kings_vault_locked",
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "kings_vault_unseal": {
+    "subtitle": "subtitles.zoltraak_cinematic.kings_vault_unseal",
+    "sounds": [
+      {
+        "name": "zoltraak_cinematic:kings_vault_unseal",
+        "attenuation_distance": 96
+      }
+    ]
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "model": {
+    "type": "minecraft:select",
+    "property": "zoltraak_cinematic:spell_scroll",
+    "cases": [
+      {
+        "when": "zoltraak_cinematic:zoltraak",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_zoltraak"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:corrupted_zoltraak",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_corrupted_zoltraak"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:convergent_zoltraak",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_convergent_zoltraak"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:corrupted_convergent_zoltraak",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_corrupted_convergent_zoltraak"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:zoltraak_barrage",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_zoltraak_barrage"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:corrupted_barrage",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_corrupted_barrage"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:defense",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_defense"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:flight",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_flight"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:gargantua",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_gargantua"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:explosion",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_explosion"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:mirror_refraction",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_mirror_refraction"
+        }
+      },
+      {
+        "when": "zoltraak_cinematic:mirror_clone",
+        "model": {
+          "type": "minecraft:model",
+          "model": "zoltraak_cinematic:item/scroll_mirror_clone"
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "zoltraak_cinematic:item/scroll_ordinary_magic"
+    }
+  }
+}

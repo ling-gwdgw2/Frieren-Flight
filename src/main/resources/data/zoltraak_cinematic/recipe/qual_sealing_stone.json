@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "O": "minecraft:crying_obsidian",
+    "S": "minecraft:nether_star",
+    "D": "minecraft:polished_deepslate",
+    "R": "minecraft:amethyst_block"
+  },
+  "pattern": [
+    "AOA",
+    "OSO",
+    "DRD"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:qual_sealing_stone"
+  }
+}

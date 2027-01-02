@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "Q": "zoltraak_cinematic:horn_of_corruption",
+    "N": "minecraft:netherite_ingot",
+    "R": "zoltraak_cinematic:arcane_mana_crystal",
+    "G": "zoltraak_cinematic:ordinary_grimoire",
+    "C": "zoltraak_cinematic:corruption_core"
+  },
+  "pattern": [
+    "QNQ",
+    "RGR",
+    "QCQ"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:elder_sage_grimoire"
+  }
+}

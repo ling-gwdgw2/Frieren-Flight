@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "O": "minecraft:crying_obsidian",
+    "I": "minecraft:amethyst_shard",
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "H": "zoltraak_cinematic:horn_of_corruption",
+    "P": "minecraft:paper"
+  },
+  "pattern": [
+    "OIO",
+    "AHA",
+    "OPO"
+  ],
+  "result": {
+    "components": {
+      "zoltraak_cinematic:spell_scroll": {
+        "level": 1,
+        "locked": true,
+        "spell_id": "zoltraak_cinematic:corrupted_zoltraak"
+      }
+    },
+    "count": 1,
+    "id": "zoltraak_cinematic:spell_scroll"
+  }
+}

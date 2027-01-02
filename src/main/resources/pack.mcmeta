@@ -1,0 +1,14 @@
+{
+  "pack": {
+    "description": "Zoltraak: Cinematic Edition v4.0 Resources & Data (MC 26.4 Vulkan)",
+    "pack_format": 104,
+    "min_format": [
+      104,
+      0
+    ],
+    "max_format": [
+      129,
+      0
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "zoltraak_cinematic:zoltraak",
+    "zoltraak_cinematic:corrupted_zoltraak",
+    "zoltraak_cinematic:gargantua",
+    "zoltraak_cinematic:explosion",
+    "zoltraak_cinematic:mirror_magic"
+  ]
+}

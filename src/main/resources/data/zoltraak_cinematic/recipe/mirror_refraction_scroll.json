@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "S": "zoltraak_cinematic:spiegel_shard",
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "I": "minecraft:amethyst_shard",
+    "G": "minecraft:tinted_glass",
+    "P": "minecraft:paper"
+  },
+  "pattern": [
+    "GIG",
+    "ASA",
+    "GPG"
+  ],
+  "result": {
+    "components": {
+      "zoltraak_cinematic:spell_scroll": {
+        "level": 1,
+        "locked": true,
+        "spell_id": "zoltraak_cinematic:mirror_refraction"
+      }
+    },
+    "count": 1,
+    "id": "zoltraak_cinematic:spell_scroll"
+  }
+}

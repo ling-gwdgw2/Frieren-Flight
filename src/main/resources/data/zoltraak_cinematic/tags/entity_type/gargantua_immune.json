@@ -1,0 +1,21 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:armor_stand",
+    "minecraft:falling_block",
+    "minecraft:marker",
+    "minecraft:block_display",
+    "minecraft:item_display",
+    "minecraft:text_display",
+    "minecraft:interaction",
+    "minecraft:area_effect_cloud",
+    "zoltraak_cinematic:gargantua",
+    "zoltraak_cinematic:explosion",
+    "zoltraak_cinematic:defense_barrier",
+    "zoltraak_cinematic:zoltraak_beam",
+    "zoltraak_cinematic:zoltraak_charge_circle",
+    "zoltraak_cinematic:spiegel_core",
+    "zoltraak_cinematic:frieren_echo",
+    "zoltraak_cinematic:mirror_refraction"
+  ]
+}

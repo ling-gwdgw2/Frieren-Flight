@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "A": "minecraft:amethyst_block",
+    "E": "minecraft:ender_eye",
+    "P": "minecraft:prismarine_bricks",
+    "H": "zoltraak_cinematic:horn_of_corruption",
+    "C": "zoltraak_cinematic:arcane_mana_crystal",
+    "M": "minecraft:crying_obsidian"
+  },
+  "pattern": [
+    "AEA",
+    "PHP",
+    "CMC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:spiegel_pedestal"
+  }
+}

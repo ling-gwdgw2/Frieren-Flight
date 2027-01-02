@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "O": "minecraft:crying_obsidian",
+    "I": "minecraft:nether_star",
+    "H": "zoltraak_cinematic:horn_of_corruption",
+    "Z": "minecraft:paper",
+    "S": "zoltraak_cinematic:spiegel_shard",
+    "A": "zoltraak_cinematic:arcane_mana_crystal"
+  },
+  "pattern": [
+    "OIO",
+    "HZS",
+    "AOA"
+  ],
+  "result": {
+    "components": {
+      "zoltraak_cinematic:spell_scroll": {
+        "level": 1,
+        "locked": true,
+        "spell_id": "zoltraak_cinematic:corrupted_convergent_zoltraak"
+      }
+    },
+    "count": 1,
+    "id": "zoltraak_cinematic:spell_scroll"
+  }
+}

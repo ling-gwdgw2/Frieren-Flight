@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "C": "zoltraak_cinematic:corruption_core",
+    "S": "minecraft:nether_star",
+    "Q": "zoltraak_cinematic:horn_of_corruption",
+    "D": "minecraft:ghast_tear",
+    "K": "minecraft:blaze_rod",
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "N": "minecraft:netherite_ingot"
+  },
+  "pattern": [
+    "CSQ",
+    "DKQ",
+    "AN "
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:frieren_staff"
+  }
+}

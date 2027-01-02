@@ -1,0 +1,63 @@
+# Copyright (c) 2026 Aling7788565. All Rights Reserved.
+modLoader="javafml"
+loaderVersion="[3,)"
+license="All Rights Reserved"
+issueTrackerURL="https://github.com/ling-gwdgw2/Frieren-Flight/issues"
+
+[[mods]]
+modId="zoltraak_cinematic"
+version="${mod_version}"
+displayName="Zoltraak: Cinematic Edition"
+displayURL="https://github.com/ling-gwdgw2/Frieren-Flight"
+logoFile="logo.png"
+authors="Aling7788565"
+credits="Inspired by Sousou no Frieren & KonoSuba. Standalone MC 26.4 Vulkan / Renderpearl Architecture."
+description='''Frieren-inspired Zoltraak (一般攻撃魔法 - ゾルトラーク) Ultra Realistic & Cinematic Edition v4.0 for Minecraft 26.4 (Vulkan / Renderpearl, JDK 25). Standalone Pure-Java Domain Core, Built-In Bedrock Keyframe Engine, and SPIR-V Core Shaders with zero required third-party dependencies.'''
+
+[[dependencies.zoltraak_cinematic]]
+modId="neoforge"
+type="required"
+versionRange="[26.4,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.zoltraak_cinematic]]
+modId="minecraft"
+type="required"
+versionRange="[26.4,26.5)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.zoltraak_cinematic]]
+modId="sodium"
+type="optional"
+versionRange="[0.9,)"
+ordering="AFTER"
+side="CLIENT"
+
+[[dependencies.zoltraak_cinematic]]
+modId="iris"
+type="optional"
+versionRange="[1.12,)"
+ordering="AFTER"
+side="CLIENT"
+
+[[dependencies.zoltraak_cinematic]]
+modId="curios"
+type="optional"
+versionRange="[10.0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.zoltraak_cinematic]]
+modId="arcanelight_bridge"
+type="optional"
+versionRange="[1.1.0,)"
+ordering="NONE"
+side="CLIENT"
+
+[[mixins]]
+config="zoltraak_cinematic.mixins.json"
+
+[modproperties.zoltraak_cinematic]
+"sodium:config_api_user" = "com.frierenflight.zoltraakcinematic.compat.sodium.ZoltraakSodiumConfig"

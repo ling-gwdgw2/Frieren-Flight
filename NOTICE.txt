@@ -1,0 +1,206 @@
+================================================================================
+Zoltraak: Cinematic Edition v4.0 (NeoForge 26.4 — Vulkan / Renderpearl)
+Copyright (c) 2026 Aling7788565. All Rights Reserved.
+================================================================================
+
+1. LICENSE & USAGE SUMMARY
+--------------------------
+Primary License: All Rights Reserved (see the LICENSE file for full terms).
+
+Summary of Permissions & Sole Restriction:
+  - Full Free Player Access:
+    General players have full, unrestricted, free access to all in-game
+    features, spells, bosses, dungeons, items, shaders, and content. Gameplay
+    videos, livestreams, screenshots, and multiplayer server usage are
+    permitted.
+  - Modpack Inclusion:
+    Unmodified official compiled mod JAR releases MAY be included in public or
+    private Minecraft modpacks (CurseForge, Modrinth, or private packs).
+  - Sound & Image Assets (Permitted As Desired — Third-Party Carve-Out):
+    Original audio files created by this mod (12 clean-room synthesized .ogg
+    files) and original image/texture files
+    (assets/zoltraak_cinematic/textures/**/*.png and logo.png, excluding
+    user-supplied frieren_echo.png) MAY be extracted, used, modified, and
+    redistributed freely as desired. The 7 Pixabay-derived .ogg files listed
+    in Section 2 remain governed by the Pixabay Content License and may NOT be
+    redistributed standalone as unmodified audio assets.
+  - Sole Strict Restriction (No Code Copying, Imitation, or Redistribution):
+    Copying, cloning/imitating, reverse-engineering/decompiling for reuse,
+    modifying, or redistributing any part of the mod's CODE (Java 25 source
+    code, compiled bytecode, Mixins, Shaderc/SPIR-V GLSL 330+ core shaders,
+    Renderpearl pipeline definitions, Standalone Arcane Core, built-in Bedrock
+    geo/keyframe animation engine, procedural geometry/camera-rig
+    implementations, and v4 build/verification/QA scripts) — or re-uploading
+    standalone copies of the mod JAR or code — is strictly PROHIBITED without
+    prior written permission from the copyright holder.
+
+
+2. CLEAN-ROOM ORIGINALITY STATEMENT & COMPLETE v4.0 INVENTORY
+-------------------------------------------------------------
+Zoltraak: Cinematic Edition v4.0 (4.0.0-beta.1) is authored clean-room under
+All Rights Reserved for Minecraft Java Edition 26.4 ("Deep Freeze",
+unobfuscated), JDK 25 (bytecode major 69), NeoForge 26.4, and Mojang
+Renderpearl (Vulkan 1.2+ default with OpenGL fallback):
+  - Zero Required Third-Party Dependencies:
+    v4.0 boots and runs completely standalone on pure NeoForge 26.4 without
+    requiring Iron's Spells 'n Spellbooks, GeckoLib, or Curios API.
+  - Standalone Arcane Core (arcane/**):
+    Clean-room magic framework providing 3 Arcane Schools (ordinary_magic,
+    black_hole, crimson_fire), 10 player attributes, 12 registered spells
+    across 5 cast modes (INSTANT, CONTINUOUS, LONG, RECAST,
+    HOLD_RMB_CONVERGENT), persistent NeoForge AttachmentType player data,
+    DataComponent spell containers and unified scrolls, ArcaneSpellcasterMob
+    AI base (QualBoss, FrierenEcho, MirrorClone), StandaloneSpellSnapshotProvider,
+    Curios-optional 4-slot Relic Loadout (IRelicSlotProvider), and built-in
+    Arcane Grimoire & Relic Inscription UI (ArcaneGrimoireMenu / Screen).
+  - Pure-Java Domain Core & Built-In Bedrock Keyframe Engine (logic/**):
+    All spell, Hold-RMB Convergent charge, geodesic barrier, Spiegel encounter
+    and SDF v3 visual, Mirror Clone profile, Mirror spell, Vulkan render math,
+    and Ruins of the King's Tomb 117-block layout math (logic/*), Arcane Light
+    Bridge ABI v2.0 (api/light/*), 13 pure-Java public gameplay events
+    (api/event/*), camera rig choreography (client/cinematic/*), and the
+    zero-dependency Bedrock 1.12.0 geometry + 1.8.0 keyframe animation engine
+    (logic/geo/*) driving Qual Boss (27 articulated bones, 94 integer-UV cubes,
+    256x256 box-UV, 6 animation clips, 3D head tracking, emissive glowmask) are
+    clean-room Java 25 implementations verified by zero-dependency Pure-Java
+    unit tests.
+  - Renderpearl / Vulkan Graphics & Zero-GL Post-Processing:
+    All 43 immutable RenderPipelines (32 core shaders + 4 auxiliary world
+    pipelines), 6-mip RGBA16_FLOAT ping-pong HDR Gargantua black hole bloom
+    chain (with RGBA8_UNORM fallback), Explosion post-processor, Sakuga Impact
+    post-processor, entity-free RenderState extraction/submission across 11
+    EntityRenderers and 3 BlockEntityRenderers, and IShaderPackBridge
+    (VanillaRenderpearlBridge + optional Iris 1.12.5 Renderpearl GpuTextureView
+    bridge) are authored clean-room with zero raw OpenGL or GlStateManager
+    calls.
+  - Clean-Room Build, SPIR-V, Bytecode & Live Server QA Tooling:
+    build_v4.py, tools_v4/sync_libs_26_4.py,
+    tools_v4/verify/BytecodeLinkVerifierV4.java (OW2 ASM 9.11),
+    tools_v4/run_server_test_v4.py, and tests_v4/python/test_build_v4.py are
+    authored clean-room with zero legacy Forge 1.20.1 / SRG / tiny-remapper /
+    Mixin refmap dependencies.
+
+Protected Code & Shaderc / SPIR-V GLSL 330+ Core Shaders (32 Programs, 64 .vsh/.fsh Files — All Rights Reserved):
+  Tier 1 — Standard-Uniform World Shaders (17 Programs, 0B Push Constants):
+  - barrage_fx (.vsh, .fsh)
+  - black_magic_circle (.vsh, .fsh)
+  - cinematic_flare (.vsh, .fsh)
+  - cinematic_singularity_corona (.vsh, .fsh)
+  - explosion_dome (.vsh, .fsh)
+  - explosion_dust_wave (.vsh, .fsh)
+  - explosion_pyroclast (.vsh, .fsh)
+  - explosion_vortex_ring (.vsh, .fsh)
+  - gargantua_disk_preview (.vsh, .fsh)
+  - gargantua_sphere_preview (.vsh, .fsh)
+  - magic_circle (.vsh, .fsh)
+  - rapid_zoltraak_bullet (.vsh, .fsh)
+  - unsealing_fire_column (.vsh, .fsh)
+  - unsealing_magic_circle (.vsh, .fsh)
+  - zoltraak_blast_dome (.vsh, .fsh)
+  - zoltraak_impact (.vsh, .fsh)
+  - zoltraak_pyroclast (.vsh, .fsh)
+
+  Tier 2 — Per-Entity Push-Constant World Shaders (9 Programs, 16B..112B <= 128B):
+  - cinematic_abyssal_beam (.vsh, .fsh — 48B)
+  - cinematic_great_abyssal (.vsh, .fsh — 16B)
+  - cinematic_great_photon (.vsh, .fsh — 16B)
+  - cinematic_photon_beam (.vsh, .fsh — 48B)
+  - cinematic_plasma_plume (.vsh, .fsh — 16B)
+  - defense_barrier (.vsh, .fsh — 80B)
+  - mirror_clone (.vsh, .fsh — 32B)
+  - mirror_refraction (.vsh, .fsh — 16B)
+  - spiegel_core_sdf (.vsh, .fsh — 112B)
+
+  Tier 3 — Fullscreen std140 UBO Post-Process Shaders (6 Programs, Fullscreen Triangle):
+  - explosion_post (.vsh, .fsh — 144B UBO)
+  - gargantua (.vsh, .fsh — 144B UBO)
+  - gargantua_bloom_down (.vsh, .fsh — 16B UBO)
+  - gargantua_bloom_up (.vsh, .fsh — 16B UBO)
+  - gargantua_composite (.vsh, .fsh — 144B UBO)
+  - zoltraak_impact_frame (.vsh, .fsh — 352B UBO)
+
+v4.0 Content, Item, Texture & Localization Inventory:
+  - 24 Registered Items & 24 MC 26.4 Client Item Definitions (assets/zoltraak_cinematic/items/*.json):
+    frieren_staff, ordinary_grimoire, elder_sage_grimoire, mirror_lotus_ring,
+    mana_concealment_pendant, corruption_core, chronos_dilatation_watch,
+    first_class_privilege, arcane_mana_crystal, singularity_shard,
+    horn_of_corruption, spiegel_shard, kings_tomb_locator, spell_scroll
+    (data-driven SelectItemModelProperty switching all 12 spells),
+    gargantua_scroll, corrupted_zoltraak_scroll, corrupted_barrage_scroll,
+    explosion_scroll, qual_sealing_stone, spiegel_pedestal, tomb_warded_stone,
+    kings_vault_door, qual_spawn_egg, spiegel_spawn_egg.
+  - 11 Registered Entities, 5 Blocks (3 BlockEntities), 1 Unique Worldgen
+    Structure (ruins_of_the_kings_tomb), 20 Recipes (8 bound scroll recipes),
+    6 Loot Tables, 5 Custom Damage Types, 398 EN/TH Localization Keys.
+  - 62 PNG Texture Assets under assets/zoltraak_cinematic/textures/ plus logo.png:
+    * 12 32x32 dark-fantasy spell icons (textures/gui/spell_icons/*.png)
+    * 13 32x384 12-frame animated scroll strips + .mcmeta (textures/item/scroll_*.png)
+    * 2 bespoke 32x32 spawn egg textures (qual_spawn_egg.png, spiegel_spawn_egg.png)
+    * 16-bit HUD & Tooltip atlases (zoltraak_hud.png, spiegel_hud.png,
+      tooltip_frames.png 5-theme 128x256, flight.png 32x32)
+    * 3D model & entity textures (qual_boss.png, qual_boss_glowmask.png,
+      qual_sealing_stone.png, spiegel_pedestal.png, frieren_staff.png,
+      tomb_warded_stone.png, kings_vault_door.png, kings_vault_door_gate.png,
+      kings_tomb_locator.png, arcane_mana_crystal.png, singularity_shard.png,
+      spiegel_shard.png, first_class_privilege.png, and spell/effect textures)
+    * Note: textures/entity/frieren_echo.png is a user-supplied 64x64 slim
+      replacement skin; ensure you hold rights/credit if redistributing publicly.
+
+Original & Third-Party Audio Assets (25 Sound Events, 19 Mono 44.1 kHz .ogg Files under sounds/):
+  - 12 Original Clean-Room Synthesized Audio Files (Freely Permitted for Use As Desired):
+    * zoltraak_great_fire.ogg, astral_singularity_collapse.ogg,
+      explosion_launch.ogg, explosion_pillar.ogg
+    * spiegel_awaken.ogg, spiegel_shield_deflect.ogg,
+      spiegel_blindspot_chime.ogg, spiegel_core_shatter.ogg,
+      mirror_refraction_cast.ogg, mirror_clone_swap.ogg,
+      kings_vault_locked.ogg, kings_vault_unseal.ogg
+  - 7 Royalty-Free Pixabay-Derived Audio Files (Pixabay Content License — NO standalone redistribution):
+    * zoltraak_fire.ogg, zoltraak_fire_2.ogg (derived from Pixabay SFX by yodguard)
+    * zoltraak_impact.ogg, explosion_detonate.ogg (derived from Pixabay SFX by soundreality)
+    * singularity_charge.ogg, explosion_charge.ogg (derived from Pixabay SFX by audiopapkin)
+    * singularity_active.ogg (derived from Pixabay SFX by freesound_community)
+  - (The 7 Qual boss sound events map to vanilla Minecraft sound events.)
+
+
+3. ECOSYSTEM & THIRD-PARTY NOTICES
+----------------------------------
+  - Minecraft (c) Mojang AB / Microsoft Corporation (MC 26.4 unobfuscated
+    runtime, Renderpearl / Blaze3D APIs, and standard shader include headers).
+  - NeoForge Team (NeoForge 26.4 mod loader and APIs).
+  - OW2 ASM 9.11 (Bytecode inspection library used locally in tools_v4/asm/
+    for offline verification; NOT redistributed in this repository or built JAR).
+  - Khronos Group / Vulkan SDK glslc (Offline SPIR-V compiler used during
+    development verification; NOT redistributed in this repository or JAR).
+  - Optional soft-depend ecosystem integrations (NOT required at runtime,
+    NOT bundled, and NOT claimed under this license):
+    * Sodium 0.9.4+ (optional client Video Settings Config API integration)
+    * Iris Shaders 1.12.5+ (optional Vulkan Renderpearl GpuTextureView bridge)
+    * Curios API 10.0+ (optional accessory slots via zero-import soft reflection)
+    * Arcane Light Bridge 1.1.0+ (optional GPU ABI v2.0 dynamic PBR lighting bridge)
+  - All third-party dependency JARs (libs_26_4/, tools_v4/asm/) are excluded
+    from version control and remain governed solely by their respective owners'
+    licenses and terms (including the Minecraft EULA).
+
+
+4. NON-COMMERCIAL FAN WORK DISCLAIMER
+-------------------------------------
+Zoltraak: Cinematic Edition is a free, non-commercial fan modification inspired
+by "Sousou no Frieren" (Frieren: Beyond Journey's End) created by Kanehito
+Yamada and Tsukasa Abe, and "KonoSuba: God's Blessing on This Wonderful World!"
+(Kono Subarashii Sekai ni Shukufuku wo!) created by Natsume Akatsuki and Kurone
+Mishima. Not an official product of Mojang AB, Microsoft Corporation,
+Shogakukan, Madhouse, Kadokawa Corporation, or Studio Deen.
+
+
+5. THAI SUMMARY / สรุปประกาศสิทธิ์การใช้งาน (ภาษาไทย)
+-----------------------------------------------------
+- สิทธิ์ผู้เล่นทั่วไป: เข้าถึงฟีเจอร์และเนื้อหาในเกมได้เต็มรูปแบบ (ฟรี)
+- Modpack: อนุญาตให้นำไฟล์ JAR ที่คอมไพล์อย่างเป็นทางการ (ไม่แก้ไข) ไปรวมใน Modpack ได้
+- ไฟล์เสียงและรูปภาพ: อนุญาตให้นำไฟล์เสียงต้นฉบับของม็อด (12 ไฟล์ .ogg) และไฟล์รูปภาพ/
+  เท็กซ์เจอร์ต้นฉบับ (.png, logo.png ยกเว้น frieren_echo.png) ไปใช้ ดัดแปลง หรือเผยแพร่ต่อ
+  ได้ตามต้องการ (ไฟล์เสียงจาก Pixabay 7 ไฟล์อยู่ภายใต้ Pixabay Content License ห้ามนำไฟล์เสียง
+  เดี่ยวไปแจกจ่ายซ้ำโดยไม่ดัดแปลง)
+- ข้อแม้เพียงประการเดียว: ห้ามคัดลอก code ลอกเลียน หรือเผยแพร่ซ้ำซึ่ง code ของม็อด
+  (Java 25, bytecode, Mixins, GLSL/SPIR-V Shaders, สคริปต์) และห้ามนำไฟล์ม็อดแบบเดี่ยว
+  ไปอัปโหลดเผยแพร่ซ้ำโดยไม่ได้รับอนุญาต
+================================================================================

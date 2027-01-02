@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "I": "minecraft:nether_star",
+    "S": "zoltraak_cinematic:spiegel_shard",
+    "Z": "minecraft:paper",
+    "M": "minecraft:amethyst_shard"
+  },
+  "pattern": [
+    "AIA",
+    "SZS",
+    "MAM"
+  ],
+  "result": {
+    "components": {
+      "zoltraak_cinematic:spell_scroll": {
+        "level": 1,
+        "locked": true,
+        "spell_id": "zoltraak_cinematic:convergent_zoltraak"
+      }
+    },
+    "count": 1,
+    "id": "zoltraak_cinematic:spell_scroll"
+  }
+}

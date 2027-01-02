@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "zoltraak_cinematic:spiegel_pedestal"
+        }
+      ],
+      "rolls": 1
+    }
+  ],
+  "random_sequence": "zoltraak_cinematic:blocks/spiegel_pedestal"
+}

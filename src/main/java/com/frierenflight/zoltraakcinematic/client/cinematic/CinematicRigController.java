@@ -1,0 +1,253 @@
+// Copyright (c) 2026 Aling7788565. All Rights Reserved.
+package com.frierenflight.zoltraakcinematic.client.cinematic;
+
+import com.frierenflight.zoltraakcinematic.config.ZoltraakCinematicClientConfig;
+import com.frierenflight.zoltraakcinematic.logic.MathUtil;
+import com.frierenflight.zoltraakcinematic.logic.Vec3d;
+
+/**
+ * Pure-Java client-side playback and camera takeover controller for spell camera tracks.
+ * Zero Minecraft or Renderpearl dependencies so camera state transitions are unit-tested offline.
+ */
+public final class CinematicRigController {
+
+    public static final double DETACH_DISTANCE_SQR = 0.2025d;
+
+    private static boolean runtimeEnabled = true;
+    private static CameraTrack activeTrack = null;
+    private static CameraTrack queuedTrack = null;
+
+    private static float lastWeight = 0.0f;
+    private static float lastRollDeg = 0.0f;
+    private static float lastFovDeg = 70.0f;
+    private static boolean lastFrameDetached = false;
+
+    private CinematicRigController() {}
+
+    public static boolean isEnabled() {
+        return runtimeEnabled && ZoltraakCinematicClientConfig.isCutsceneCameraEnabled();
+    }
+
+    private static boolean isTrackAllowed(CameraTrack track) {
+        return runtimeEnabled && track != null && (track.bypassesCutsceneToggle() || ZoltraakCinematicClientConfig.isCutsceneCameraEnabled());
+    }
+
+    public static void setEnabled(boolean value) {
+        runtimeEnabled = value;
+    }
+
+    public static boolean isPlaying() {
+        return activeTrack != null && !activeTrack.isComplete() && isTrackAllowed(activeTrack);
+    }
+
+    public static int activePriority() {
+        return isPlaying() ? activeTrack.priority() : -1;
+    }
+
+    public static boolean isOverShoulderPriority(int priority) {
+        return priority == ZoltraakCutscenes.CONVERGENT_OVER_SHOULDER_PRIORITY
+                || priority == ZoltraakCutscenes.OVER_SHOULDER_PRIORITY
+                || priority == ZoltraakCutscenes.BARRAGE_OVER_SHOULDER_PRIORITY;
+    }
+
+    public static boolean requiresThirdPersonCamera() {
+        return isPlaying() && !isOverShoulderPriority(activePriority());
+    }
+
+    public static boolean shouldDetachCamera(Vec3d baseCamPos, Vec3d blendedCamPos) {
+        if (!isPlaying()) {
+            return false;
+        }
+        if (!isOverShoulderPriority(activePriority())) {
+            return true;
+        }
+        if (baseCamPos == null || blendedCamPos == null) {
+            return false;
+        }
+        return blendedCamPos.distanceToSqr(baseCamPos) > DETACH_DISTANCE_SQR;
+    }
+
+    public static boolean isCameraDetached() {
+        return isPlaying() && lastFrameDetached;
+    }
+
+    public static float rigWeight() {
+        return isPlaying() ? lastWeight : 0.0f;
+    }
+
+    public static float rollDegrees() {
+        return isPlaying() ? lastRollDeg * lastWeight : 0.0f;
+    }
+
+    public static float blendFov(float vanillaFov) {
+        if (!isPlaying() || lastFovDeg <= 1.0f) {
+            return vanillaFov;
+        }
+        return MathUtil.lerp(lastWeight, vanillaFov, lastFovDeg);
+    }
+
+    public static float blendFov(float vanillaFov, float partialTick) {
+        if (!isPlaying()) {
+            return vanillaFov;
+        }
+        float weight = activeTrack.computeWeight(partialTick);
+        if (weight <= 0.001f) {
+            return vanillaFov;
+        }
+        CameraTransform target = activeTrack.evaluateTransform(partialTick);
+        if (target == null || target.fovDeg() <= 1.0f) {
+            return vanillaFov;
+        }
+        return MathUtil.lerp(weight, vanillaFov, target.fovDeg());
+    }
+
+    public static void submit(CameraTrack track) {
+        submitInternal(track, false);
+    }
+
+    public static void submitOrReplaceSamePriority(CameraTrack track) {
+        submitInternal(track, true);
+    }
+
+    public static boolean resumeSustainedIfActive(int priority) {
+        if (activeTrack != null && !activeTrack.isComplete()
+                && activeTrack.priority() == priority && activeTrack.isSustained()) {
+            if (!activeTrack.isHolding()) {
+                activeTrack.resumeHold();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    public static void releaseSustained(int priority) {
+        if (activeTrack != null && activeTrack.priority() == priority && activeTrack.isSustained()) {
+            activeTrack.releaseHold();
+        }
+        if (queuedTrack != null && queuedTrack.priority() == priority && queuedTrack.isSustained()) {
+            queuedTrack = null;
+        }
+    }
+
+    private static void submitInternal(CameraTrack track, boolean replaceSamePriority) {
+        if (!isTrackAllowed(track)) {
+            return;
+        }
+        if (activeTrack != null && !activeTrack.isComplete()) {
+            if (track.priority() > activeTrack.priority()) {
+                activeTrack = track;
+                queuedTrack = null;
+                lastWeight = 0.0f;
+                lastRollDeg = 0.0f;
+                lastFovDeg = 70.0f;
+                lastFrameDetached = false;
+            } else if (track.priority() == activeTrack.priority()) {
+                if (replaceSamePriority) {
+                    if (lastWeight > 0.5f) {
+                        track.startAlreadyFadedIn();
+                    }
+                    activeTrack = track;
+                }
+                return;
+            } else if (queuedTrack == null || track.priority() > queuedTrack.priority()) {
+                queuedTrack = track;
+            }
+            return;
+        }
+        activeTrack = track;
+        lastWeight = 0.0f;
+        lastRollDeg = 0.0f;
+        lastFovDeg = 70.0f;
+        lastFrameDetached = false;
+    }
+
+    public static void cancelActive() {
+        if (activeTrack != null) {
+            activeTrack.requestSkip();
+        }
+    }
+
+    public static void reset() {
+        activeTrack = null;
+        queuedTrack = null;
+        lastWeight = 0.0f;
+        lastRollDeg = 0.0f;
+        lastFovDeg = 70.0f;
+        lastFrameDetached = false;
+    }
+
+    public static void advanceTrackState() {
+        if (activeTrack != null) {
+            activeTrack.advanceTick();
+            if (activeTrack.isComplete()) {
+                activeTrack = queuedTrack;
+                queuedTrack = null;
+                lastWeight = 0.0f;
+                lastRollDeg = 0.0f;
+                lastFovDeg = 70.0f;
+                lastFrameDetached = false;
+            }
+        } else if (queuedTrack != null) {
+            activeTrack = queuedTrack;
+            queuedTrack = null;
+            lastWeight = 0.0f;
+            lastRollDeg = 0.0f;
+            lastFovDeg = 70.0f;
+            lastFrameDetached = false;
+            activeTrack.advanceTick();
+        } else {
+            lastWeight = 0.0f;
+            lastRollDeg = 0.0f;
+            lastFovDeg = 70.0f;
+            lastFrameDetached = false;
+        }
+    }
+
+    /** Pure-Java frame evaluation supporting an optional collision {@link CameraObstacleSolver.WorldQuery}. */
+    public static CameraTransform evaluateFrame(
+            Vec3d playerCamPos,
+            float playerYaw,
+            float playerPitch,
+            float partialTick,
+            CameraObstacleSolver.WorldQuery worldQuery
+    ) {
+        if (activeTrack == null || activeTrack.isComplete() || !isTrackAllowed(activeTrack)) {
+            lastWeight = Math.max(0.0f, lastWeight - 0.1f);
+            if (lastWeight <= 0.001f) {
+                lastWeight = 0.0f;
+                lastRollDeg = 0.0f;
+            }
+            lastFrameDetached = false;
+            return null;
+        }
+
+        float weight = activeTrack.computeWeight(partialTick);
+        lastWeight = weight;
+        if (weight <= 0.001f) {
+            lastRollDeg = 0.0f;
+            lastFrameDetached = false;
+            return null;
+        }
+
+        CameraTransform target = activeTrack.evaluateTransform(partialTick);
+        if (target == null) {
+            lastWeight = 0.0f;
+            lastRollDeg = 0.0f;
+            lastFrameDetached = false;
+            return null;
+        }
+
+        if (worldQuery != null) {
+            Vec3d safePos = CameraObstacleSolver.solve(worldQuery, playerCamPos, target.position(), target.focalPoint());
+            target = target.withPosition(safePos);
+        }
+
+        lastRollDeg = target.rollDeg();
+        lastFovDeg = target.fovDeg();
+
+        CameraTransform base = CameraTransform.fromAngles(playerCamPos, playerYaw, playerPitch, target.fovDeg(), 0.0f);
+        CameraTransform blended = base.blendTo(target, weight);
+        lastFrameDetached = shouldDetachCamera(playerCamPos, blended.position());
+        return blended;
+    }
+}

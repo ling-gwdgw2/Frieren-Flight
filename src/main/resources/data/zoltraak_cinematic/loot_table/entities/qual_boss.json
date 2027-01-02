@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:entity",
+  "pools": [
+    {
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "zoltraak_cinematic:corruption_core"
+        }
+      ],
+      "rolls": 1
+    },
+    {
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "modifier": {
+            "type": "minecraft:set_count",
+            "count": {
+              "type": "minecraft:uniform",
+              "max": 4,
+              "min": 2
+            }
+          },
+          "name": "zoltraak_cinematic:horn_of_corruption"
+        }
+      ],
+      "rolls": 1
+    }
+  ],
+  "random_sequence": "zoltraak_cinematic:entities/qual_boss"
+}

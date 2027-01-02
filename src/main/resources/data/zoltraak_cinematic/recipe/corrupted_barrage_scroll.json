@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "I": "minecraft:amethyst_shard",
+    "H": "zoltraak_cinematic:horn_of_corruption",
+    "R": "minecraft:echo_shard",
+    "P": "minecraft:paper"
+  },
+  "pattern": [
+    "AIA",
+    "HRH",
+    "APA"
+  ],
+  "result": {
+    "components": {
+      "zoltraak_cinematic:spell_scroll": {
+        "level": 1,
+        "locked": true,
+        "spell_id": "zoltraak_cinematic:corrupted_barrage"
+      }
+    },
+    "count": 1,
+    "id": "zoltraak_cinematic:spell_scroll"
+  }
+}

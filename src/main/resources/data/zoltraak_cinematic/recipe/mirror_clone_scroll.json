@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "S": "zoltraak_cinematic:spiegel_shard",
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "I": "minecraft:nether_star",
+    "E": "minecraft:ender_pearl",
+    "P": "minecraft:paper"
+  },
+  "pattern": [
+    "SIS",
+    "AEA",
+    "SPS"
+  ],
+  "result": {
+    "components": {
+      "zoltraak_cinematic:spell_scroll": {
+        "level": 1,
+        "locked": true,
+        "spell_id": "zoltraak_cinematic:mirror_clone"
+      }
+    },
+    "count": 1,
+    "id": "zoltraak_cinematic:spell_scroll"
+  }
+}

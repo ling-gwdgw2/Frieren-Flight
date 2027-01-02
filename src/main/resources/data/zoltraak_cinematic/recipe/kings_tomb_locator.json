@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "A": "minecraft:amethyst_shard",
+    "M": "zoltraak_cinematic:arcane_mana_crystal",
+    "C": "minecraft:compass",
+    "H": "zoltraak_cinematic:horn_of_corruption"
+  },
+  "pattern": [
+    "GAG",
+    "MCH",
+    " G "
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:kings_tomb_locator"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "zoltraak_cinematic:tomb_warded_stone"
+        }
+      ],
+      "rolls": 1
+    }
+  ],
+  "random_sequence": "zoltraak_cinematic:blocks/tomb_warded_stone"
+}

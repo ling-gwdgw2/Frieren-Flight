@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "Q": "zoltraak_cinematic:horn_of_corruption",
+    "M": "minecraft:diamond",
+    "E": "minecraft:gold_ingot",
+    "I": "minecraft:netherite_ingot",
+    "R": "minecraft:amethyst_shard",
+    "A": "zoltraak_cinematic:arcane_mana_crystal"
+  },
+  "pattern": [
+    "QMQ",
+    "EIR",
+    " A "
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:mirror_lotus_ring"
+  }
+}

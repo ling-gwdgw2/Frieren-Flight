@@ -1,0 +1,15 @@
+{
+  "replace": false,
+  "values": [
+    "zoltraak_cinematic:qual_boss",
+    "zoltraak_cinematic:spiegel_core",
+    "zoltraak_cinematic:frieren_echo",
+    "minecraft:ender_dragon",
+    "minecraft:wither",
+    "minecraft:warden",
+    {
+      "id": "#c:bosses",
+      "required": false
+    }
+  ]
+}

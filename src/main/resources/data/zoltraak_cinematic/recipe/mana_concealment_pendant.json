@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "C": "minecraft:iron_chain",
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "S": "minecraft:amethyst_shard",
+    "M": "minecraft:diamond"
+  },
+  "pattern": [
+    " C ",
+    "ASA",
+    " M "
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:mana_concealment_pendant"
+  }
+}

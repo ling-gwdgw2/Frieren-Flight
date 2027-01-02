@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "A": "zoltraak_cinematic:arcane_mana_crystal",
+    "R": "minecraft:lapis_lazuli",
+    "C": "minecraft:gold_ingot",
+    "B": "minecraft:book",
+    "I": "minecraft:diamond"
+  },
+  "pattern": [
+    "ARA",
+    "CBC",
+    "AIA"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:ordinary_grimoire"
+  }
+}

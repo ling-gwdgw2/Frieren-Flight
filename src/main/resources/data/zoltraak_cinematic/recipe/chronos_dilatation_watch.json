@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "E": "minecraft:echo_shard",
+    "S": "zoltraak_cinematic:singularity_shard",
+    "G": "minecraft:gold_ingot",
+    "C": "minecraft:clock",
+    "R": "minecraft:ender_eye",
+    "N": "minecraft:netherite_ingot"
+  },
+  "pattern": [
+    "ESE",
+    "GCG",
+    "RNR"
+  ],
+  "result": {
+    "count": 1,
+    "id": "zoltraak_cinematic:chronos_dilatation_watch"
+  }
+}
