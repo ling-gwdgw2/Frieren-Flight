@@ -429,7 +429,7 @@ public class ZoltraakCinematicConfig {
                 .comment("Dimension IDs where players cannot enable or sustain Flight Magic (Creative bypasses; turning Flight off is always allowed).")
                 .defineListAllowEmpty("disabledFlightDimensions", Collections.<String>emptyList(), o -> o instanceof String s && !s.isBlank());
         ALLOW_INVENTORY_SPELLBOOK_HOTKEYS = builder
-                .comment("Allow the Defense (X) and Flight (V) hotkeys to scan spellbooks stored in the main inventory (when false, only Curios slot or held hands are checked).")
+                .comment("Allow the Defense Dome (X), Defense Shield (Z), and Flight (V) hotkeys to scan spellbooks stored in the main inventory (when false, only Curios slot or held hands are checked).")
                 .define("allowInventorySpellbookHotkeys", true);
         QUAL_RAID_BONUS_DROPS = builder
                 .comment("Grant extra Horn of Corruption / Corruption Core drops when multiple players participate in defeating Qual (base solo drops come from loot_table/entities/qual_boss.json).")

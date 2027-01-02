@@ -138,7 +138,11 @@ public class ZoltraakCinematicForgeMod {
 
         private static void registerOptionalCompat() {
             if (net.minecraftforge.fml.ModList.get().isLoaded("embeddium")) {
-                com.frierenflight.zoltraakcinematic.forge.compat.ZoltraakEmbeddiumConfig.register();
+                try {
+                    com.frierenflight.zoltraakcinematic.forge.compat.ZoltraakEmbeddiumConfig.register();
+                } catch (Throwable t) {
+                    System.err.println("[ZoltraakCinematic] Skipping optional Embeddium Video Options integration (incompatible Embeddium/fork API): " + t);
+                }
             }
         }
 

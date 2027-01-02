@@ -13,7 +13,8 @@ import net.minecraft.world.level.levelgen.structure.StructureType;
 import java.util.Optional;
 
 /**
- * Forge 1.20.1 override for {@code KingsTombStructure} ({@code Codec}).
+ * Forge 1.20.1 override for {@code KingsTombStructure} ({@code Codec}) with downhill-facing
+ * 5-point canyon grounding and surface-elevation {@link GenerationStub} biome validation.
  */
 public class KingsTombStructure extends Structure {
 
@@ -27,21 +28,36 @@ public class KingsTombStructure extends Structure {
     protected Optional<GenerationStub> findGenerationPoint(GenerationContext context) {
         int centerX = context.chunkPos().getMiddleBlockX();
         int centerZ = context.chunkPos().getMiddleBlockZ();
-        int rawSurfaceY = context.chunkGenerator().getFirstOccupiedHeight(
-                centerX, centerZ, Heightmap.Types.WORLD_SURFACE_WG,
-                context.heightAccessor(), context.randomState());
-        int seaLevel = context.chunkGenerator().getSeaLevel();
-        int minSurfaceY = Math.max(seaLevel + 8,
-                context.heightAccessor().getMinBuildHeight() + 6 + KingsTombLayout.SURFACE_BASE_Y);
-        int maxSurfaceY = Math.max(minSurfaceY, context.heightAccessor().getMaxBuildHeight() - 36);
-        int surfaceY = Math.max(minSurfaceY, Math.min(maxSurfaceY, rawSurfaceY));
+        Direction fallbackFacing = Direction.Plane.HORIZONTAL.getRandomDirection(context.random());
+
+        int[][] probes = KingsTombLayout.CANYON_HEIGHT_PROBES;
+        int[][] heightsPerFacing = new int[4][probes.length];
+        for (int f = 0; f < 4; f++) {
+            for (int p = 0; p < probes.length; p++) {
+                int[] off = KingsTombLayout.toWorldOffsetXZ(f, probes[p][0], probes[p][1]);
+                heightsPerFacing[f][p] = context.chunkGenerator().getFirstOccupiedHeight(
+                        centerX + off[0], centerZ + off[1], Heightmap.Types.WORLD_SURFACE_WG,
+                        context.heightAccessor(), context.randomState());
+            }
+        }
+
+        KingsTombLayout.CanyonPlacement placement = KingsTombLayout.chooseBestFacingAndSurfaceY(
+                heightsPerFacing,
+                fallbackFacing.get2DDataValue(),
+                context.chunkGenerator().getSeaLevel(),
+                context.heightAccessor().getMinBuildHeight(),
+                context.heightAccessor().getMaxBuildHeight()
+        );
+
+        Direction facing = Direction.from2DDataValue(placement.facing2D());
+        int surfaceY = placement.surfaceY();
         int baseB3Y = surfaceY - KingsTombLayout.SURFACE_BASE_Y;
-        BlockPos origin = new BlockPos(centerX, baseB3Y, centerZ);
-        Direction facing = Direction.Plane.HORIZONTAL.getRandomDirection(context.random());
+        BlockPos surfaceStubPos = new BlockPos(centerX, surfaceY, centerZ);
+        BlockPos pieceOrigin = new BlockPos(centerX, baseB3Y, centerZ);
         long mazeSeed = context.seed() ^ ((long) context.chunkPos().x * 341873128712L) ^ ((long) context.chunkPos().z * 132897987541L);
 
-        return Optional.of(new GenerationStub(origin, builder ->
-                builder.addPiece(new KingsTombStructurePiece(origin, facing, surfaceY, mazeSeed))));
+        return Optional.of(new GenerationStub(surfaceStubPos, builder ->
+                builder.addPiece(new KingsTombStructurePiece(pieceOrigin, facing, surfaceY, mazeSeed))));
     }
 
     @Override

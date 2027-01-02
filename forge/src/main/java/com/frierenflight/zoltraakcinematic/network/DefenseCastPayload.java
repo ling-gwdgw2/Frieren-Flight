@@ -50,12 +50,12 @@ public record DefenseCastPayload(int mode) {
         DefenseBarrierEntity existing = DefenseBarrierEntity.find(player);
         MagicData magicData = MagicData.getPlayerMagicData(player);
 
-        boolean isDoubleTapUpgrade = existing != null
+        boolean isQuickDomeUpgrade = existing != null
                 && existing.mode() == DefenseBarrierEntity.MODE_DIRECTIONAL
                 && safeMode == DefenseBarrierEntity.MODE_DOME
                 && existing.age(0.0F) <= 20;
 
-        if (isDoubleTapUpgrade) {
+        if (isQuickDomeUpgrade) {
             float domeCapacity = spell.getSpellPower(spellLevel, player) * 0.75F;
             existing.upgradeToDome(domeCapacity);
             return;

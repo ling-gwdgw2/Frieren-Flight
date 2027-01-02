@@ -42,6 +42,7 @@ import com.frierenflight.zoltraakcinematic.event.SpiegelEvents;
 import com.frierenflight.zoltraakcinematic.event.ZoltraakChargeEvents;
 import com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem;
 import com.frierenflight.zoltraakcinematic.item.FirstClassPrivilegeItem;
+import com.frierenflight.zoltraakcinematic.logic.KingsTombLayout;
 import com.frierenflight.zoltraakcinematic.logic.MirrorCloneProfile;
 import com.frierenflight.zoltraakcinematic.event.FlightController;
 import com.frierenflight.zoltraakcinematic.platform.SelfTestPlayerHandle;
@@ -1465,6 +1466,17 @@ public final class ZoltraakServerSelfTest {
                         "Slow Falling safety buff must be granted when Flight is auto-disabled");
                 check(!flyer.capturedMessages().isEmpty(),
                         "Player must receive disabledFlightDimensions notification");
+
+                // Verify third-party flight mod compatibility: pre-existing mayfly (e.g. Angel Ring / Jetpack)
+                // must NOT be stripped when Zoltraak Flight Magic is enabled and then disabled!
+                p.getAbilities().mayfly = true;
+                p.getAbilities().flying = true;
+                FlightController.enableFlight(p);
+                FlightController.disableFlight(p);
+                check(p.getAbilities().mayfly,
+                        "FlightController.disableFlight must preserve pre-existing mayfly granted by third-party flight mods");
+                p.getAbilities().mayfly = false;
+                p.getAbilities().flying = false;
             } finally {
                 FlightController.onPlayerLoggedOut(p);
             }
@@ -2111,15 +2123,79 @@ public final class ZoltraakServerSelfTest {
 
         // Case 13: Ruins of the King's Tomb, Vault Gate, Anti-Cheese & Recovery Hardening
         private void testKingsTombWorldgenAndVaultDoor(MinecraftServer server) {
-            // 1. Verify structure tag & unique placement resolve cleanly in Overworld strictly within [1500, 1700] (chunk center)
+            // 1. Verify structure tag & unique land-seeking placement resolve identically in Overworld within [1500, 1700]
+            var genState = server.overworld().getChunkSource().getGeneratorState();
+            net.minecraft.world.level.ChunkPos expectedUniqueChunk = null;
+            for (var setHolder : genState.possibleStructureSets()) {
+                if (setHolder.value().placement() instanceof com.frierenflight.zoltraakcinematic.worldgen.UniqueRingPlacement urp
+                        && setHolder.value().structures().stream().anyMatch(e -> e.structure().is(ModCinematicTags.Structures.KINGS_TOMB))) {
+                    expectedUniqueChunk = urp.resolveUniqueChunk(genState);
+                    break;
+                }
+            }
+            check(expectedUniqueChunk != null, "Overworld structure sets must include UniqueRingPlacement for Ruins of the King's Tomb");
+
             BlockPos tombPos = server.overworld().findNearestMapStructure(
                     ModCinematicTags.Structures.KINGS_TOMB, BlockPos.ZERO, 150, false);
             check(tombPos != null, "findNearestMapStructure must locate unique Ruins of the King's Tomb");
             int centerX = (tombPos.getX() & ~15) + 8;
             int centerZ = (tombPos.getZ() & ~15) + 8;
+            check((tombPos.getX() >> 4) == expectedUniqueChunk.x && (tombPos.getZ() >> 4) == expectedUniqueChunk.z,
+                    "findNearestMapStructure chunk (" + (tombPos.getX() >> 4) + "," + (tombPos.getZ() >> 4)
+                            + ") must match UniqueRingPlacement.resolveUniqueChunk " + expectedUniqueChunk);
             double centerDist = Math.hypot(centerX, centerZ);
             check(centerDist >= 1500.0d && centerDist <= 1700.0d,
                     "Unique King's Tomb chunk center must lie within [1500, 1700] blocks from (0,0), got " + centerDist + " at " + tombPos);
+
+            // 1b. Exercise live KingsTombStructurePiece.postProcess across key zones (step = top_layer_modification)
+            //     and verify SpiegelPedestal + indestructible Vault Gate + Warded Stone materialize intact!
+            int tombChunkX = centerX >> 4;
+            int tombChunkZ = centerZ >> 4;
+            int[][] probeOffsets = {
+                    {0, 0},
+                    {2, 0}, {-2, 0}, {0, 2}, {0, -2},
+                    {3, 0}, {-3, 0}, {0, 3}, {0, -3},
+                    {4, 0}, {-4, 0}, {0, 4}, {0, -4}
+            };
+            for (int[] off : probeOffsets) {
+                server.overworld().getChunk(tombChunkX + off[0], tombChunkZ + off[1]);
+            }
+            boolean foundLivePedestal = false;
+            boolean foundLiveVaultDoor = false;
+            boolean foundLiveWarded = false;
+            int minScanY = server.overworld().getMinBuildHeight();
+            int maxScanY = Math.min(server.overworld().getMaxBuildHeight() - 1, 220);
+            for (int y = minScanY; y <= maxScanY; y++) {
+                if (server.overworld().getBlockState(new BlockPos(centerX, y, centerZ))
+                        .is(ModCinematicBlocks.SPIEGEL_PEDESTAL.get())) {
+                    foundLivePedestal = true;
+                    break;
+                }
+            }
+            int[][] gateCandidates = {
+                    {centerX, centerZ + KingsTombLayout.VAULT_GATE_Z},
+                    {centerX, centerZ - KingsTombLayout.VAULT_GATE_Z},
+                    {centerX + KingsTombLayout.VAULT_GATE_Z, centerZ},
+                    {centerX - KingsTombLayout.VAULT_GATE_Z, centerZ}
+            };
+            for (int[] gc : gateCandidates) {
+                for (int y = minScanY; y <= maxScanY; y++) {
+                    BlockPos pCheck = new BlockPos(gc[0], y, gc[1]);
+                    BlockState stCheck = server.overworld().getBlockState(pCheck);
+                    if (stCheck.is(ModCinematicBlocks.KINGS_VAULT_DOOR.get())) {
+                        foundLiveVaultDoor = true;
+                        if (server.overworld().getBlockState(pCheck.below()).is(ModCinematicBlocks.TOMB_WARDED_STONE.get())) {
+                            foundLiveWarded = true;
+                        }
+                        break;
+                    }
+                }
+                if (foundLiveVaultDoor) {
+                    break;
+                }
+            }
+            check(foundLivePedestal && foundLiveVaultDoor && foundLiveWarded,
+                    "Live worldgen postProcess must materialize SpiegelPedestal, KingsVaultDoorBlock & TombWardedStoneBlock at tombPos=" + tombPos);
 
             // 2. Verify chest loot tables, blocks in unbreakable/wither/dragon/push tags, sounds & locator recipe
             check(Services.PLATFORM.hasLootTable(server,

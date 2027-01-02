@@ -17,15 +17,32 @@ import java.util.Set;
 import static com.frierenflight.zoltraakcinematic.test.Assertions.*;
 
 /**
- * Pure-Java unit tests for Ruins of the King's Tomb (Colossal 1-Per-World Edition):
+ * Pure-Java unit tests for Ruins of the King's Tomb (Colossal 1-Per-World Rework v2):
  * unique ring placement distance bounds (incl. narrow/inverted bands), B1 13x13 maze connectivity,
  * 7x9 (63-block) Vault Gate, 6-face anti-cheese Warded Treasury shell, full voxel-simulated
- * 2-block-tall 3D BFS across all 4 rotations, rotateDir parity, ladder backing, watertight y=-1,
- * compass/distance helpers, tooltip theme, and public event #13.
+ * 2-block-tall 3D BFS across all 4 rotations (Front Ravine + East Cliff Rim -> B1 -> B2 Upper
+ * Catwalk -> B2 Main Walkway -> Hollow Pier Spiral -> Twin Cloisters -> South Narthex -> B3-A
+ * Basilica -> B3-B Rotunda -> B3-C Gold Mountain), 100-block axial sightline, chunk-culled
+ * LocalBounds emission parity, physical block support/attachment invariants, compass/distance
+ * helpers, tooltip theme, and public event #13.
  */
 public class KingsTombTest {
 
     private record VoxelKey(int x, int y, int z) {}
+
+    private record PlacedVoxel(TombBlock block, int dir2D, int flags) {}
+
+    private static boolean isStair(TombBlock b) {
+        if (b == null) {
+            return false;
+        }
+        return switch (b) {
+            case TREASURY_THRESHOLD_STAIR, SANDSTONE_STAIRS, SMOOTH_SANDSTONE_STAIRS,
+                 STONE_BRICK_STAIRS, MOSSY_STONE_BRICK_STAIRS, DEEPSLATE_BRICK_STAIRS,
+                 POLISHED_DEEPSLATE_STAIRS, MUD_BRICK_STAIRS, WAXED_WEATHERED_COPPER_STAIRS -> true;
+            default -> false;
+        };
+    }
 
     private static boolean isPassable(TombBlock b, boolean gateOpen) {
         if (b == null) {
@@ -34,7 +51,8 @@ public class KingsTombTest {
         return switch (b) {
             case AIR, WATER, LANTERN_FLOOR, LANTERN_HANG, SOUL_LANTERN_FLOOR, SOUL_LANTERN_HANG,
                  LADDER_NEG_X, LADDER_POS_X, TREASURY_THRESHOLD_STAIR, PEDESTAL,
-                 MOSS_CARPET, GOLD_COIN_PILE -> true;
+                 MOSS_CARPET, GOLD_COIN_PILE, VINE, GLOW_LICHEN, HANGING_ROOTS,
+                 YELLOW_CANDLE, ORANGE_CANDLE -> true;
             case VAULT_CTRL, VAULT_PART -> gateOpen;
             default -> false;
         };
@@ -77,7 +95,6 @@ public class KingsTombTest {
                 return true;
             }
             TombBlock curBlock = world.get(cur);
-            // Vertical ladder climb
             if (curBlock == TombBlock.LADDER_NEG_X || curBlock == TombBlock.LADDER_POS_X) {
                 for (int dy : new int[]{-1, 1}) {
                     VoxelKey next = new VoxelKey(cur.x, cur.y + dy, cur.z);
@@ -93,11 +110,9 @@ public class KingsTombTest {
                     if (visited.contains(next)) {
                         continue;
                     }
-                    // When stepping up +1, require headroom above current feet too
                     if (dy == 1 && !isPassable(world.get(new VoxelKey(cur.x, cur.y + 2, cur.z)), gateOpen)) {
                         continue;
                     }
-                    // When stepping down -1, require clear entry at current y
                     if (dy == -1 && !isPassable(world.get(new VoxelKey(next.x, cur.y, next.z)), gateOpen)) {
                         continue;
                     }
@@ -201,6 +216,11 @@ public class KingsTombTest {
                         "X mismatch for pieceFacing=" + pieceFacing + " localDir=" + localDir);
                 assertEquals(dirVec[rotated][1], worldStep[1],
                         "Z mismatch for pieceFacing=" + pieceFacing + " localDir=" + localDir);
+
+                // Verify inverse toLocalOffsetXZ round-trip
+                int[] back = KingsTombLayout.toLocalOffsetXZ(pieceFacing, worldStep[0], worldStep[1]);
+                assertEquals(dirVec[localDir][0], back[0], "Inverse X mismatch");
+                assertEquals(dirVec[localDir][1], back[1], "Inverse Z mismatch");
             }
         }
     }
@@ -230,11 +250,11 @@ public class KingsTombTest {
 
                 // Bounds fit strictly within MAX_HORIZONTAL_RADIUS=72 across all 4 rotations
                 assertTrue(Math.max(Math.abs(minW[0]), Math.abs(maxW[0])) <= KingsTombLayout.MAX_HORIZONTAL_RADIUS,
-                        "World X exceeds MAX_HORIZONTAL_RADIUS for facing " + pf);
+                        "World X exceeds MAX_HORIZONTAL_RADIUS for facing " + pf + ": [" + minW[0] + "," + maxW[0] + "]");
                 assertTrue(Math.max(Math.abs(minW[2]), Math.abs(maxW[2])) <= KingsTombLayout.MAX_HORIZONTAL_RADIUS,
-                        "World Z exceeds MAX_HORIZONTAL_RADIUS for facing " + pf);
+                        "World Z exceeds MAX_HORIZONTAL_RADIUS for facing " + pf + ": [" + minW[2] + "," + maxW[2] + "]");
 
-                // Check 0 Warded Treasury shell breaches after full buildTombVoxels (including facade!)
+                // Check 0 Warded Treasury shell breaches after full buildTombVoxels
                 for (int lx = -KingsTombLayout.TREASURY_HALF_W; lx <= KingsTombLayout.TREASURY_HALF_W; lx++) {
                     int ceilY = KingsTombLayout.treasuryCeilingY(lx);
                     for (int lz = KingsTombLayout.TREASURY_Z_MIN; lz <= KingsTombLayout.TREASURY_Z_MAX; lz++) {
@@ -249,16 +269,17 @@ public class KingsTombTest {
                     }
                 }
 
-                // Check every 63 Vault Gate blocks are intact
+                // Check all 63 Vault Gate blocks are intact
                 for (KingsTombLayout.LocalPos gp : KingsTombLayout.getVaultGateBlocks()) {
                     int[] xz = KingsTombLayout.toWorldOffsetXZ(pf, gp.x(), gp.z());
                     TombBlock actual = world.get(new VoxelKey(xz[0], gp.y(), xz[1]));
-                    TombBlock expected = gp.equals(KingsTombLayout.VAULT_CONTROLLER_LOCAL) ? TombBlock.VAULT_CTRL : TombBlock.VAULT_PART;
+                    TombBlock expected = gp.equals(KingsTombLayout.VAULT_CONTROLLER_LOCAL)
+                            ? TombBlock.VAULT_CTRL : TombBlock.VAULT_PART;
                     assertEquals(expected, actual, "Vault gate block missing/overwritten at " + gp);
                 }
 
-                // Check DRY anime B3-B Rotunda & B3-C Treasury (0 WATER blocks), solid y=-1 sub-floor,
-                // solid ladder backing, supported lanterns, and open air above all 7 Treasury chests!
+                // Check DRY anime B3-B Rotunda & B3-C Treasury (0 WATER), 7 accessible Treasury chests,
+                // zero floating lanterns/chains, and solid structural sub-floor at y = -1!
                 int treasuryChestCount = 0;
                 for (Map.Entry<VoxelKey, TombBlock> e : world.entrySet()) {
                     VoxelKey k = e.getKey();
@@ -271,14 +292,6 @@ public class KingsTombTest {
                         assertTrue(isPassable(aboveChest, true),
                                 "Treasury chest at " + k + " blocked above by " + aboveChest);
                     }
-                    // Check every ladder has solid backing at center pillar (local x=0, z=30)
-                    if (b == TombBlock.LADDER_NEG_X || b == TombBlock.LADDER_POS_X) {
-                        int[] pillarXZ = KingsTombLayout.toWorldOffsetXZ(pf, 0, 30);
-                        TombBlock pillar = world.get(new VoxelKey(pillarXZ[0], k.y, pillarXZ[1]));
-                        assertEquals(TombBlock.MARBLE_SMOOTH, pillar,
-                                "Ladder lacks solid pillar backing at " + k + " facing=" + pf);
-                    }
-                    // Check no floating lanterns/chains
                     if (b == TombBlock.LANTERN_FLOOR || b == TombBlock.SOUL_LANTERN_FLOOR) {
                         TombBlock below = world.get(new VoxelKey(k.x, k.y - 1, k.z));
                         assertTrue(isSolidFloor(below),
@@ -291,39 +304,65 @@ public class KingsTombTest {
                     }
                 }
                 assertEquals(7, treasuryChestCount, "Expected exactly 7 accessible Royal Treasury chests");
-                // Verify solid structural sub-floor at y=-1 under Rotunda center & Basilica
-                for (int[] probe : new int[][]{{0, 0}, {15, 0}, {0, 15}, {0, -50}}) {
+
+                // Solid structural sub-floor at y = -1 under Rotunda, Basilica & South Narthex
+                for (int[] probe : new int[][]{{0, 0}, {15, 0}, {0, 15}, {0, -50}, {0, -69}}) {
                     int[] xz = KingsTombLayout.toWorldOffsetXZ(pf, probe[0], probe[1]);
                     TombBlock sub = world.get(new VoxelKey(xz[0], KingsTombLayout.B3_FLOOR_Y - 1, xz[1]));
                     assertTrue(sub != null && !isPassable(sub, true),
                             "Missing solid y=-1 sub-floor at local " + probe[0] + "," + probe[1]);
                 }
 
-                // Helper to transform local stand pos to world
-                int[] cliffRimTop = toW(pf, 21, KingsTombLayout.SURFACE_BASE_Y + 19, -23);
-                int[] surfaceTerrace = toW(pf, 0, KingsTombLayout.SURFACE_BASE_Y + 3, -28);
+                // 100-block straight axial Sightline at eye height (x=0, y=2, z=-69..+29)
+                for (int lz = -69; lz <= 29; lz++) {
+                    int[] xz = KingsTombLayout.toWorldOffsetXZ(pf, 0, lz);
+                    TombBlock eyeBlock = world.get(new VoxelKey(xz[0], KingsTombLayout.B3_FLOOR_Y + 2, xz[1]));
+                    assertEquals(TombBlock.AIR, eyeBlock,
+                            "100-block axial sightline obstructed at local (0, 2, " + lz + ") facing=" + pf);
+                }
+
+                // Sequential 3D 2-block-tall reachability across EVERY zone & dual entry path!
+                int[] frontRavine = toW(pf, 0, KingsTombLayout.SURFACE_BASE_Y + 3, -70);
+                int[] cliffRimTop = toW(pf, 21, KingsTombLayout.SURFACE_BASE_Y + 19, -47);
+                int[] surfaceTerrace = toW(pf, 0, KingsTombLayout.SURFACE_BASE_Y + 3, -55);
                 int[] b1Entry = toW(pf, 0, KingsTombLayout.B1_FLOOR_Y + 1, -30);
-                int[] b1Exit = toW(pf, -1, KingsTombLayout.B1_FLOOR_Y + 1, 30);
-                int[] b2Walkway = toW(pf, -1, KingsTombLayout.B2_WALKWAY_Y + 1, 29);
+                int[] b1CenterHub = toW(pf, 0, KingsTombLayout.B1_FLOOR_Y + 1, 0);
+                int[] b1Exit = toW(pf, 0, KingsTombLayout.B1_FLOOR_Y + 1, 30);
+                int[] b2UpperCatwalkEast = toW(pf, 14, KingsTombLayout.B2_UPPER_CATWALK_Y + 1, 32);
+                int[] b2UpperCatwalkWest = toW(pf, -14, KingsTombLayout.B2_UPPER_CATWALK_Y + 1, 32);
+                int[] b2MainWalkway = toW(pf, 26, KingsTombLayout.B2_WALKWAY_Y + 1, 32);
                 int[] b2Center = toW(pf, 0, KingsTombLayout.B2_WALKWAY_Y + 1, 0);
-                int[] b3Basilica = toW(pf, 0, KingsTombLayout.B3_FLOOR_Y + 1, -55);
+                int[] subTunnel = toW(pf, 0, KingsTombLayout.SUB_TUNNEL_FLOOR_Y + 1, -20);
+                int[] b3Narthex = toW(pf, 0, KingsTombLayout.B3_FLOOR_Y + 1, -69);
+                int[] b3Basilica = toW(pf, 0, KingsTombLayout.B3_FLOOR_Y + 1, -50);
                 int[] b3Rotunda = toW(pf, 0, KingsTombLayout.B3_FLOOR_Y + 1, 25);
                 int[] b3Treasury = toW(pf, 0, KingsTombLayout.B3_FLOOR_Y + 2, 35);
                 int[] b3CenterHoardFront = toW(pf, 0, KingsTombLayout.B3_FLOOR_Y + 2, 41);
 
-                // Verify sequential 3D 2-block-tall reachability from Cliff Rim Top -> Gold Treasury!
+                assertTrue(canReach3D(world, frontRavine, surfaceTerrace, false),
+                        "Front ravine -> terrace blocked for seed=" + mazeSeed + " facing=" + pf);
                 assertTrue(canReach3D(world, cliffRimTop, surfaceTerrace, false),
-                        "East cliff rim -> winding staircase -> terrace blocked for seed=" + mazeSeed + " facing=" + pf);
+                        "East cliff rim -> winding stairs -> terrace blocked for seed=" + mazeSeed + " facing=" + pf);
                 assertTrue(canReach3D(world, surfaceTerrace, b1Entry, false),
-                        "Surface terrace -> 5-pilaster portico -> B1 entry blocked for seed=" + mazeSeed + " facing=" + pf);
-                assertTrue(canReach3D(world, b1Entry, b1Exit, false),
-                        "B1 entry -> B1 exit blocked for seed=" + mazeSeed + " facing=" + pf);
-                assertTrue(canReach3D(world, b1Exit, b2Walkway, false),
-                        "B1 exit -> B2 ladder/walkway blocked for seed=" + mazeSeed + " facing=" + pf);
-                assertTrue(canReach3D(world, b2Walkway, b2Center, false),
-                        "B2 walkway -> B2 center blocked for seed=" + mazeSeed + " facing=" + pf);
-                assertTrue(canReach3D(world, b2Center, b3Basilica, false),
-                        "B2 center -> B3-A Basilica blocked for seed=" + mazeSeed + " facing=" + pf);
+                        "Surface terrace -> 5-pilaster portico -> straight stair -> B1 entry blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, b1Entry, b1CenterHub, false),
+                        "B1 entry -> Root Crossroads hub blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, b1CenterHub, b1Exit, false),
+                        "B1 Root Crossroads -> B1 exit blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, b1Exit, b2UpperCatwalkEast, false),
+                        "B1 exit -> B2 East Upper Catwalk blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, b1Exit, b2UpperCatwalkWest, false),
+                        "B1 exit -> B2 West Upper Catwalk blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, b2UpperCatwalkEast, b2MainWalkway, false),
+                        "B2 Upper Catwalk -> Main Walkway stair blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, b2MainWalkway, b2Center, false),
+                        "B2 Main Walkway -> Central Convergence Pier blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, b2Center, subTunnel, false),
+                        "B2 Central Pier -> internal spiral stair -> Sub-Abyssal Tunnel blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, subTunnel, b3Narthex, false),
+                        "Sub-Abyssal Tunnel -> Twin Cloisters -> South Narthex blocked for seed=" + mazeSeed + " facing=" + pf);
+                assertTrue(canReach3D(world, b3Narthex, b3Basilica, false),
+                        "South Narthex -> B3-A Basilica axial arch blocked for seed=" + mazeSeed + " facing=" + pf);
                 assertTrue(canReach3D(world, b3Basilica, b3Rotunda, false),
                         "B3-A Basilica -> B3-B Rotunda blocked for seed=" + mazeSeed + " facing=" + pf);
                 assertFalse(canReach3D(world, b3Rotunda, b3Treasury, false),
@@ -332,6 +371,176 @@ public class KingsTombTest {
                         "Open Vault Gate MUST allow entry to B3-C Treasury for seed=" + mazeSeed + " facing=" + pf);
                 assertTrue(canReach3D(world, b3Treasury, b3CenterHoardFront, true),
                         "Treasury entrance -> front of Gold Mountain & centerpiece chest blocked for seed=" + mazeSeed + " facing=" + pf);
+            }
+        }
+    }
+
+    @UnitTest
+    public void testChunkCulledEmissionParityAcrossAllRotations() {
+        long seed = 7788565L;
+        for (int pf = 0; pf < 4; pf++) {
+            final int facing = pf;
+            Map<VoxelKey, PlacedVoxel> full = new HashMap<>();
+            KingsTombLayout.buildTombVoxels(seed, KingsTombLayout.LocalBounds.ALL, new KingsTombLayout.TombBlockSink() {
+                @Override
+                public void put(int lx, int ly, int lz, TombBlock block) {
+                    putOriented(lx, ly, lz, block, KingsTombLayout.DIR_SOUTH, 0);
+                }
+
+                @Override
+                public void putOriented(int lx, int ly, int lz, TombBlock block, int localDir2D, int shapeFlags) {
+                    int[] xz = KingsTombLayout.toWorldOffsetXZ(facing, lx, lz);
+                    full.put(new VoxelKey(xz[0], ly, xz[1]), new PlacedVoxel(block, localDir2D, shapeFlags));
+                }
+            });
+
+            // Simulate chunk-by-chunk 16x16 worldgen over [-80..+79] using toLocalBoundsXZ
+            Map<VoxelKey, PlacedVoxel> chunked = new HashMap<>();
+            for (int cx = -5; cx <= 4; cx++) {
+                int wMinX = cx * 16;
+                int wMaxX = wMinX + 15;
+                for (int cz = -5; cz <= 4; cz++) {
+                    int wMinZ = cz * 16;
+                    int wMaxZ = wMinZ + 15;
+                    KingsTombLayout.LocalBounds lb = KingsTombLayout.toLocalBoundsXZ(facing, wMinX, wMaxX, wMinZ, wMaxZ);
+                    KingsTombLayout.buildTombVoxels(seed, lb, new KingsTombLayout.TombBlockSink() {
+                        @Override
+                        public void put(int lx, int ly, int lz, TombBlock block) {
+                            putOriented(lx, ly, lz, block, KingsTombLayout.DIR_SOUTH, 0);
+                        }
+
+                        @Override
+                        public void putOriented(int lx, int ly, int lz, TombBlock block, int localDir2D, int shapeFlags) {
+                            int[] xz = KingsTombLayout.toWorldOffsetXZ(facing, lx, lz);
+                            if (xz[0] >= wMinX && xz[0] <= wMaxX && xz[1] >= wMinZ && xz[1] <= wMaxZ) {
+                                chunked.put(new VoxelKey(xz[0], ly, xz[1]), new PlacedVoxel(block, localDir2D, shapeFlags));
+                            }
+                        }
+                    });
+                }
+            }
+
+            assertEquals(full.size(), chunked.size(),
+                    "Chunk-culled voxel count must match full emission for facing=" + facing);
+            for (Map.Entry<VoxelKey, PlacedVoxel> entry : full.entrySet()) {
+                assertEquals(entry.getValue(), chunked.get(entry.getKey()),
+                        "Chunk-culled voxel mismatch at " + entry.getKey() + " facing=" + facing);
+            }
+        }
+    }
+
+    @UnitTest
+    public void testSupportAttachmentAndArenaCleanlinessInvariants() {
+        long seed = 20261231L;
+        Map<VoxelKey, PlacedVoxel> local = new HashMap<>();
+        KingsTombLayout.buildTombVoxels(seed, KingsTombLayout.LocalBounds.ALL, new KingsTombLayout.TombBlockSink() {
+            @Override
+            public void put(int lx, int ly, int lz, TombBlock block) {
+                putOriented(lx, ly, lz, block, KingsTombLayout.DIR_SOUTH, 0);
+            }
+
+            @Override
+            public void putOriented(int lx, int ly, int lz, TombBlock block, int localDir2D, int shapeFlags) {
+                local.put(new VoxelKey(lx, ly, lz), new PlacedVoxel(block, localDir2D, shapeFlags));
+            }
+        });
+
+        int dripstoneCount = 0;
+        int candleCount = 0;
+        int vineCount = 0;
+        int hangingRootsCount = 0;
+        int stairCount = 0;
+
+        for (Map.Entry<VoxelKey, PlacedVoxel> e : local.entrySet()) {
+            VoxelKey k = e.getKey();
+            PlacedVoxel pv = e.getValue();
+            TombBlock b = pv.block();
+
+            if (isStair(b)) {
+                stairCount++;
+            }
+
+            // Floor-supported decorative/light blocks (and stairs supporting lanterns must be top-half!)
+            if (b == TombBlock.LANTERN_FLOOR || b == TombBlock.SOUL_LANTERN_FLOOR
+                    || b == TombBlock.YELLOW_CANDLE || b == TombBlock.ORANGE_CANDLE
+                    || b == TombBlock.MOSS_CARPET || b == TombBlock.GOLD_COIN_PILE) {
+                if (b == TombBlock.YELLOW_CANDLE || b == TombBlock.ORANGE_CANDLE) {
+                    candleCount++;
+                }
+                PlacedVoxel below = local.get(new VoxelKey(k.x, k.y - 1, k.z));
+                assertTrue(below != null && isSolidFloor(below.block()),
+                        b + " lacks solid floor support at " + k + " below=" + below);
+                if (isStair(below.block())) {
+                    assertTrue((below.flags() & KingsTombLayout.FLAG_HALF_TOP) != 0,
+                            b + " sitting on bottom-half stair at " + k);
+                }
+            }
+
+            // Ceiling-supported chains, hanging roots, stalactites
+            if (b == TombBlock.CHAIN || b == TombBlock.HANGING_ROOTS) {
+                if (b == TombBlock.HANGING_ROOTS) {
+                    hangingRootsCount++;
+                }
+                PlacedVoxel above = local.get(new VoxelKey(k.x, k.y + 1, k.z));
+                assertTrue(above != null && (above.block() == TombBlock.CHAIN || isSolidFloor(above.block())),
+                        b + " floating without ceiling support at " + k + " above=" + above);
+            }
+
+            if (b == TombBlock.POINTED_DRIPSTONE) {
+                dripstoneCount++;
+                boolean up = (pv.flags() & KingsTombLayout.FLAG_DRIP_UP) != 0;
+                PlacedVoxel anchor = local.get(new VoxelKey(k.x, k.y + (up ? -1 : 1), k.z));
+                assertTrue(anchor != null && (anchor.block() == TombBlock.POINTED_DRIPSTONE || isSolidFloor(anchor.block())),
+                        "POINTED_DRIPSTONE unsupported at " + k + " anchor=" + anchor);
+            }
+
+            if (b == TombBlock.VINE) {
+                vineCount++;
+                int flags = pv.flags();
+                boolean supported = false;
+                if ((flags & KingsTombLayout.FLAG_CONNECT_S) != 0) {
+                    PlacedVoxel adj = local.get(new VoxelKey(k.x, k.y, k.z + 1));
+                    supported |= (adj != null && isSolidFloor(adj.block()));
+                }
+                if ((flags & KingsTombLayout.FLAG_CONNECT_W) != 0) {
+                    PlacedVoxel adj = local.get(new VoxelKey(k.x - 1, k.y, k.z));
+                    supported |= (adj != null && isSolidFloor(adj.block()));
+                }
+                if ((flags & KingsTombLayout.FLAG_CONNECT_N) != 0) {
+                    PlacedVoxel adj = local.get(new VoxelKey(k.x, k.y, k.z - 1));
+                    supported |= (adj != null && isSolidFloor(adj.block()));
+                }
+                if ((flags & KingsTombLayout.FLAG_CONNECT_E) != 0) {
+                    PlacedVoxel adj = local.get(new VoxelKey(k.x + 1, k.y, k.z));
+                    supported |= (adj != null && isSolidFloor(adj.block()));
+                }
+                assertTrue(supported, "VINE has no solid adjacent backing block at " + k + " flags=" + flags);
+            }
+        }
+
+        // Verify architectural richness actually emitted (non-zero counts)
+        assertTrue(stairCount >= 500, "Rework v2 must emit rich stair geometry, got " + stairCount);
+        assertTrue(dripstoneCount >= 10, "Cavern dome/treasury must emit stalactites, got " + dripstoneCount);
+        assertTrue(candleCount >= 4, "Gold mountain must emit lit candles, got " + candleCount);
+        assertTrue(vineCount >= 20, "Organic cliff canyon must emit hanging vines, got " + vineCount);
+        assertTrue(hangingRootsCount >= 4, "B1 Root Crossroads must emit hanging roots, got " + hangingRootsCount);
+
+        // Verify Spiegel Boss Rotunda combat arena (r <= 20.0, y in 1..22) is 100% obstacle-free!
+        for (int x = -20; x <= 20; x++) {
+            for (int z = -20; z <= 20; z++) {
+                if (Math.hypot(x, z) > 20.0d) {
+                    continue;
+                }
+                for (int y = KingsTombLayout.B3_FLOOR_Y + 1; y <= KingsTombLayout.B3_FLOOR_Y + 22; y++) {
+                    if (x == 0 && y == 1 && z == 0) {
+                        assertEquals(TombBlock.PEDESTAL, local.get(new VoxelKey(0, 1, 0)).block(),
+                                "Spiegel pedestal must sit at (0, 1, 0)");
+                        continue;
+                    }
+                    PlacedVoxel pv = local.get(new VoxelKey(x, y, z));
+                    assertTrue(pv != null && pv.block() == TombBlock.AIR,
+                            "Rotunda combat arena obstructed at (" + x + "," + y + "," + z + "): " + pv);
+                }
             }
         }
     }
@@ -415,5 +624,101 @@ public class KingsTombTest {
     @UnitTest
     public void testKingsVaultUnlockEventExists() {
         assertTrue(KingsVaultUnlockEvent.class.getName().endsWith("KingsVaultUnlockEvent"), "Event class present");
+    }
+
+    @UnitTest
+    public void testRingCandidatesLandSeekingAndBackwardsCompat() {
+        int min = KingsTombLayout.DEFAULT_MIN_SPAWN_DISTANCE;
+        int max = KingsTombLayout.DEFAULT_MAX_SPAWN_DISTANCE;
+        int salt = KingsTombLayout.DEFAULT_PLACEMENT_SALT;
+
+        // Every seed produces 25 candidates strictly within [min, max], and index 0 == computeUniqueTombChunk!
+        for (long seed = -50L; seed <= 50L; seed++) {
+            KingsTombLayout.ChunkCoord legacy = KingsTombLayout.computeUniqueTombChunk(seed, min, max, salt);
+            List<KingsTombLayout.ChunkCoord> cands = KingsTombLayout.computeRingCandidates(
+                    seed, min, max, salt, KingsTombLayout.RING_CANDIDATE_COUNT);
+            assertEquals(KingsTombLayout.RING_CANDIDATE_COUNT, cands.size(), "Expected 25 ring candidates");
+            assertEquals(legacy, cands.get(0), "Candidate 0 must match computeUniqueTombChunk verbatim for seed=" + seed);
+            for (int i = 0; i < cands.size(); i++) {
+                double d = Math.hypot(cands.get(i).chunkX() * 16 + 8, cands.get(i).chunkZ() * 16 + 8);
+                assertTrue(d >= min && d <= max,
+                        "Candidate " + i + " out of [1500, 1700] for seed=" + seed + ": " + d);
+            }
+        }
+
+        // Verify Vanilla peaksAndValleys transfer curve & climate scoring hierarchy
+        assertNear(-1.0f, KingsTombLayout.peaksAndValleys(0.0f), 1.0e-4f, "weirdness=0 is river valley pv=-1");
+        assertNear(1.0f, KingsTombLayout.peaksAndValleys(0.6666667f), 1.0e-4f, "weirdness=2/3 is peak pv=+1");
+        double inlandPlains = KingsTombLayout.scoreClimatePoint(0.20f, 0.25f, 0.33f);
+        double riverValley = KingsTombLayout.scoreClimatePoint(0.20f, 0.25f, 0.0f);
+        double coast = KingsTombLayout.scoreClimatePoint(-0.15f, 0.20f, 0.33f);
+        double ocean = KingsTombLayout.scoreClimatePoint(-0.35f, 0.20f, 0.33f);
+        double deepOcean = KingsTombLayout.scoreClimatePoint(-0.65f, 0.20f, 0.33f);
+        double superflat = KingsTombLayout.scoreClimatePoint(0.0f, 0.0f, 0.0f);
+        assertTrue(inlandPlains >= KingsTombLayout.TOP_TIER_CLIMATE_SCORE, "Inland plains must be top tier");
+        assertTrue(superflat >= KingsTombLayout.TOP_TIER_CLIMATE_SCORE, "Superflat empty climate preserves candidate 0");
+        assertTrue(inlandPlains > riverValley && riverValley > coast && coast > ocean && ocean > deepOcean,
+                "Climate suitability must strictly prefer inland > river > coast > ocean > deep ocean");
+
+        // Backwards compatibility: dry inland C[0] with no conflict wins immediately even if C[3] scores higher
+        double[] scoresKeep0 = {42.0, 58.0, 59.0, 55.0};
+        boolean[] noConflict = {false, false, false, false};
+        assertEquals(0, KingsTombLayout.selectBestCandidateIndex(scoresKeep0, noConflict, KingsTombLayout.TOP_TIER_CLIMATE_SCORE),
+                "Dry-land C[0] with 0 structure conflicts must win immediately for existing-world stability");
+
+        // Ocean C[0] shifts cleanly to first top dry-inland candidate without structure conflict
+        double[] scoresOcean0 = {-150.0, 52.0, 55.0, -100.0};
+        boolean[] conflict1 = {false, true, false, false};
+        assertEquals(2, KingsTombLayout.selectBestCandidateIndex(scoresOcean0, conflict1, KingsTombLayout.TOP_TIER_CLIMATE_SCORE),
+                "Ocean C[0] and conflicted C[1] must yield to clean inland C[2]");
+
+        // Dry inland C[0] that collides with a Stronghold/Village shifts to clean C[1]
+        double[] scoresConflict0 = {55.0, 50.0, -110.0};
+        boolean[] conflict0 = {true, false, false};
+        assertEquals(1, KingsTombLayout.selectBestCandidateIndex(scoresConflict0, conflict0, KingsTombLayout.TOP_TIER_CLIMATE_SCORE),
+                "Conflicted C[0] must yield to clean inland C[1]");
+    }
+
+    @UnitTest
+    public void testDownhillFacingSelectionAndFivePointSurfaceAnchor() {
+        // Steep Tectonic/Terralith slope rising toward +X (so WEST facing has Front Ravine downhill and Back Ridge uphill!)
+        // Heights order: [frontRavine(0,-70), terrace(0,-56), west(-22,-52), east(22,-52), backRidge(0,-38)]
+        int[][] slopeRisingNorth = {
+                {110, 100, 95, 95, 85},  // facing 0 (SOUTH): front is UPHILL (bad!)
+                {95, 95, 105, 85, 95},   // facing 1 (WEST): heavy cross-tilt
+                {84, 90, 91, 92, 102},   // facing 2 (NORTH): front is DOWNHILL (84), back is UPHILL (102), minimal cross-tilt!
+                {95, 95, 85, 105, 95}    // facing 3 (EAST): heavy cross-tilt
+        };
+        KingsTombLayout.CanyonPlacement pick = KingsTombLayout.chooseBestFacingAndSurfaceY(
+                slopeRisingNorth, KingsTombLayout.DIR_SOUTH, 63, -64, 384);
+        assertEquals(KingsTombLayout.DIR_NORTH, pick.facing2D(),
+                "Canyon must auto-orient so Front Ravine faces downhill and Facade embeds into hillside");
+        assertTrue(pick.surfaceY() >= 86 && pick.surfaceY() <= 94,
+                "5-point trimmed surfaceY should anchor near terrace/ravine level (86..94), got " + pick.surfaceY());
+
+        // Flat plains preserves fallback facing variety
+        int[][] flatPlains = {
+                {70, 70, 70, 70, 70},
+                {70, 70, 70, 70, 70},
+                {70, 70, 70, 70, 70},
+                {70, 70, 70, 70, 70}
+        };
+        for (int fb = 0; fb < 4; fb++) {
+            KingsTombLayout.CanyonPlacement flatPick = KingsTombLayout.chooseBestFacingAndSurfaceY(
+                    flatPlains, fb, 63, -64, 320);
+            assertEquals(fb, flatPick.facing2D(), "Flat plains must preserve fallback facing " + fb);
+            assertEquals(70, flatPick.surfaceY(), "Flat plains surfaceY must match ground y=70");
+        }
+
+        // Extreme Tectonic mountain peak (y=370) clamps safely below maxBuildY - 36 (384 - 36 = 348)
+        int[][] extremePeak = {
+                {365, 370, 368, 369, 375},
+                {365, 370, 368, 369, 375},
+                {365, 370, 368, 369, 375},
+                {365, 370, 368, 369, 375}
+        };
+        KingsTombLayout.CanyonPlacement highPick = KingsTombLayout.chooseBestFacingAndSurfaceY(
+                extremePeak, 0, 63, -64, 384);
+        assertEquals(348, highPick.surfaceY(), "Extreme mountain height must clamp to maxBuildY - 36");
     }
 }

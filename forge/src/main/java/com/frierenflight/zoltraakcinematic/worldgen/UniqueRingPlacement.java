@@ -5,20 +5,38 @@ import com.frierenflight.zoltraakcinematic.logic.KingsTombLayout;
 import com.frierenflight.zoltraakcinematic.registry.ModCinematicWorldgen;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.ExtraCodecs;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadType;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacementType;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Forge 1.20.1 override for {@code UniqueRingPlacement} ({@code Codec}).
+ * Forge 1.20.1 override for {@code UniqueRingPlacement} ({@code Codec}) with 25-candidate
+ * land-seeking climate scoring and 5-chunk major-structure avoidance.
  */
 public class UniqueRingPlacement extends RandomSpreadStructurePlacement {
+
+    private static final int SURFACE_CLIMATE_QUART_Y = QuartPos.fromBlock(64);
+    private static final int MAJOR_STRUCTURE_MIN_SPACING = 16;
+    private static final int MAX_SEED_CACHE_ENTRIES = 16;
+
+    private static final ConcurrentHashMap<String, ChunkPos> GLOBAL_SEED_CACHE = new ConcurrentHashMap<>();
 
     public static final Codec<UniqueRingPlacement> CODEC = RecordCodecBuilder.create(instance ->
             instance.group(
@@ -33,6 +51,8 @@ public class UniqueRingPlacement extends RandomSpreadStructurePlacement {
 
     private final int minDistanceBlocks;
     private final int maxDistanceBlocks;
+    private final Map<ChunkGeneratorStructureState, ChunkPos> stateCache =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     public UniqueRingPlacement(
             Vec3i locateOffset,
@@ -50,6 +70,10 @@ public class UniqueRingPlacement extends RandomSpreadStructurePlacement {
         this.maxDistanceBlocks = Math.max(this.minDistanceBlocks + 16, hi);
     }
 
+    public static void clearAllCaches() {
+        GLOBAL_SEED_CACHE.clear();
+    }
+
     public int minDistanceBlocks() {
         return this.minDistanceBlocks;
     }
@@ -58,20 +82,143 @@ public class UniqueRingPlacement extends RandomSpreadStructurePlacement {
         return this.maxDistanceBlocks;
     }
 
+    private String seedCacheKey(long levelSeed) {
+        return levelSeed + ":" + this.minDistanceBlocks + ":" + this.maxDistanceBlocks + ":" + this.salt();
+    }
+
     public ChunkPos computeUniqueChunk(long levelSeed) {
+        ChunkPos cached = GLOBAL_SEED_CACHE.get(seedCacheKey(levelSeed));
+        if (cached != null) {
+            return cached;
+        }
         KingsTombLayout.ChunkCoord cc = KingsTombLayout.computeUniqueTombChunk(
                 levelSeed, this.minDistanceBlocks, this.maxDistanceBlocks, this.salt());
         return new ChunkPos(cc.chunkX(), cc.chunkZ());
     }
 
+    public ChunkPos resolveUniqueChunk(ChunkGeneratorStructureState state) {
+        if (state == null) {
+            return computeUniqueChunk(0L);
+        }
+        synchronized (this.stateCache) {
+            ChunkPos existing = this.stateCache.get(state);
+            if (existing != null) {
+                return existing;
+            }
+        }
+
+        long seed = state.getLevelSeed();
+        List<KingsTombLayout.ChunkCoord> candidates = KingsTombLayout.computeRingCandidates(
+                seed, this.minDistanceBlocks, this.maxDistanceBlocks, this.salt(),
+                KingsTombLayout.RING_CANDIDATE_COUNT);
+        int n = candidates.size();
+        double[] terrainScores = new double[n];
+        boolean[] structureConflicts = new boolean[n];
+
+        Climate.Sampler sampler = (state.randomState() != null) ? state.randomState().sampler() : null;
+        List<Holder<StructureSet>> allSets = state.possibleStructureSets();
+
+        for (int i = 0; i < n; i++) {
+            KingsTombLayout.ChunkCoord cand = candidates.get(i);
+            terrainScores[i] = evaluateCandidateClimate(sampler, cand.chunkX(), cand.chunkZ());
+            structureConflicts[i] = hasNearbyMajorStructure(state, allSets, cand.chunkX(), cand.chunkZ());
+
+            if (i == 0 && terrainScores[0] >= KingsTombLayout.TOP_TIER_CLIMATE_SCORE && !structureConflicts[0]) {
+                ChunkPos win0 = new ChunkPos(cand.chunkX(), cand.chunkZ());
+                cacheWinner(state, seed, win0);
+                return win0;
+            }
+        }
+
+        int bestIdx = KingsTombLayout.selectBestCandidateIndex(
+                terrainScores, structureConflicts, KingsTombLayout.TOP_TIER_CLIMATE_SCORE);
+        KingsTombLayout.ChunkCoord best = candidates.get(bestIdx);
+        ChunkPos winner = new ChunkPos(best.chunkX(), best.chunkZ());
+        cacheWinner(state, seed, winner);
+        return winner;
+    }
+
+    private void cacheWinner(ChunkGeneratorStructureState state, long seed, ChunkPos winner) {
+        synchronized (this.stateCache) {
+            this.stateCache.put(state, winner);
+        }
+        if (GLOBAL_SEED_CACHE.size() >= MAX_SEED_CACHE_ENTRIES) {
+            GLOBAL_SEED_CACHE.clear();
+        }
+        GLOBAL_SEED_CACHE.put(seedCacheKey(seed), winner);
+    }
+
+    private static double evaluateCandidateClimate(Climate.Sampler sampler, int chunkX, int chunkZ) {
+        if (sampler == null) {
+            return 30.0d;
+        }
+        int centerX = chunkX * 16 + 8;
+        int centerZ = chunkZ * 16 + 8;
+        double minScore = Double.POSITIVE_INFINITY;
+        double sumScore = 0.0d;
+        int[][] offsets = KingsTombLayout.CLIMATE_SAMPLE_OFFSETS;
+        for (int[] off : offsets) {
+            Climate.TargetPoint pt = sampler.sample(
+                    QuartPos.fromBlock(centerX + off[0]),
+                    SURFACE_CLIMATE_QUART_Y,
+                    QuartPos.fromBlock(centerZ + off[1])
+            );
+            float cont = Climate.unquantizeCoord(pt.continentalness());
+            float eros = Climate.unquantizeCoord(pt.erosion());
+            float weird = Climate.unquantizeCoord(pt.weirdness());
+            double s = KingsTombLayout.scoreClimatePoint(cont, eros, weird);
+            if (s < minScore) {
+                minScore = s;
+            }
+            sumScore += s;
+        }
+        double avgScore = sumScore / offsets.length;
+        return 0.60d * minScore + 0.40d * avgScore;
+    }
+
+    private boolean hasNearbyMajorStructure(ChunkGeneratorStructureState state,
+                                            List<Holder<StructureSet>> allSets, int chunkX, int chunkZ) {
+        if (allSets == null || allSets.isEmpty()) {
+            return false;
+        }
+        int radius = KingsTombLayout.STRUCTURE_AVOIDANCE_CHUNK_RADIUS;
+        for (Holder<StructureSet> holder : allSets) {
+            StructureSet set = holder.value();
+            StructurePlacement other = set.placement();
+            if (other == this || other instanceof UniqueRingPlacement) {
+                continue;
+            }
+            boolean isMajor = (other instanceof ConcentricRingsStructurePlacement)
+                    || (other instanceof RandomSpreadStructurePlacement rs && rs.spacing() >= MAJOR_STRUCTURE_MIN_SPACING);
+            if (!isMajor) {
+                continue;
+            }
+            if (state.hasStructureChunkInRange(holder, chunkX, chunkZ, radius)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public ChunkPos getPotentialStructureChunk(long seed, int regionX, int regionZ) {
-        return computeUniqueChunk(seed);
+        ChunkPos cached = GLOBAL_SEED_CACHE.get(seedCacheKey(seed));
+        if (cached != null) {
+            return cached;
+        }
+        int rx = Math.floorDiv(regionX, this.spacing());
+        int rz = Math.floorDiv(regionZ, this.spacing());
+        int idx = Math.floorMod(rx, 5) + 5 * Math.floorMod(rz, 5);
+        List<KingsTombLayout.ChunkCoord> candidates = KingsTombLayout.computeRingCandidates(
+                seed, this.minDistanceBlocks, this.maxDistanceBlocks, this.salt(),
+                KingsTombLayout.RING_CANDIDATE_COUNT);
+        KingsTombLayout.ChunkCoord cc = candidates.get(Math.min(idx, candidates.size() - 1));
+        return new ChunkPos(cc.chunkX(), cc.chunkZ());
     }
 
     @Override
     protected boolean isPlacementChunk(ChunkGeneratorStructureState structureState, int chunkX, int chunkZ) {
-        ChunkPos unique = computeUniqueChunk(structureState.getLevelSeed());
+        ChunkPos unique = resolveUniqueChunk(structureState);
         return chunkX == unique.x && chunkZ == unique.z;
     }
 

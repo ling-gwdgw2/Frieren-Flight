@@ -39,20 +39,25 @@ public class KingsTombLocatorItem extends Item {
     }
 
     static BlockPos resolveTarget(ServerLevel serverLevel, Player player) {
+        var generatorState = serverLevel.getChunkSource().getGeneratorState();
+        UniqueRingPlacement matchedPlacement = null;
+        for (Holder<StructureSet> holder : generatorState.possibleStructureSets()) {
+            StructureSet set = holder.value();
+            if (set.placement() instanceof UniqueRingPlacement urp
+                    && set.structures().stream().anyMatch(e -> e.structure().is(ModCinematicTags.Structures.KINGS_TOMB))) {
+                matchedPlacement = urp;
+                urp.resolveUniqueChunk(generatorState);
+                break;
+            }
+        }
         BlockPos target = serverLevel.findNearestMapStructure(
-                ModCinematicTags.Structures.KINGS_TOMB, player.blockPosition(), 1, false);
+                ModCinematicTags.Structures.KINGS_TOMB, player.blockPosition(), 3, false);
         if (target != null) {
             return target;
         }
-        for (Holder<StructureSet> holder : serverLevel.getChunkSource().getGeneratorState().possibleStructureSets()) {
-            StructureSet set = holder.value();
-            if (set.placement() instanceof UniqueRingPlacement urp) {
-                boolean matches = set.structures().stream().anyMatch(e -> e.structure().is(ModCinematicTags.Structures.KINGS_TOMB));
-                if (matches) {
-                    ChunkPos cp = urp.computeUniqueChunk(serverLevel.getSeed());
-                    return new BlockPos(cp.getMiddleBlockX(), player.getBlockY(), cp.getMiddleBlockZ());
-                }
-            }
+        if (matchedPlacement != null) {
+            ChunkPos cp = matchedPlacement.resolveUniqueChunk(generatorState);
+            return new BlockPos(cp.getMiddleBlockX(), player.getBlockY(), cp.getMiddleBlockZ());
         }
         KingsTombLayout.ChunkCoord cc = KingsTombLayout.computeUniqueTombChunk(
                 serverLevel.getSeed(),

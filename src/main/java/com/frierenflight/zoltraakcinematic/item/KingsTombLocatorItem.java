@@ -39,23 +39,27 @@ public class KingsTombLocatorItem extends Item {
     }
 
     static BlockPos resolveTarget(ServerLevel serverLevel, Player player) {
-        // Radius 1 (NOT 256!): UniqueRingPlacement.getPotentialStructureChunk always returns the
-        // unique chunk at r=0 immediately; radius=256 would trigger 263,169 checks if disabled by datapack.
+        // Pre-warm/resolve the land-seeking unique chunk first so findNearestMapStructure hits in O(1)
+        // on r=0, while radius=3 guarantees full 5x5 residue coverage even if uncached.
+        var generatorState = serverLevel.getChunkSource().getGeneratorState();
+        UniqueRingPlacement matchedPlacement = null;
+        for (Holder<StructureSet> holder : generatorState.possibleStructureSets()) {
+            StructureSet set = holder.value();
+            if (set.placement() instanceof UniqueRingPlacement urp
+                    && set.structures().stream().anyMatch(e -> e.structure().is(ModCinematicTags.Structures.KINGS_TOMB))) {
+                matchedPlacement = urp;
+                urp.resolveUniqueChunk(generatorState);
+                break;
+            }
+        }
         BlockPos target = serverLevel.findNearestMapStructure(
-                ModCinematicTags.Structures.KINGS_TOMB, player.blockPosition(), 1, false);
+                ModCinematicTags.Structures.KINGS_TOMB, player.blockPosition(), 3, false);
         if (target != null) {
             return target;
         }
-        // Fallback: read exact UniqueRingPlacement params (min, max, salt) from the active structure set
-        for (Holder<StructureSet> holder : serverLevel.getChunkSource().getGeneratorState().possibleStructureSets()) {
-            StructureSet set = holder.value();
-            if (set.placement() instanceof UniqueRingPlacement urp) {
-                boolean matches = set.structures().stream().anyMatch(e -> e.structure().is(ModCinematicTags.Structures.KINGS_TOMB));
-                if (matches) {
-                    ChunkPos cp = urp.computeUniqueChunk(serverLevel.getSeed());
-                    return new BlockPos(cp.getMiddleBlockX(), player.getBlockY(), cp.getMiddleBlockZ());
-                }
-            }
+        if (matchedPlacement != null) {
+            ChunkPos cp = matchedPlacement.resolveUniqueChunk(generatorState);
+            return new BlockPos(cp.getMiddleBlockX(), player.getBlockY(), cp.getMiddleBlockZ());
         }
         KingsTombLayout.ChunkCoord cc = KingsTombLayout.computeUniqueTombChunk(
                 serverLevel.getSeed(),

@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class FlightController {
     private static final String LANDING_PROT_TAG = "zoltraak_flight_landing_prot";
+    private static final String EXTERNAL_MAYFLY_TAG = "zoltraak_flight_ext_mayfly";
     private static final Set<UUID> activeFlyers = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> landingProtection = ConcurrentHashMap.newKeySet();
 
@@ -121,12 +122,32 @@ public final class FlightController {
         return basePerTick * totalMult;
     }
 
+    /**
+     * Pure rule check determining whether {@link #disableFlight(ServerPlayer)} may safely revoke
+     * {@code abilities.mayfly} without stripping flight granted by Creative/Spectator mode or
+     * third-party flight mods (Angel Ring, Mekanism MekaSuit, Jetpacks, Ars Nouveau, Origins,
+     * {@code NeoForgeMod.CREATIVE_FLIGHT}).
+     */
+    public static boolean shouldRevokeMayflyOnDisable(boolean creativeOrSpectator,
+                                                      boolean hadPreExistingMayfly,
+                                                      boolean hasExternalCreativeFlight) {
+        return !creativeOrSpectator && !hadPreExistingMayfly && !hasExternalCreativeFlight;
+    }
+
     public static void enableFlight(ServerPlayer player) {
+        UUID id = player.getUUID();
+        boolean nonCreative = !player.isCreative() && !player.isSpectator();
+        if (nonCreative && !activeFlyers.contains(id)) {
+            if (player.getAbilities().mayfly) {
+                player.getPersistentData().putBoolean(EXTERNAL_MAYFLY_TAG, true);
+            } else {
+                player.getPersistentData().remove(EXTERNAL_MAYFLY_TAG);
+            }
+        }
         player.getAbilities().mayfly = true;
         player.getAbilities().flying = true;
         player.onUpdateAbilities();
         player.fallDistance = 0.0f;
-        UUID id = player.getUUID();
         activeFlyers.add(id);
         GROUND_HEIGHT_CACHE.remove(id);
         FLIGHT_DRAIN_EVENT_CACHE.remove(id);
@@ -144,7 +165,15 @@ public final class FlightController {
         activeFlyers.remove(id);
         GROUND_HEIGHT_CACHE.remove(id);
         FLIGHT_DRAIN_EVENT_CACHE.remove(id);
-        if (!player.onGround()) {
+        boolean hadPreExistingMayfly = player.getPersistentData().getBoolean(EXTERNAL_MAYFLY_TAG);
+        player.getPersistentData().remove(EXTERNAL_MAYFLY_TAG);
+        boolean hasExternalAttr = Services.PLATFORM.hasExternalCreativeFlight(player);
+        boolean revokeMayfly = shouldRevokeMayflyOnDisable(
+                player.isCreative() || player.isSpectator(),
+                hadPreExistingMayfly,
+                hasExternalAttr
+        );
+        if (revokeMayfly && !player.onGround()) {
             landingProtection.add(id);
             player.getPersistentData().putBoolean(LANDING_PROT_TAG, true);
         } else {
@@ -152,7 +181,7 @@ public final class FlightController {
             player.getPersistentData().remove(LANDING_PROT_TAG);
         }
 
-        if (!player.isCreative() && !player.isSpectator()) {
+        if (revokeMayfly) {
             player.getAbilities().flying = false;
             player.getAbilities().mayfly = false;
             player.onUpdateAbilities();
@@ -228,6 +257,12 @@ public final class FlightController {
             }
 
             if (!player.getAbilities().mayfly) {
+                // If an external flight mod revoked mayfly while Flight Magic was already active
+                // (e.g. player unequipped an Angel Ring mid-flight), drop the external-flight flag
+                // so disabling Flight Magic later cleanly revokes mayfly with zero exploit.
+                if (activeFlyers.contains(player.getUUID())) {
+                    player.getPersistentData().remove(EXTERNAL_MAYFLY_TAG);
+                }
                 player.getAbilities().mayfly = true;
                 player.onUpdateAbilities();
             }

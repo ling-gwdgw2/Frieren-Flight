@@ -30,9 +30,9 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * DefenseCastPayload
- * C2S packet sent when the dedicated Defensive Magic key ('X') is pressed.
- * Mode 0 = Directional 19-cell shield
- * Mode 1 = 360-degree geodesic honeycomb dome
+ * C2S packet sent when a dedicated Defensive Magic hotkey is pressed.
+ * Mode 0 ('Z') = Directional hexagonal shield
+ * Mode 1 ('X') = 360-degree geodesic honeycomb dome
  */
 public record DefenseCastPayload(int mode) implements CustomPacketPayload {
     public static final Type<DefenseCastPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "defense_cast"));
@@ -81,13 +81,13 @@ public record DefenseCastPayload(int mode) implements CustomPacketPayload {
         DefenseBarrierEntity existing = DefenseBarrierEntity.find(player);
         MagicData magicData = MagicData.getPlayerMagicData(player);
 
-        // Seamless double-tap upgrade: convert active directional barrier into dome without free heal/duration reset
-        boolean isDoubleTapUpgrade = existing != null
+        // Seamless directional-to-dome upgrade: pressing Dome ('X') within 1s after Shield ('Z') converts without free heal/duration reset
+        boolean isQuickDomeUpgrade = existing != null
                 && existing.mode() == DefenseBarrierEntity.MODE_DIRECTIONAL
                 && safeMode == DefenseBarrierEntity.MODE_DOME
-                && existing.age(0.0F) <= 20; // Within 1.0 second of initial single-tap
+                && existing.age(0.0F) <= 20; // Within 1.0 second of initial cast
 
-        if (isDoubleTapUpgrade) {
+        if (isQuickDomeUpgrade) {
             float domeCapacity = spell.getSpellPower(spellLevel, player) * 0.75F;
             existing.upgradeToDome(domeCapacity);
             return;

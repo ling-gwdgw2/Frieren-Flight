@@ -20,23 +20,36 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.PointedDripstoneBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DripstoneThickness;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.WallSide;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 
 /**
- * Programmatic, chunk-clipped {@link StructurePiece} generating the Colossal 1-Per-World
- * <b>Ruins of the King's Tomb</b> by delegating exact block coordinates to
- * {@link KingsTombLayout#buildTombVoxels} (100% parity with pure-Java voxel BFS &amp; anti-cheese tests).
+ * Programmatic, chunk-culled {@link StructurePiece} generating the Colossal 1-Per-World
+ * <b>Ruins of the King's Tomb</b> (Rework v2) by delegating exact block coordinates and
+ * orientation/shape metadata to {@link KingsTombLayout#buildTombVoxels} (100% parity with
+ * pure-Java voxel BFS, chunk-culling &amp; anti-cheese unit tests across MC 1.20.1 &amp; 1.21.1).
  */
 public class KingsTombStructurePiece extends StructurePiece {
 
@@ -96,6 +109,91 @@ public class KingsTombStructurePiece extends StructurePiece {
                 KingsTombLayout.rotateHorizontalDir2D(this.facing.get2DDataValue(), localDir.get2DDataValue()));
     }
 
+    private Direction rotateDir2D(int localDir2D) {
+        return Direction.from2DDataValue(
+                KingsTombLayout.rotateHorizontalDir2D(this.facing.get2DDataValue(), localDir2D));
+    }
+
+    private BlockState buildStairState(Block stairBlock, int localDir2D, int shapeFlags) {
+        Half half = (shapeFlags & KingsTombLayout.FLAG_HALF_TOP) != 0 ? Half.TOP : Half.BOTTOM;
+        return stairBlock.defaultBlockState()
+                .setValue(StairBlock.FACING, rotateDir2D(localDir2D))
+                .setValue(StairBlock.HALF, half);
+    }
+
+    private BlockState buildSlabState(Block slabBlock, int shapeFlags) {
+        SlabType type = (shapeFlags & KingsTombLayout.FLAG_SLAB_DOUBLE) != 0
+                ? SlabType.DOUBLE
+                : ((shapeFlags & KingsTombLayout.FLAG_HALF_TOP) != 0 ? SlabType.TOP : SlabType.BOTTOM);
+        return slabBlock.defaultBlockState().setValue(SlabBlock.TYPE, type);
+    }
+
+    private BlockState buildWallState(Block wallBlock, int pieceFacing2D, int shapeFlags) {
+        int rotMask = KingsTombLayout.rotateConnectMask(pieceFacing2D, shapeFlags);
+        WallSide sideVal = (shapeFlags & KingsTombLayout.FLAG_WALL_TALL) != 0 ? WallSide.TALL : WallSide.LOW;
+        boolean hasConn = (rotMask & KingsTombLayout.FLAG_CONNECT_MASK) != 0;
+        boolean up = !hasConn || (shapeFlags & KingsTombLayout.FLAG_WALL_UP) != 0;
+        return wallBlock.defaultBlockState()
+                .setValue(WallBlock.UP, up)
+                .setValue(WallBlock.SOUTH_WALL, (rotMask & KingsTombLayout.FLAG_CONNECT_S) != 0 ? sideVal : WallSide.NONE)
+                .setValue(WallBlock.WEST_WALL, (rotMask & KingsTombLayout.FLAG_CONNECT_W) != 0 ? sideVal : WallSide.NONE)
+                .setValue(WallBlock.NORTH_WALL, (rotMask & KingsTombLayout.FLAG_CONNECT_N) != 0 ? sideVal : WallSide.NONE)
+                .setValue(WallBlock.EAST_WALL, (rotMask & KingsTombLayout.FLAG_CONNECT_E) != 0 ? sideVal : WallSide.NONE);
+    }
+
+    private BlockState buildIronBarsState(int pieceFacing2D, int shapeFlags) {
+        int rotMask = KingsTombLayout.rotateConnectMask(pieceFacing2D, shapeFlags);
+        return Blocks.IRON_BARS.defaultBlockState()
+                .setValue(CrossCollisionBlock.SOUTH, (rotMask & KingsTombLayout.FLAG_CONNECT_S) != 0)
+                .setValue(CrossCollisionBlock.WEST, (rotMask & KingsTombLayout.FLAG_CONNECT_W) != 0)
+                .setValue(CrossCollisionBlock.NORTH, (rotMask & KingsTombLayout.FLAG_CONNECT_N) != 0)
+                .setValue(CrossCollisionBlock.EAST, (rotMask & KingsTombLayout.FLAG_CONNECT_E) != 0);
+    }
+
+    private static BlockState buildDripstoneState(int shapeFlags) {
+        Direction tipDir = (shapeFlags & KingsTombLayout.FLAG_DRIP_UP) != 0 ? Direction.UP : Direction.DOWN;
+        DripstoneThickness thick = switch (shapeFlags & KingsTombLayout.FLAG_DRIP_MASK) {
+            case KingsTombLayout.FLAG_DRIP_FRUSTUM -> DripstoneThickness.FRUSTUM;
+            case KingsTombLayout.FLAG_DRIP_MIDDLE -> DripstoneThickness.MIDDLE;
+            case KingsTombLayout.FLAG_DRIP_BASE -> DripstoneThickness.BASE;
+            default -> DripstoneThickness.TIP;
+        };
+        return Blocks.POINTED_DRIPSTONE.defaultBlockState()
+                .setValue(PointedDripstoneBlock.TIP_DIRECTION, tipDir)
+                .setValue(PointedDripstoneBlock.THICKNESS, thick);
+    }
+
+    private static BlockState buildCandleState(Block candleBlock, int shapeFlags) {
+        int raw = (shapeFlags & KingsTombLayout.FLAG_CANDLES_MASK) >>> KingsTombLayout.FLAG_CANDLES_SHIFT;
+        int count = (raw >= 1 && raw <= 4) ? raw : 2;
+        boolean lit = (shapeFlags & KingsTombLayout.FLAG_CANDLE_LIT) != 0;
+        return candleBlock.defaultBlockState()
+                .setValue(CandleBlock.CANDLES, count)
+                .setValue(CandleBlock.LIT, lit);
+    }
+
+    private BlockState buildVineState(int pieceFacing2D, int shapeFlags) {
+        int rotMask = KingsTombLayout.rotateConnectMask(pieceFacing2D, shapeFlags);
+        return Blocks.VINE.defaultBlockState()
+                .setValue(VineBlock.SOUTH, (rotMask & KingsTombLayout.FLAG_CONNECT_S) != 0)
+                .setValue(VineBlock.WEST, (rotMask & KingsTombLayout.FLAG_CONNECT_W) != 0)
+                .setValue(VineBlock.NORTH, (rotMask & KingsTombLayout.FLAG_CONNECT_N) != 0)
+                .setValue(VineBlock.EAST, (rotMask & KingsTombLayout.FLAG_CONNECT_E) != 0)
+                .setValue(VineBlock.UP, (shapeFlags & KingsTombLayout.FLAG_FACE_UP) != 0);
+    }
+
+    private BlockState buildGlowLichenState(int pieceFacing2D, int shapeFlags) {
+        int rotMask = KingsTombLayout.rotateConnectMask(pieceFacing2D, shapeFlags);
+        BlockState st = Blocks.GLOW_LICHEN.defaultBlockState();
+        if ((rotMask & KingsTombLayout.FLAG_CONNECT_S) != 0) st = st.setValue(MultifaceBlock.getFaceProperty(Direction.SOUTH), true);
+        if ((rotMask & KingsTombLayout.FLAG_CONNECT_W) != 0) st = st.setValue(MultifaceBlock.getFaceProperty(Direction.WEST), true);
+        if ((rotMask & KingsTombLayout.FLAG_CONNECT_N) != 0) st = st.setValue(MultifaceBlock.getFaceProperty(Direction.NORTH), true);
+        if ((rotMask & KingsTombLayout.FLAG_CONNECT_E) != 0) st = st.setValue(MultifaceBlock.getFaceProperty(Direction.EAST), true);
+        if ((shapeFlags & KingsTombLayout.FLAG_FACE_UP) != 0) st = st.setValue(MultifaceBlock.getFaceProperty(Direction.UP), true);
+        if ((shapeFlags & KingsTombLayout.FLAG_FACE_DOWN) != 0) st = st.setValue(MultifaceBlock.getFaceProperty(Direction.DOWN), true);
+        return st;
+    }
+
     private void putLootChest(WorldGenLevel level, BlockPos wp, RandomSource random,
                               ResourceLocation lootTable, Direction localFacing, boolean trapped) {
         Direction worldFacing = rotateDir(localFacing);
@@ -108,6 +206,15 @@ public class KingsTombStructurePiece extends StructurePiece {
     @Override
     public void postProcess(WorldGenLevel level, StructureManager structureManager, ChunkGenerator generator,
                             RandomSource random, BoundingBox chunkBox, ChunkPos chunkPos, BlockPos pivot) {
+        final int pieceFacing2D = this.facing.get2DDataValue();
+        final KingsTombLayout.LocalBounds localBounds = KingsTombLayout.toLocalBoundsXZ(
+                pieceFacing2D,
+                chunkBox.minX() - this.origin.getX(),
+                chunkBox.maxX() - this.origin.getX(),
+                chunkBox.minZ() - this.origin.getZ(),
+                chunkBox.maxZ() - this.origin.getZ()
+        );
+
         final BlockState AIR = Blocks.AIR.defaultBlockState();
         final BlockState WATER = Blocks.WATER.defaultBlockState();
         final BlockState MARBLE = Blocks.CALCITE.defaultBlockState();
@@ -116,6 +223,9 @@ public class KingsTombStructurePiece extends StructurePiece {
         final BlockState MARBLE_DARK = Blocks.POLISHED_ANDESITE.defaultBlockState();
         final BlockState SLATE_MURAL = Blocks.POLISHED_DEEPSLATE.defaultBlockState();
         final BlockState DEEPSLATE = Blocks.DEEPSLATE_BRICKS.defaultBlockState();
+        final BlockState DEEPSLATE_TILES = Blocks.DEEPSLATE_TILES.defaultBlockState();
+        final BlockState CRACKED_DEEPSLATE_BRICKS = Blocks.CRACKED_DEEPSLATE_BRICKS.defaultBlockState();
+        final BlockState POLISHED_BLACKSTONE_BRICKS = Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
         final BlockState ABYSS = Blocks.BLACKSTONE.defaultBlockState();
         final BlockState STAR_INLAY = Blocks.CHISELED_DEEPSLATE.defaultBlockState();
         final BlockState GOLD = Blocks.GOLD_BLOCK.defaultBlockState();
@@ -132,7 +242,7 @@ public class KingsTombStructurePiece extends StructurePiece {
         final BlockState WARDED = ModCinematicBlocks.TOMB_WARDED_STONE.get().defaultBlockState();
         final BlockState PEDESTAL = ModCinematicBlocks.SPIEGEL_PEDESTAL.get().defaultBlockState()
                 .setValue(SpiegelPedestalBlock.STATE, SpiegelPedestalHelper.STATE_SEALED);
-        // Anime-faithful cross-version palette (native in both MC 1.20.1 & MC 1.21.1)
+        // Anime-faithful cross-version palette (100% native in both MC 1.20.1 & MC 1.21.1)
         final BlockState SANDSTONE = Blocks.SANDSTONE.defaultBlockState();
         final BlockState SMOOTH_SANDSTONE = Blocks.SMOOTH_SANDSTONE.defaultBlockState();
         final BlockState CUT_SANDSTONE = Blocks.CUT_SANDSTONE.defaultBlockState();
@@ -144,7 +254,8 @@ public class KingsTombStructurePiece extends StructurePiece {
         final BlockState ANDESITE = Blocks.ANDESITE.defaultBlockState();
         final BlockState TUFF = Blocks.TUFF.defaultBlockState();
         final BlockState DRIPSTONE = Blocks.DRIPSTONE_BLOCK.defaultBlockState();
-        final BlockState WEATHERED_COPPER = Blocks.WEATHERED_CUT_COPPER.defaultBlockState();
+        // Waxed so sage-green cornice never randomly oxidizes into bright cyan!
+        final BlockState WEATHERED_COPPER = Blocks.WAXED_WEATHERED_CUT_COPPER.defaultBlockState();
         final BlockState PACKED_MUD = Blocks.PACKED_MUD.defaultBlockState();
         final BlockState MUD_BRICKS = Blocks.MUD_BRICKS.defaultBlockState();
         final BlockState TERRACOTTA = Blocks.TERRACOTTA.defaultBlockState();
@@ -160,6 +271,7 @@ public class KingsTombStructurePiece extends StructurePiece {
         final BlockState GILDED_BLACKSTONE = Blocks.GILDED_BLACKSTONE.defaultBlockState();
         final BlockState GOLD_COIN_PILE = Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE.defaultBlockState();
         final BlockState DEEPSLATE_RAW = Blocks.DEEPSLATE.defaultBlockState();
+        final BlockState HANGING_ROOTS = Blocks.HANGING_ROOTS.defaultBlockState();
 
         final Direction gateFacing = rotateDir(Direction.NORTH); // Faces inward toward the Rotunda (-Z local)
         final BlockState doorCtrlState = ModCinematicBlocks.KINGS_VAULT_DOOR.get().defaultBlockState()
@@ -169,109 +281,154 @@ public class KingsTombStructurePiece extends StructurePiece {
                 .setValue(KingsVaultDoorPartBlock.FACING, gateFacing)
                 .setValue(KingsVaultDoorPartBlock.OPEN, false);
         final BlockState ladderNegX = Blocks.LADDER.defaultBlockState()
-                .setValue(LadderBlock.FACING, rotateDir(Direction.WEST)); // Attaches to solid pillar at x=0 (+X)
+                .setValue(LadderBlock.FACING, rotateDir(Direction.WEST));
         final BlockState ladderPosX = Blocks.LADDER.defaultBlockState()
-                .setValue(LadderBlock.FACING, rotateDir(Direction.EAST)); // Attaches to solid pillar at x=0 (-X)
+                .setValue(LadderBlock.FACING, rotateDir(Direction.EAST));
         final BlockState thresholdStair = Blocks.SANDSTONE_STAIRS.defaultBlockState()
                 .setValue(StairBlock.FACING, rotateDir(Direction.SOUTH)); // Low edge faces gate (-Z local)
 
-        // M13 FIX: Extend cliff foundation skirt BEFORE buildTombVoxels so carved stairwells
-        // (e.g. Stairwell 2 at z=-40..-32, y=70..77) are never overwritten by skirt masonry.
-        int sy = KingsTombLayout.SURFACE_BASE_Y;
-        int shw = KingsTombLayout.SURFACE_HALF_W;
-        int szMin = KingsTombLayout.SURFACE_Z_MIN;
-        int szMax = KingsTombLayout.SURFACE_Z_MAX;
-        int worldMinY = level.getMinBuildHeight() + 1;
-        int b1CeilingWorldY = this.origin.getY() + KingsTombLayout.B1_FLOOR_Y + 8;
-        int baseY = this.origin.getY() + sy - 5;
-        for (int x = -shw; x <= shw; x++) {
-            for (int z = szMin; z <= szMax; z++) {
-                boolean perimeter = (x == -shw || x == shw || z == szMin || z == szMax);
-                if (!perimeter && ((x + z) & 1) != 0) {
-                    continue;
-                }
-                BlockPos topProbe = toWorld(x, sy - 5, z);
-                if (!chunkBox.isInside(topProbe)) {
-                    continue;
-                }
-                boolean insideB1 = (Math.abs(x) <= KingsTombLayout.B1_HALF_SIZE
-                        && z >= -KingsTombLayout.B1_HALF_SIZE && z <= KingsTombLayout.B1_HALF_SIZE);
-                int floorStop = insideB1 ? b1CeilingWorldY : Math.max(worldMinY, baseY - 36);
-                for (int wy = baseY; wy >= floorStop; wy--) {
-                    BlockPos wp = new BlockPos(topProbe.getX(), wy, topProbe.getZ());
-                    BlockState existing = level.getBlockState(wp);
-                    if (!existing.isAir() && existing.getFluidState().isEmpty() && existing.blocksMotion()) {
-                        break;
+        // Solid organic cliff foundation skirt (chunk-culled, zero checkerboard holes, run BEFORE
+        // buildTombVoxels so carved stairwells and subterranean halls are never overwritten!).
+        if (localBounds.intersects(-KingsTombLayout.SURFACE_HALF_W, KingsTombLayout.SURFACE_Z_MIN,
+                KingsTombLayout.SURFACE_HALF_W, KingsTombLayout.SURFACE_Z_MAX)) {
+            int sy = KingsTombLayout.SURFACE_BASE_Y;
+            int sxMin = Math.max(-KingsTombLayout.SURFACE_HALF_W, localBounds.minX());
+            int sxMax = Math.min(KingsTombLayout.SURFACE_HALF_W, localBounds.maxX());
+            int szMin = Math.max(KingsTombLayout.SURFACE_Z_MIN, localBounds.minZ());
+            int szMax = Math.min(KingsTombLayout.SURFACE_Z_MAX, localBounds.maxZ());
+            int worldMinY = level.getMinBuildHeight() + 1;
+            int b1CeilingWorldY = this.origin.getY() + KingsTombLayout.B1_FLOOR_Y + KingsTombLayout.B1_HEIGHT + 1;
+            int baseY = this.origin.getY() + sy - 3;
+
+            for (int x = sxMin; x <= sxMax; x++) {
+                for (int z = szMin; z <= szMax; z++) {
+                    if (KingsTombLayout.surfaceCanyonTopY(x, z) < 0) {
+                        continue; // Outside organic amphitheater envelope
                     }
-                    int sh = Math.abs(x * 5 + wy * 3 + z * 7) % 6;
-                    BlockState skirtMat = (sh == 0) ? MOSSY : (sh <= 2 ? DRIPSTONE : (sh == 3 ? TUFF : CLIFF));
-                    level.setBlock(wp, skirtMat, 2);
+                    BlockPos topProbe = toWorld(x, sy - 3, z);
+                    if (!chunkBox.isInside(topProbe)) {
+                        continue;
+                    }
+                    boolean insideB1 = (Math.abs(x) <= KingsTombLayout.B1_HALF_SIZE
+                            && z >= -KingsTombLayout.B1_HALF_SIZE && z <= KingsTombLayout.B1_HALF_SIZE);
+                    int floorStop = insideB1 ? b1CeilingWorldY : Math.max(worldMinY, baseY - 64);
+                    for (int wy = baseY; wy >= floorStop; wy--) {
+                        BlockPos wp = new BlockPos(topProbe.getX(), wy, topProbe.getZ());
+                        BlockState existing = level.getBlockState(wp);
+                        if (!existing.isAir() && existing.getFluidState().isEmpty() && existing.blocksMotion()) {
+                            break;
+                        }
+                        int sh = Math.abs(x * 5 + wy * 3 + z * 7) % 6;
+                        BlockState skirtMat = (sh == 0) ? MOSSY : (sh <= 2 ? DRIPSTONE : (sh == 3 ? TUFF : CLIFF));
+                        level.setBlock(wp, skirtMat, 2);
+                    }
                 }
             }
         }
 
-        KingsTombLayout.buildTombVoxels(this.mazeSeed, (lx, ly, lz, block) -> {
-            BlockPos wp = toWorld(lx, ly, lz);
-            if (!chunkBox.isInside(wp)) {
-                return;
+        KingsTombLayout.buildTombVoxels(this.mazeSeed, localBounds, new KingsTombLayout.TombBlockSink() {
+            @Override
+            public void put(int lx, int ly, int lz, KingsTombLayout.TombBlock block) {
+                putOriented(lx, ly, lz, block, KingsTombLayout.DIR_SOUTH, 0);
             }
-            switch (block) {
-                case AIR -> level.setBlock(wp, AIR, 2);
-                case WATER -> level.setBlock(wp, WATER, 2);
-                case MARBLE -> level.setBlock(wp, MARBLE, 2);
-                case MARBLE_SMOOTH -> level.setBlock(wp, MARBLE_SMOOTH, 2);
-                case MARBLE_BRICK -> level.setBlock(wp, MARBLE_BRICK, 2);
-                case MARBLE_DARK -> level.setBlock(wp, MARBLE_DARK, 2);
-                case SLATE_MURAL -> level.setBlock(wp, SLATE_MURAL, 2);
-                case DEEPSLATE -> level.setBlock(wp, DEEPSLATE, 2);
-                case ABYSS -> level.setBlock(wp, ABYSS, 2);
-                case STAR_INLAY -> level.setBlock(wp, STAR_INLAY, 2);
-                case GOLD -> level.setBlock(wp, GOLD, 2);
-                case CLIFF -> level.setBlock(wp, CLIFF, 2);
-                case MOSSY -> level.setBlock(wp, MOSSY, 2);
-                case GRASS -> level.setBlock(wp, GRASS, 2);
-                case MOSS_TOP -> level.setBlock(wp, MOSS_TOP, 2);
-                case WARDED -> level.setBlock(wp, WARDED, 2);
-                case CHAIN -> level.setBlock(wp, CHAIN, 2);
-                case COBBLED_DEEPSLATE_WALL -> level.setBlock(wp, WALL_COBBLED_DEEPSLATE, 2);
-                case LANTERN_FLOOR -> level.setBlock(wp, LANTERN_FLOOR, 2);
-                case LANTERN_HANG -> level.setBlock(wp, LANTERN_HANG, 2);
-                case SOUL_LANTERN_FLOOR -> level.setBlock(wp, SOUL_LANTERN_FLOOR, 2);
-                case SOUL_LANTERN_HANG -> level.setBlock(wp, SOUL_LANTERN_HANG, 2);
-                case LADDER_NEG_X -> level.setBlock(wp, ladderNegX, 2);
-                case LADDER_POS_X -> level.setBlock(wp, ladderPosX, 2);
-                case TREASURY_THRESHOLD_STAIR -> level.setBlock(wp, thresholdStair, 2);
-                case CHEST_ANTECHAMBER -> putLootChest(level, wp, random, LOOT_ANTECHAMBER, Direction.NORTH, false);
-                case MIMIC_CHEST -> putLootChest(level, wp, random, LOOT_ANTECHAMBER, Direction.NORTH, true);
-                case CHEST_TREASURY -> putLootChest(level, wp, random, LOOT_TREASURY, Direction.NORTH, false);
-                case VAULT_CTRL -> level.setBlock(wp, doorCtrlState, 2);
-                case VAULT_PART -> level.setBlock(wp, doorPartState, 2);
-                case PEDESTAL -> level.setBlock(wp, PEDESTAL, 2);
-                case SANDSTONE -> level.setBlock(wp, SANDSTONE, 2);
-                case SMOOTH_SANDSTONE -> level.setBlock(wp, SMOOTH_SANDSTONE, 2);
-                case CUT_SANDSTONE -> level.setBlock(wp, CUT_SANDSTONE, 2);
-                case CHISELED_SANDSTONE -> level.setBlock(wp, CHISELED_SANDSTONE, 2);
-                case END_STONE_BRICKS -> level.setBlock(wp, END_STONE_BRICKS, 2);
-                case CRACKED_STONE_BRICKS -> level.setBlock(wp, CRACKED_STONE_BRICKS, 2);
-                case CHISELED_STONE_BRICKS -> level.setBlock(wp, CHISELED_STONE_BRICKS, 2);
-                case MOSSY_COBBLESTONE -> level.setBlock(wp, MOSSY_COBBLESTONE, 2);
-                case ANDESITE -> level.setBlock(wp, ANDESITE, 2);
-                case TUFF -> level.setBlock(wp, TUFF, 2);
-                case DRIPSTONE -> level.setBlock(wp, DRIPSTONE, 2);
-                case WEATHERED_COPPER -> level.setBlock(wp, WEATHERED_COPPER, 2);
-                case PACKED_MUD -> level.setBlock(wp, PACKED_MUD, 2);
-                case MUD_BRICKS -> level.setBlock(wp, MUD_BRICKS, 2);
-                case TERRACOTTA -> level.setBlock(wp, TERRACOTTA, 2);
-                case RED_TERRACOTTA -> level.setBlock(wp, RED_TERRACOTTA, 2);
-                case PURPLE_TERRACOTTA -> level.setBlock(wp, PURPLE_TERRACOTTA, 2);
-                case LIGHT_GRAY_TERRACOTTA -> level.setBlock(wp, LIGHT_GRAY_TERRACOTTA, 2);
-                case MOSS_CARPET -> level.setBlock(wp, MOSS_CARPET, 2);
-                case AZALEA_LEAVES -> level.setBlock(wp, AZALEA_LEAVES, 2);
-                case FLOWERING_AZALEA_LEAVES -> level.setBlock(wp, FLOWERING_AZALEA_LEAVES, 2);
-                case RAW_GOLD -> level.setBlock(wp, RAW_GOLD, 2);
-                case GILDED_BLACKSTONE -> level.setBlock(wp, GILDED_BLACKSTONE, 2);
-                case GOLD_COIN_PILE -> level.setBlock(wp, GOLD_COIN_PILE, 2);
-                case DEEPSLATE_RAW -> level.setBlock(wp, DEEPSLATE_RAW, 2);
+
+            @Override
+            public void putOriented(int lx, int ly, int lz, KingsTombLayout.TombBlock block, int localDir2D, int shapeFlags) {
+                BlockPos wp = toWorld(lx, ly, lz);
+                if (!chunkBox.isInside(wp)) {
+                    return;
+                }
+                switch (block) {
+                    case AIR -> level.setBlock(wp, AIR, 2);
+                    case WATER -> level.setBlock(wp, WATER, 2);
+                    case MARBLE -> level.setBlock(wp, MARBLE, 2);
+                    case MARBLE_SMOOTH -> level.setBlock(wp, MARBLE_SMOOTH, 2);
+                    case MARBLE_BRICK -> level.setBlock(wp, MARBLE_BRICK, 2);
+                    case MARBLE_DARK -> level.setBlock(wp, MARBLE_DARK, 2);
+                    case SLATE_MURAL -> level.setBlock(wp, SLATE_MURAL, 2);
+                    case DEEPSLATE -> level.setBlock(wp, DEEPSLATE, 2);
+                    case DEEPSLATE_TILES -> level.setBlock(wp, DEEPSLATE_TILES, 2);
+                    case CRACKED_DEEPSLATE_BRICKS -> level.setBlock(wp, CRACKED_DEEPSLATE_BRICKS, 2);
+                    case POLISHED_BLACKSTONE_BRICKS -> level.setBlock(wp, POLISHED_BLACKSTONE_BRICKS, 2);
+                    case ABYSS -> level.setBlock(wp, ABYSS, 2);
+                    case STAR_INLAY, CHISELED_DEEPSLATE -> level.setBlock(wp, STAR_INLAY, 2);
+                    case GOLD -> level.setBlock(wp, GOLD, 2);
+                    case CLIFF -> level.setBlock(wp, CLIFF, 2);
+                    case MOSSY -> level.setBlock(wp, MOSSY, 2);
+                    case GRASS -> level.setBlock(wp, GRASS, 2);
+                    case MOSS_TOP -> level.setBlock(wp, MOSS_TOP, 2);
+                    case WARDED -> level.setBlock(wp, WARDED, 2);
+                    case CHAIN -> level.setBlock(wp, CHAIN, 2);
+                    case COBBLED_DEEPSLATE_WALL -> level.setBlock(wp, WALL_COBBLED_DEEPSLATE, 2);
+                    case LANTERN_FLOOR -> level.setBlock(wp, LANTERN_FLOOR, 2);
+                    case LANTERN_HANG -> level.setBlock(wp, LANTERN_HANG, 2);
+                    case SOUL_LANTERN_FLOOR -> level.setBlock(wp, SOUL_LANTERN_FLOOR, 2);
+                    case SOUL_LANTERN_HANG -> level.setBlock(wp, SOUL_LANTERN_HANG, 2);
+                    case LADDER_NEG_X -> level.setBlock(wp, ladderNegX, 2);
+                    case LADDER_POS_X -> level.setBlock(wp, ladderPosX, 2);
+                    case TREASURY_THRESHOLD_STAIR -> level.setBlock(wp, thresholdStair, 2);
+                    case CHEST_ANTECHAMBER -> putLootChest(level, wp, random, LOOT_ANTECHAMBER, Direction.NORTH, false);
+                    case MIMIC_CHEST -> putLootChest(level, wp, random, LOOT_ANTECHAMBER, Direction.NORTH, true);
+                    case CHEST_TREASURY -> putLootChest(level, wp, random, LOOT_TREASURY, Direction.NORTH, false);
+                    case VAULT_CTRL -> level.setBlock(wp, doorCtrlState, 2);
+                    case VAULT_PART -> level.setBlock(wp, doorPartState, 2);
+                    case PEDESTAL -> level.setBlock(wp, PEDESTAL, 2);
+                    case SANDSTONE -> level.setBlock(wp, SANDSTONE, 2);
+                    case SMOOTH_SANDSTONE -> level.setBlock(wp, SMOOTH_SANDSTONE, 2);
+                    case CUT_SANDSTONE -> level.setBlock(wp, CUT_SANDSTONE, 2);
+                    case CHISELED_SANDSTONE -> level.setBlock(wp, CHISELED_SANDSTONE, 2);
+                    case END_STONE_BRICKS -> level.setBlock(wp, END_STONE_BRICKS, 2);
+                    case CRACKED_STONE_BRICKS -> level.setBlock(wp, CRACKED_STONE_BRICKS, 2);
+                    case CHISELED_STONE_BRICKS -> level.setBlock(wp, CHISELED_STONE_BRICKS, 2);
+                    case MOSSY_COBBLESTONE -> level.setBlock(wp, MOSSY_COBBLESTONE, 2);
+                    case ANDESITE -> level.setBlock(wp, ANDESITE, 2);
+                    case TUFF -> level.setBlock(wp, TUFF, 2);
+                    case DRIPSTONE -> level.setBlock(wp, DRIPSTONE, 2);
+                    case WEATHERED_COPPER -> level.setBlock(wp, WEATHERED_COPPER, 2);
+                    case PACKED_MUD -> level.setBlock(wp, PACKED_MUD, 2);
+                    case MUD_BRICKS -> level.setBlock(wp, MUD_BRICKS, 2);
+                    case TERRACOTTA -> level.setBlock(wp, TERRACOTTA, 2);
+                    case RED_TERRACOTTA -> level.setBlock(wp, RED_TERRACOTTA, 2);
+                    case PURPLE_TERRACOTTA -> level.setBlock(wp, PURPLE_TERRACOTTA, 2);
+                    case LIGHT_GRAY_TERRACOTTA -> level.setBlock(wp, LIGHT_GRAY_TERRACOTTA, 2);
+                    case MOSS_CARPET -> level.setBlock(wp, MOSS_CARPET, 2);
+                    case AZALEA_LEAVES -> level.setBlock(wp, AZALEA_LEAVES, 2);
+                    case FLOWERING_AZALEA_LEAVES -> level.setBlock(wp, FLOWERING_AZALEA_LEAVES, 2);
+                    case RAW_GOLD -> level.setBlock(wp, RAW_GOLD, 2);
+                    case GILDED_BLACKSTONE -> level.setBlock(wp, GILDED_BLACKSTONE, 2);
+                    case GOLD_COIN_PILE -> level.setBlock(wp, GOLD_COIN_PILE, 2);
+                    case DEEPSLATE_RAW -> level.setBlock(wp, DEEPSLATE_RAW, 2);
+                    case HANGING_ROOTS -> level.setBlock(wp, HANGING_ROOTS, 2);
+                    // Oriented architectural kit
+                    case SANDSTONE_STAIRS -> level.setBlock(wp, buildStairState(Blocks.SANDSTONE_STAIRS, localDir2D, shapeFlags), 2);
+                    case SMOOTH_SANDSTONE_STAIRS -> level.setBlock(wp, buildStairState(Blocks.SMOOTH_SANDSTONE_STAIRS, localDir2D, shapeFlags), 2);
+                    case STONE_BRICK_STAIRS -> level.setBlock(wp, buildStairState(Blocks.STONE_BRICK_STAIRS, localDir2D, shapeFlags), 2);
+                    case MOSSY_STONE_BRICK_STAIRS -> level.setBlock(wp, buildStairState(Blocks.MOSSY_STONE_BRICK_STAIRS, localDir2D, shapeFlags), 2);
+                    case DEEPSLATE_BRICK_STAIRS -> level.setBlock(wp, buildStairState(Blocks.DEEPSLATE_BRICK_STAIRS, localDir2D, shapeFlags), 2);
+                    case POLISHED_DEEPSLATE_STAIRS -> level.setBlock(wp, buildStairState(Blocks.POLISHED_DEEPSLATE_STAIRS, localDir2D, shapeFlags), 2);
+                    case MUD_BRICK_STAIRS -> level.setBlock(wp, buildStairState(Blocks.MUD_BRICK_STAIRS, localDir2D, shapeFlags), 2);
+                    case WAXED_WEATHERED_COPPER_STAIRS -> level.setBlock(wp, buildStairState(Blocks.WAXED_WEATHERED_CUT_COPPER_STAIRS, localDir2D, shapeFlags), 2);
+                    case SANDSTONE_SLAB -> level.setBlock(wp, buildSlabState(Blocks.SANDSTONE_SLAB, shapeFlags), 2);
+                    case SMOOTH_SANDSTONE_SLAB -> level.setBlock(wp, buildSlabState(Blocks.SMOOTH_SANDSTONE_SLAB, shapeFlags), 2);
+                    case CUT_SANDSTONE_SLAB -> level.setBlock(wp, buildSlabState(Blocks.CUT_SANDSTONE_SLAB, shapeFlags), 2);
+                    case STONE_BRICK_SLAB -> level.setBlock(wp, buildSlabState(Blocks.STONE_BRICK_SLAB, shapeFlags), 2);
+                    case MOSSY_STONE_BRICK_SLAB -> level.setBlock(wp, buildSlabState(Blocks.MOSSY_STONE_BRICK_SLAB, shapeFlags), 2);
+                    case DEEPSLATE_BRICK_SLAB -> level.setBlock(wp, buildSlabState(Blocks.DEEPSLATE_BRICK_SLAB, shapeFlags), 2);
+                    case POLISHED_DEEPSLATE_SLAB -> level.setBlock(wp, buildSlabState(Blocks.POLISHED_DEEPSLATE_SLAB, shapeFlags), 2);
+                    case MUD_BRICK_SLAB -> level.setBlock(wp, buildSlabState(Blocks.MUD_BRICK_SLAB, shapeFlags), 2);
+                    case WAXED_WEATHERED_COPPER_SLAB -> level.setBlock(wp, buildSlabState(Blocks.WAXED_WEATHERED_CUT_COPPER_SLAB, shapeFlags), 2);
+                    case SANDSTONE_WALL -> level.setBlock(wp, buildWallState(Blocks.SANDSTONE_WALL, pieceFacing2D, shapeFlags), 2);
+                    case STONE_BRICK_WALL -> level.setBlock(wp, buildWallState(Blocks.STONE_BRICK_WALL, pieceFacing2D, shapeFlags), 2);
+                    case MOSSY_STONE_BRICK_WALL -> level.setBlock(wp, buildWallState(Blocks.MOSSY_STONE_BRICK_WALL, pieceFacing2D, shapeFlags), 2);
+                    case DEEPSLATE_BRICK_WALL -> level.setBlock(wp, buildWallState(Blocks.DEEPSLATE_BRICK_WALL, pieceFacing2D, shapeFlags), 2);
+                    case MUD_BRICK_WALL -> level.setBlock(wp, buildWallState(Blocks.MUD_BRICK_WALL, pieceFacing2D, shapeFlags), 2);
+                    case IRON_BARS -> level.setBlock(wp, buildIronBarsState(pieceFacing2D, shapeFlags), 2);
+                    case POINTED_DRIPSTONE -> level.setBlock(wp, buildDripstoneState(shapeFlags), 2);
+                    case YELLOW_CANDLE -> level.setBlock(wp, buildCandleState(Blocks.YELLOW_CANDLE, shapeFlags), 2);
+                    case ORANGE_CANDLE -> level.setBlock(wp, buildCandleState(Blocks.ORANGE_CANDLE, shapeFlags), 2);
+                    case VINE -> level.setBlock(wp, buildVineState(pieceFacing2D, shapeFlags), 2);
+                    case GLOW_LICHEN -> level.setBlock(wp, buildGlowLichenState(pieceFacing2D, shapeFlags), 2);
+                }
             }
         });
 

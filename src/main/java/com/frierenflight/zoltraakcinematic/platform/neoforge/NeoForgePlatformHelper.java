@@ -340,6 +340,15 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
         }
     }
 
+    @Override
+    public boolean hasExternalCreativeFlight(@Nullable ServerPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        var attr = player.getAttribute(net.neoforged.neoforge.common.NeoForgeMod.CREATIVE_FLIGHT);
+        return attr != null && attr.getValue() > 0.0d;
+    }
+
     private static final class QaFakePlayer extends FakePlayer {
         private static final java.lang.reflect.Field SPAWN_INVULN_FIELD = resolveSpawnInvulnField();
         private static volatile boolean loggedReflectionWarning = false;

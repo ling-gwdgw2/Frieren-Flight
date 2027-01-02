@@ -3,13 +3,18 @@ package com.frierenflight.zoltraakcinematic.event;
 
 import com.frierenflight.zoltraakcinematic.block.KingsVaultDoorHelper;
 import com.frierenflight.zoltraakcinematic.block.KingsVaultDoorPartBlock;
+import com.frierenflight.zoltraakcinematic.worldgen.UniqueRingPlacement;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -74,6 +79,23 @@ public final class KingsTombProtectionEvents {
     }
 
     @SubscribeEvent
+    public static void onLevelLoad(LevelEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel serverLevel) || serverLevel.dimension() != Level.OVERWORLD) {
+            return;
+        }
+        try {
+            ChunkGeneratorStructureState state = serverLevel.getChunkSource().getGeneratorState();
+            for (Holder<StructureSet> holder : state.possibleStructureSets()) {
+                if (holder.value().placement() instanceof UniqueRingPlacement urp) {
+                    urp.resolveUniqueChunk(state);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Defer cleanly to lazy resolveUniqueChunk() if a custom ChunkGenerator initializes late.
+        }
+    }
+
+    @SubscribeEvent
     public static void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
             KingsVaultDoorHelper.clearDimension(serverLevel.dimension());
@@ -84,5 +106,6 @@ public final class KingsTombProtectionEvents {
     public static void onServerStopping(ServerStoppingEvent event) {
         KingsVaultDoorHelper.clearAll();
         KingsVaultDoorPartBlock.clearSoundThrottles();
+        UniqueRingPlacement.clearAllCaches();
     }
 }

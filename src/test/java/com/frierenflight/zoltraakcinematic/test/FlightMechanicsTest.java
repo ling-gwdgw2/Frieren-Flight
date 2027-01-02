@@ -111,4 +111,18 @@ public final class FlightMechanicsTest {
         assertTrue(com.frierenflight.zoltraakcinematic.logic.SpellMath.shouldRefreshFlightDrainEvent(true, 99L, 100L),
                 "Tick rollback must invalidate cache immediately");
     }
+
+    @UnitTest
+    public void disableFlightPreservesThirdPartyMayflyAndCreativeFlight() {
+        assertTrue(FlightController.shouldRevokeMayflyOnDisable(false, false, false),
+                "Normal survival player without external flight must have mayfly revoked");
+        assertFalse(FlightController.shouldRevokeMayflyOnDisable(true, false, false),
+                "Creative/Spectator player must keep mayfly");
+        assertFalse(FlightController.shouldRevokeMayflyOnDisable(false, true, false),
+                "Player who already had mayfly (e.g. Angel Ring / Jetpack) must keep mayfly");
+        assertFalse(FlightController.shouldRevokeMayflyOnDisable(false, false, true),
+                "Player with NeoForgeMod.CREATIVE_FLIGHT attribute > 0 must keep mayfly");
+        assertFalse(FlightController.shouldRevokeMayflyOnDisable(false, true, true),
+                "Player with both pre-existing mayfly and CREATIVE_FLIGHT attribute must keep mayfly");
+    }
 }

@@ -67,7 +67,7 @@ In v3.2.0, all rendering, camera choreography, shaders, lighting, and audio run 
 ### 4. Visual Settings Studio, SMP Rules, S2C Config Sync & Public Gameplay Events API (`139` Options: `35` Client + `104` Common/Server)
 - **In-Game Client Settings (Real-Time — `zoltraak_cinematic-client.toml`)**: Press `\` (**Backslash**, chosen to avoid colliding with Iris's default `K` key) or open **Mods → Zoltraak → Config** (or **Video Settings → Zoltraak** on **Sodium** / **Embeddium**) to tune first-person barrier/circle visibility (`CENTER_FADE` / `MINIMAL` / `EDGE_ONLY` / `FULL`), first-person Zoltraak beam framing (`STAFF_BEAM` / `WORLD_POV` / `OVER_SHOULDER`), per-spell glow brightness (`0%–200%`), Gargantua raymarch quality (`Low` to `Ultra`, 100% native full-res across all tiers), Explosion particle/flare counts, screen flashes, camera shake, cutscenes, and mod sound volume live without restarting.
 - **SMP Server Balance, S2C Sync & Modpack Extensibility (`zoltraak_cinematic-common.toml`, Datapacks & `api/event/`)**: Configure spell damage/ranges/splash radii, `[server_rules]` (`pvpDamageMultiplier`, per-dimension active Ultimate caps, `disabledSpellDimensions` / `disabledUltimateDimensions` / `disabledFlightDimensions`, hotkey & raid drop toggles, and Gargantua vortex entity cap), `[spiegel]` boss/clone/pedestal/mirror-spell/privilege rules, `[kings_tomb]` dungeon & vault rules, optional block breaking (`beamBreakBlocks` & `explosionBreakBlocks` default to `false` and respect claim/spawn protection mods via `BreakEvent` & `ExplosionEvent.Detonate`), Flight mana scaling, Barrier durability, Qual boss stats, and relic bonuses — with **31 client-relevant values automatically synced to remote multiplayer clients** on join and live reload (Protocol `v2`). Modpack developers can further customize gameplay via **6 Datapack tags**, vanilla boss & dungeon loot tables (`entities/qual_boss.json`, `entities/spiegel_core.json`, `chests/kings_tomb_*.json`), and **13 native server events** under `com.frierenflight.zoltraakcinematic.api.event.*` for **Java Addons** and **KubeJS** (`NativeEvents` / `ForgeEvents`, using `event.setCanceled(true)`).
-- **Need help with config options or KubeJS event examples?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for a complete player, server-admin, and modpack developer guide covering all `139` options, ready-to-use presets, Datapack tags, KubeJS examples, and an FAQ!
+- **Need help with config options or modpack customization?** See **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)** for all `139` options, visual/FPS presets, and FAQ, and **[`MODPACK_SERVER_GUIDE.md`](MODPACK_SERVER_GUIDE.md)** for the full modpack/server customization scope matrix, Iron's Spellbooks spell tuning, Datapacks/Worldgen/Recipes/Loot, KubeJS cookbook, and pre-launch QA benchmarks!
 
 ---
 
@@ -100,7 +100,8 @@ All spells integrate directly with **Iron's Spells 'n Spellbooks** progression (
 ### Default Keybindings
 | Key | Action | Notes |
 | :---: | :--- | :--- |
-| **`X`** | **Defensive Magic** | Single press: directional hex shield • Double press (or cast while sneaking): 360° Geodesic Dome |
+| **`X`** | **Defensive Magic: 360° Dome** | Single press instantly deploys the 360° Geodesic Crystal Dome (no double-tap or front-shield flash) |
+| **`Z`** | **Defensive Magic: Front Shield** | Single press instantly deploys the directional hexagonal shield in front (pressing `X` within 1s still converts cleanly to 360° Dome) |
 | **`V`** | **Toggle Flight Magic** | Activates or deactivates 3D Flight Magic (requires `flight` in your equipped spellbook) |
 | **`\`** | **Open Zoltraak Settings** | Opens the live visual/audio configuration studio (see [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)) |
 | **`Spacebar`** | **Skip Cutscene** | Immediately skips any active Great Zoltraak or Gargantua camera cutscene |
@@ -159,7 +160,7 @@ python build_multiloader.py --target forge --verify
 # Run the full verification suite standalone on existing JARs (ASM bytecode/Mixin links, shaders, config parity, Python + Java unit tests)
 python build_multiloader.py --test
 
-# Run fast Python (38) + Pure-Java (111) unit tests without rebuilding Forge
+# Run fast Python (38) + Pure-Java (117) unit tests without rebuilding Forge
 python build_multiloader.py --unit-test
 python build_multiloader.py --python-tests
 
@@ -192,7 +193,8 @@ python build_multiloader.py --target neoforge --deploy --deploy-dir "path/to/ins
 
 ## Documentation / เอกสารประกอบในโปรเจกต์
 
-- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player, server-admin & modpack guide explaining all `139` options (`client.toml` + `common.toml`), recommended presets, Datapack tags, KubeJS/Event API examples, and FAQ.
+- **[`CONFIG_GUIDE.md`](CONFIG_GUIDE.md)**: Complete player & general config guide explaining all `139` options (`client.toml` + `common.toml`), recommended visual/FPS/SMP presets, and FAQ.
+- **[`MODPACK_SERVER_GUIDE.md`](MODPACK_SERVER_GUIDE.md)**: Dedicated modpack developer & dedicated server handbook covering the customization scope matrix, NeoForge `1.21.1` vs Forge `1.20.1` packaging rules, Iron's Spellbooks per-spell tuning, all Datapack tags/loot/recipes/worldgen overrides, the `13` Native Server Events API + KubeJS cookbook, pre-launch QA benchmarking, licensing boundaries, and full registry ID appendix.
 - **[`CHANGELOG.md`](CHANGELOG.md)**: Release history and detailed patch notes (v3.2.0, v3.1.0, v3.0.0, v2.0.3, v2.0.2, v2.0.1 & v2.0.0).
 - **[`ARCHITECTURE.md`](ARCHITECTURE.md)**: Technical architecture, rendering pipeline, dual-loader staging, verification/testing suite, and entity/shader diagrams.
 - **[`LICENSE`](LICENSE)**: Full proprietary license terms (`All Rights Reserved`) with explicit permissions and Thai summary.

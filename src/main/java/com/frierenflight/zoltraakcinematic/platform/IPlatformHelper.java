@@ -155,5 +155,13 @@ public interface IPlatformHelper {
                                net.minecraft.util.RandomSource random,
                                BlockPos pos,
                                ResourceLocation lootTableId);
+
+    /**
+     * Returns {@code true} if {@code player} currently has creative-style flight granted by an
+     * external platform attribute (e.g. {@code NeoForgeMod.CREATIVE_FLIGHT} on NeoForge 1.21.1).
+     */
+    default boolean hasExternalCreativeFlight(@Nullable ServerPlayer player) {
+        return false;
+    }
 }
 

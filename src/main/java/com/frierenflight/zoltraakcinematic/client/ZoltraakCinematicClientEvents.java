@@ -64,7 +64,13 @@ public class ZoltraakCinematicClientEvents {
             com.mojang.blaze3d.platform.InputConstants.KEY_X,
             "key.categories.zoltraak_cinematic"
     );
-    private static long lastDefensePressTime = 0;
+
+    public static final net.minecraft.client.KeyMapping KEY_DEFENSE_SHIELD = new net.minecraft.client.KeyMapping(
+            "key.zoltraak_cinematic.defense_shield",
+            com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM,
+            com.mojang.blaze3d.platform.InputConstants.KEY_Z,
+            "key.categories.zoltraak_cinematic"
+    );
 
     public static final net.minecraft.client.KeyMapping KEY_FLIGHT = new net.minecraft.client.KeyMapping(
             "key.zoltraak_cinematic.flight",
@@ -532,6 +538,7 @@ public class ZoltraakCinematicClientEvents {
 
     public static void onRegisterKeyMappings(net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent event) {
         event.register(KEY_DEFENSE);
+        event.register(KEY_DEFENSE_SHIELD);
         event.register(KEY_FLIGHT);
         event.register(KEY_CONFIG);
     }
@@ -956,25 +963,15 @@ public class ZoltraakCinematicClientEvents {
                 }
 
                 while (KEY_DEFENSE.consumeClick()) {
-                    long now = System.currentTimeMillis();
-                    long elapsed = now - lastDefensePressTime;
+                    // Dedicated X hotkey -> Instant 360-degree Geodesic Honeycomb Dome
+                    com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.sendDefenseCastToServer(
+                            com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity.MODE_DOME);
+                }
 
-                    int mode;
-                    if (mc.player.isCrouching()) {
-                        // Sneak + X -> Instant 360-degree Dome shortcut!
-                        mode = com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity.MODE_DOME;
-                        lastDefensePressTime = 0;
-                    } else if (elapsed <= 350) {
-                        // Double tap X -> 360-degree Geodesic Honeycomb Dome!
-                        mode = com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity.MODE_DOME;
-                        lastDefensePressTime = 0;
-                    } else {
-                        // Single tap X -> Flat 19-cell Honeycomb Shield in front!
-                        mode = com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity.MODE_DIRECTIONAL;
-                        lastDefensePressTime = now;
-                    }
-
-                    com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.sendDefenseCastToServer(mode);
+                while (KEY_DEFENSE_SHIELD.consumeClick()) {
+                    // Dedicated Z hotkey -> Instant Directional Hexagonal Shield in front
+                    com.frierenflight.zoltraakcinematic.platform.Services.PLATFORM.sendDefenseCastToServer(
+                            com.frierenflight.zoltraakcinematic.entity.DefenseBarrierEntity.MODE_DIRECTIONAL);
                 }
 
                 while (KEY_FLIGHT.consumeClick()) {
