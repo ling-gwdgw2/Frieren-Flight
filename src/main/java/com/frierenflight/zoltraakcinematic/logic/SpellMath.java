@@ -1285,7 +1285,7 @@ public final class SpellMath {
         String prefix = modId + ":";
         if (isScrollItem && boundSpellId != null && boundSpellId.startsWith(prefix)) {
             String spellPath = boundSpellId.substring(prefix.length());
-            if ("mirror_refraction".equals(spellPath) || "mirror_clone".equals(spellPath)) {
+            if ("mirror_clone".equals(spellPath)) {
                 return 4;
             }
             if ("explosion".equals(spellPath)) {

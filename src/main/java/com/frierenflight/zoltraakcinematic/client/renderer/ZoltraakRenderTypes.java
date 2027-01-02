@@ -87,22 +87,6 @@ public final class ZoltraakRenderTypes extends RenderType {
          .createCompositeState(false)
    );
 
-   public static final RenderType MIRROR_REFRACTION = create(
-      "zol_mirror_refraction",
-      DefaultVertexFormat.POSITION_TEX_COLOR,
-      Mode.QUADS,
-      8192,
-      false,
-      false,
-      CompositeState.builder()
-         .setShaderState(safeShader(() -> ZoltraakCinematicShaders.mirrorRefraction))
-         .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
-         .setCullState(NO_CULL)
-         .setDepthTestState(LEQUAL_DEPTH_TEST)
-         .setWriteMaskState(COLOR_WRITE)
-         .createCompositeState(false)
-   );
-
    public static final RenderType SPIEGEL_CORE_SDF = create(
       "zol_spiegel_core_sdf",
       DefaultVertexFormat.POSITION_TEX_COLOR,

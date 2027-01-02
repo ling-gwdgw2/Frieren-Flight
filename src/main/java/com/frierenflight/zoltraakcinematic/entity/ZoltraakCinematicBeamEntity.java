@@ -110,8 +110,6 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     private DefenseBarrierEntity interceptedBarrier = null;
     private float resolvedBeamDamage = -1.0f;
     private boolean beamEventCanceled = false;
-    private int reflectionDepth = 0;
-    private boolean mirrorReflected = false;
     private boolean clientFireShockTriggered = false;
     private boolean clientImpactShockTriggered = false;
     private final Set<Integer> hitEntityIds = new HashSet<>();
@@ -120,7 +118,6 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     private final Map<Integer, Integer> occludedLosTickCache = new HashMap<>();
 
     private record PreRaycastResult(
-            com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.BeamMirrorHit hitMirror,
             DefenseBarrierEntity hitBarrier,
             float barrierHitDist,
             Vec3 barrierContact,
@@ -128,50 +125,6 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             Vec3 blockHitPos,
             Vec3 blockNormal
     ) {}
-
-    public int getReflectionDepth() {
-        return this.reflectionDepth;
-    }
-
-    public void setReflectionDepth(int depth) {
-        this.reflectionDepth = Math.max(0, depth);
-    }
-
-    /**
-     * Locks origin, direction, and fast snap-fire timing for beams reflected by {@code MirrorRefractionEntity}.
-     */
-    public void configureReflectedBeam(Vec3 origin, Vec3 dir, int reflectionDepth) {
-        configureReflectedBeam(origin, dir, reflectionDepth, -1.0f, ZoltraakMode.SINGLE);
-    }
-
-    /**
-     * Locks origin, direction, fast snap-fire timing, and incoming visual/hitbox scale (including Convergent
-     * charged ratio or Great Zoltraak mode) for beams reflected by {@code MirrorRefractionEntity}.
-     */
-    public void configureReflectedBeam(Vec3 origin, Vec3 dir, int reflectionDepth,
-                                       float incomingChargeRatio, ZoltraakMode incomingMode) {
-        Vec3 norm = dir.lengthSqr() > 1.0E-6 ? dir.normalize() : new Vec3(0.0, 0.0, 1.0);
-        this.reflectionDepth = Math.max(1, reflectionDepth);
-        this.nearBackReach = 0.0d;
-        this.lockedOrigin = origin;
-        this.lockedDirection = norm;
-        this.syncedLockedTransform = true;
-        this.setPos(origin.x, origin.y, origin.z);
-        double horiz = Math.sqrt(norm.x * norm.x + norm.z * norm.z);
-        float yaw = (float) (Mth.atan2(norm.z, norm.x) * (180.0d / Math.PI)) - 90.0f;
-        float pitch = (float) -(Mth.atan2(norm.y, Math.max(0.001d, horiz)) * (180.0d / Math.PI));
-        this.setYRot(Mth.wrapDegrees(yaw));
-        this.setXRot(Mth.clamp(pitch, -90.0f, 90.0f));
-        if (incomingChargeRatio >= 0.0f) {
-            this.entityData.set(DATA_CHARGE_RATIO, Mth.clamp(incomingChargeRatio, 0.0f, 1.0f));
-            this.entityData.set(DATA_SKIP_CIRCLE, true);
-        } else if (incomingMode != null && incomingMode != ZoltraakMode.SINGLE) {
-            this.entityData.set(DATA_MODE, incomingMode.ordinal());
-        }
-        this.entityData.set(DATA_CHARGE_TICKS, 2);
-        this.entityData.set(DATA_TRANSFORM_LOCKED, true);
-        setSyncedBeamTransform(origin, norm);
-    }
 
     /**
      * Configures an immediately-firing, continuously scaled Convergent Zoltraak shot launched from a
@@ -435,7 +388,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
         if (isChargedShot()) {
             return Mth.clamp(this.entityData.get(DATA_CHARGE_TICKS), 0, 30);
         }
-        if (this.reflectionDepth > 0 || (isTransformLocked() && this.entityData.get(DATA_CHARGE_TICKS) <= 2)) {
+        if (isTransformLocked() && this.entityData.get(DATA_CHARGE_TICKS) <= 2) {
             return Mth.clamp(this.entityData.get(DATA_CHARGE_TICKS), 1, 30);
         }
         if (mode() == ZoltraakMode.SINGLE) {
@@ -784,7 +737,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                 }
             }
             if (!level().isClientSide && !syncedLockedTransform && lockedOrigin != null && lockedDirection != null) {
-                if (this.reflectionDepth == 0 && !isChargedShot() && owner != null && owner.isAlive()) {
+                if (!isChargedShot() && owner != null && owner.isAlive()) {
                     double eyeToStartDot = lockedOrigin.subtract(owner.getEyePosition(1.0f)).dot(lockedDirection);
                     this.nearBackReach = com.frierenflight.zoltraakcinematic.logic.SpellMath.computeBeamNearBackReach(eyeToStartDot);
                 }
@@ -879,19 +832,14 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             if (!soundPlayed) {
                 soundPlayed = true;
 
-                // Stage A: Read-only pre-raycast (probes mirrors, barriers & solid blocks WITHOUT mutating HP or drilling)
+                // Stage A: Read-only pre-raycast (probes barriers & solid blocks WITHOUT mutating HP or drilling)
                 PreRaycastResult pre = preRaycast(start, look, maxRange);
-                boolean mirrorFirst = pre.hitMirror() != null
-                        && pre.hitMirror().distance() <= pre.barrierHitDist()
-                        && pre.hitMirror().distance() <= pre.blockHitDist();
-                boolean barrierFirst = !mirrorFirst && pre.hitBarrier() != null && pre.barrierHitDist() <= pre.blockHitDist();
-                boolean blockFirst = !mirrorFirst && !barrierFirst && pre.blockHitPos() != null && pre.blockHitDist() < maxRange;
-                boolean preliminaryImpact = mirrorFirst || barrierFirst || blockFirst;
-                Vec3 preliminaryImpactPos = mirrorFirst
-                        ? pre.hitMirror().contactPoint()
-                        : (barrierFirst
-                                ? pre.barrierContact()
-                                : (blockFirst ? pre.blockHitPos() : start.add(look.scale(maxRange))));
+                boolean barrierFirst = pre.hitBarrier() != null && pre.barrierHitDist() <= pre.blockHitDist();
+                boolean blockFirst = !barrierFirst && pre.blockHitPos() != null && pre.blockHitDist() < maxRange;
+                boolean preliminaryImpact = barrierFirst || blockFirst;
+                Vec3 preliminaryImpactPos = barrierFirst
+                        ? pre.barrierContact()
+                        : (blockFirst ? pre.blockHitPos() : start.add(look.scale(maxRange)));
 
                 boolean isLarge = mode() == ZoltraakMode.LARGE;
                 boolean charged = isChargedShot();
@@ -922,9 +870,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                     if (impactEvent.isCanceled()) {
                         this.beamEventCanceled = true;
                         this.resolvedBeamDamage = 0.0f;
-                        float stoppedLen = mirrorFirst
-                                ? pre.hitMirror().distance()
-                                : (barrierFirst ? pre.barrierHitDist() : (blockFirst ? pre.blockHitDist() : maxRange));
+                        float stoppedLen = barrierFirst ? pre.barrierHitDist() : (blockFirst ? pre.blockHitDist() : maxRange);
                         this.entityData.set(DATA_DID_IMPACT, false);
                         this.entityData.set(DATA_IMPACT_DIST, stoppedLen);
                         this.entityData.set(DATA_LENGTH, stoppedLen);
@@ -1048,7 +994,7 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
                     // receive 100% core beam damage rather than reduced radial splash falloff.
                     applyPiercingBeamDamage(serverLevel, start, look);
 
-                    if (didImpact && !this.mirrorReflected) {
+                    if (didImpact) {
                         // Guard resolvedSplashRadius > 0.01 to prevent 0.0 / 0.0 = NaN damage when splash is disabled
                         if (resolvedSplashRadius > 0.01d && this.resolvedBeamDamage > 0.001f) {
                             double blastRadius = resolvedSplashRadius;
@@ -1282,10 +1228,6 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     }
 
     private float effectiveBeamDamage() {
-        if (this.reflectionDepth > 0) {
-            // Reflected counter-beams already carry the event-resolved, beamDamageScale-applied incoming damage.
-            return this.damage;
-        }
         boolean isQualBoss = owner instanceof com.frierenflight.zoltraakcinematic.entity.boss.QualBossEntity;
         float largeMult = (mode() == ZoltraakMode.LARGE) ? (isQualBoss ? 1.35f : 2.0f) : 1.0f;
         float bossMult = isQualBoss
@@ -1365,12 +1307,6 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
     private PreRaycastResult preRaycast(Vec3 start, Vec3 look, float maxDist) {
         Vec3 end = start.add(look.scale(maxDist));
 
-        // 0. Probe hostile MirrorRefractionEntity panes read-only (O(1) skip when none active or bounce cap reached)
-        com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.BeamMirrorHit hitMirror =
-                com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.findBlockingMirror(
-                        level(), start, look, maxDist, this.owner, this.reflectionDepth
-                );
-
         // 1. Probe Defense Barriers read-only (O(1) skip when no barriers are active or blockMagic is disabled)
         float barrierHitDist = Float.MAX_VALUE;
         DefenseBarrierEntity hitBarrier = null;
@@ -1411,38 +1347,17 @@ public class ZoltraakCinematicBeamEntity extends Entity implements IZoltraakVisu
             blockNormal = new Vec3(dir.getStepX(), dir.getStepY(), dir.getStepZ());
         }
 
-        return new PreRaycastResult(hitMirror, hitBarrier, barrierHitDist, barrierContact, blockHitDist, blockHitPos, blockNormal);
+        return new PreRaycastResult(hitBarrier, barrierHitDist, barrierContact, blockHitDist, blockHitPos, blockNormal);
     }
 
     private float finalizeBeamTrajectory(Vec3 start, Vec3 look, float maxDist, PreRaycastResult pre,
                                          float beamDamage, boolean allowBlockBreaking) {
-        com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity.BeamMirrorHit hitMirror = pre.hitMirror();
         DefenseBarrierEntity hitBarrier = pre.hitBarrier();
         float barrierHitDist = pre.barrierHitDist();
         Vec3 barrierContact = pre.barrierContact();
         float blockHitDist = pre.blockHitDist();
         Vec3 blockHitPos = pre.blockHitPos();
         Vec3 blockNormal = pre.blockNormal();
-
-        // 0. Check Mirror Refraction reflection if the mirror stands closer than any barrier or solid block
-        if (hitMirror != null
-                && hitMirror.distance() <= barrierHitDist
-                && hitMirror.distance() <= blockHitDist
-                && level() instanceof ServerLevel sl) {
-            if (hitMirror.mirror().reflectBeam(sl, this, this.owner, hitMirror.contactPoint(), beamDamage)) {
-                this.mirrorReflected = true;
-                this.barrierAbsorbed = true;
-                this.barrierHitDistance = hitMirror.distance();
-                this.barrierAbsorbedAmount = beamDamage;
-                Vec3 mNorm = hitMirror.mirror().getNormal();
-                this.entityData.set(DATA_DID_IMPACT, true);
-                this.entityData.set(DATA_IMPACT_DIST, hitMirror.distance());
-                this.entityData.set(DATA_IMPACT_NORMAL_X, (float) mNorm.x);
-                this.entityData.set(DATA_IMPACT_NORMAL_Y, (float) mNorm.y);
-                this.entityData.set(DATA_IMPACT_NORMAL_Z, (float) mNorm.z);
-                return hitMirror.distance();
-            }
-        }
 
         boolean hitAnyObstacle = false;
         float firstHitDist = maxDist;

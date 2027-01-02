@@ -42,7 +42,6 @@ CORE_SHADER_NAMES = [
     'gargantua_sphere_preview',
     'magic_circle',
     'mirror_clone',
-    'mirror_refraction',
     'rapid_zoltraak_bullet',
     'spiegel_core_sdf',
     'unsealing_fire_column',
@@ -69,7 +68,6 @@ EXPECTED_RECIPES = [
     'mana_concealment_pendant',
     'mirror_clone_scroll',
     'mirror_lotus_ring',
-    'mirror_refraction_scroll',
     'ordinary_grimoire',
     'qual_sealing_stone',
     'singularity_shard',
@@ -84,7 +82,6 @@ BOUND_SCROLL_RECIPES = {
     'explosion_scroll': f'{MOD_ID}:explosion',
     'gargantua_scroll': f'{MOD_ID}:gargantua',
     'mirror_clone_scroll': f'{MOD_ID}:mirror_clone',
-    'mirror_refraction_scroll': f'{MOD_ID}:mirror_refraction',
 }
 
 CURIOS_SLOTS = ['charm', 'necklace', 'ring', 'spellbook']
@@ -119,7 +116,6 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/textures/gui/spell_icons/flight.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/gargantua.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/explosion.png',
-    'assets/zoltraak_cinematic/textures/gui/spell_icons/mirror_refraction.png',
     'assets/zoltraak_cinematic/textures/gui/spell_icons/mirror_clone.png',
     'assets/zoltraak_cinematic/textures/mob_effect/flight.png',
     'logo.png',
@@ -139,7 +135,6 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/models/item/scroll_flight.json',
     'assets/zoltraak_cinematic/models/item/scroll_gargantua.json',
     'assets/zoltraak_cinematic/models/item/scroll_explosion.json',
-    'assets/zoltraak_cinematic/models/item/scroll_mirror_refraction.json',
     'assets/zoltraak_cinematic/models/item/scroll_mirror_clone.json',
     'assets/zoltraak_cinematic/models/item/scroll_ordinary_magic.json',
     'assets/zoltraak_cinematic/models/item/scroll_black_hole.json',
@@ -163,8 +158,6 @@ REQUIRED_ASSETS = [
     'assets/zoltraak_cinematic/textures/item/scroll_gargantua.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_explosion.png',
     'assets/zoltraak_cinematic/textures/item/scroll_explosion.png.mcmeta',
-    'assets/zoltraak_cinematic/textures/item/scroll_mirror_refraction.png',
-    'assets/zoltraak_cinematic/textures/item/scroll_mirror_refraction.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_mirror_clone.png',
     'assets/zoltraak_cinematic/textures/item/scroll_mirror_clone.png.mcmeta',
     'assets/zoltraak_cinematic/textures/item/scroll_ordinary_magic.png',
@@ -292,7 +285,6 @@ EXPECTED_PUBLIC_EVENTS = [
     ('SpiegelAwakenEvent', True),
     ('SpiegelCloneSpawnEvent', True),
     ('SpiegelCoreShatterEvent', False),
-    ('MirrorRefractionReflectEvent', True),
     ('KingsVaultUnlockEvent', True),
 ]
 
@@ -2649,7 +2641,7 @@ def run_java_unit_tests():
 
 
 def _verify_loader_specifics(rep, z, names, target_key, spec):
-    # Verify all 13 public gameplay API events & S2C ServerBalanceSnapshot exist with proper cancellability metadata
+    # Verify all 12 public gameplay API events & S2C ServerBalanceSnapshot exist with proper cancellability metadata
     event_issues = []
     for ev_name, is_cancellable in EXPECTED_PUBLIC_EVENTS:
         ev_cls = f'com/frierenflight/zoltraakcinematic/api/event/{ev_name}.class'
@@ -2666,7 +2658,7 @@ def _verify_loader_specifics(rep, z, names, target_key, spec):
                 event_issues.append(f"unexpected_cancel_marker:{ev_name}")
     rep.check(
         not event_issues,
-        f"Public Gameplay Events API: All {len(EXPECTED_PUBLIC_EVENTS)} events verified in api/event/ (10 cancellable + 3 observational)",
+        f"Public Gameplay Events API: All {len(EXPECTED_PUBLIC_EVENTS)} events verified in api/event/ (9 cancellable + 3 observational)",
         f"Public Gameplay Events API issues: {event_issues}",
     )
 

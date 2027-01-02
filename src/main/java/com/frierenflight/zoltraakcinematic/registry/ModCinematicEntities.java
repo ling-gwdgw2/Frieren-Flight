@@ -106,16 +106,6 @@ public class ModCinematicEntities {
                     .fireImmune()
                     .build(ZoltraakCinematicMod.MODID + ":frieren_echo"));
 
-    public static final DeferredHolder<EntityType<?>, EntityType<com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity>> MIRROR_REFRACTION =
-            ENTITIES.register("mirror_refraction", () -> EntityType.Builder.<com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity>of(
-                            com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity::new, MobCategory.MISC)
-                    .sized(2.4f, 2.4f)
-                    .clientTrackingRange(10)
-                    .updateInterval(1)
-                    .fireImmune()
-                    .noSave()
-                    .build(ZoltraakCinematicMod.MODID + ":mirror_refraction"));
-
     public static void register(IEventBus eventBus) {
         ENTITIES.register(eventBus);
         eventBus.addListener(ModCinematicEntities::onEntityAttributeCreation);

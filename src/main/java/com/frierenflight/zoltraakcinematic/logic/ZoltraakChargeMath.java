@@ -23,8 +23,8 @@ public final class ZoltraakChargeMath {
     /** Full-charge (5.0s) mana multiplier relative to standard Zoltraak (2.4x = 2.0x of base 1.2x). */
     public static final double DEFAULT_FULL_CHARGE_MANA_MULTIPLIER = 2.4d;
 
-    /** Full-charge (5.0s) damage multiplier relative to base spell power. */
-    public static final double DEFAULT_MAX_DAMAGE_MULTIPLIER = 2.85d;
+    /** Full-charge (5.0s) damage multiplier relative to base spell power (8.0x = 128 Human / 160 Corrupted base). */
+    public static final double DEFAULT_MAX_DAMAGE_MULTIPLIER = 8.0d;
 
     /** Quick-shot (0%) splash radius multiplier relative to standard beam splash radius (0.55x = 6.6m). */
     public static final double DEFAULT_MIN_SPLASH_MULTIPLIER = 0.55d;
@@ -204,7 +204,7 @@ public final class ZoltraakChargeMath {
     public static float computeDamageMultiplier(float chargeRatio, double maxDamageMultiplier) {
         float r = clamp01(chargeRatio);
         double safeMax = Double.isFinite(maxDamageMultiplier)
-                ? Math.max(1.0d, Math.min(8.0d, maxDamageMultiplier))
+                ? Math.max(1.0d, Math.min(12.0d, maxDamageMultiplier))
                 : DEFAULT_MAX_DAMAGE_MULTIPLIER;
         double curve = Math.pow((double) r, 1.15d);
         return (float) (1.0d + (safeMax - 1.0d) * curve);

@@ -101,10 +101,6 @@ public class ModCinematicSounds {
             SOUND_EVENTS.register("spiegel_core_shatter", () ->
                     SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "spiegel_core_shatter")));
 
-    public static final DeferredHolder<SoundEvent, SoundEvent> MIRROR_REFRACTION_CAST =
-            SOUND_EVENTS.register("mirror_refraction_cast", () ->
-                    SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "mirror_refraction_cast")));
-
     public static final DeferredHolder<SoundEvent, SoundEvent> MIRROR_CLONE_SWAP =
             SOUND_EVENTS.register("mirror_clone_swap", () ->
                     SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(ZoltraakCinematicMod.MODID, "mirror_clone_swap")));

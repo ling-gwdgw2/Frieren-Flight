@@ -114,7 +114,6 @@ Protected Code & GLSL 150 Core Shaders (32 Programs — All Rights Reserved):
   - gargantua_disk_preview & gargantua_sphere_preview (.fsh, .vsh, .json)
   - magic_circle (.fsh, .vsh, .json)
   - mirror_clone (.fsh, .vsh, .json)
-  - mirror_refraction (.fsh, .vsh, .json)
   - rapid_zoltraak_bullet (.fsh, .vsh, .json)
   - spiegel_core_sdf (.fsh, .vsh, .json)
   - unsealing_fire_column & unsealing_magic_circle (.fsh, .vsh, .json)
@@ -135,13 +134,13 @@ Original Image & Audio Assets (Freely Permitted for Use As Desired):
       kings_vault_door.png, kings_tomb_locator.png
     * zoltraak_glow.png, zoltraak_magic_circle.png, zoltraak_white.png,
       noise_tile.png, defense.png, and all spell/item icons
-  - Custom Beam, Singularity, Explosion, Spiegel & King's Tomb Audio (19 OGG Files under sounds/):
+  - Custom Beam, Singularity, Explosion, Spiegel & King's Tomb Audio (18 OGG Files under sounds/):
     * zoltraak_great_fire.ogg, astral_singularity_collapse.ogg,
       explosion_launch.ogg, explosion_pillar.ogg (original synthesized audio)
     * spiegel_awaken.ogg, spiegel_shield_deflect.ogg,
       spiegel_blindspot_chime.ogg, spiegel_core_shatter.ogg,
-      mirror_refraction_cast.ogg, mirror_clone_swap.ogg,
-      kings_vault_locked.ogg, kings_vault_unseal.ogg (original clean-room
+      mirror_clone_swap.ogg, kings_vault_locked.ogg,
+      kings_vault_unseal.ogg (original clean-room
       Python DSP + libvorbis synthesized audio via tools/generate_spiegel_sfx.py)
     * zoltraak_fire.ogg, zoltraak_fire_2.ogg (derived from royalty-free Pixabay SFX by yodguard, Pixabay Content License — no standalone redistribution)
     * zoltraak_impact.ogg, explosion_detonate.ogg (derived from royalty-free Pixabay SFX by soundreality, Pixabay Content License — no standalone redistribution)

@@ -2,7 +2,6 @@
 package com.frierenflight.zoltraakcinematic.event;
 
 import com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorCloneEntity;
-import com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity;
 import com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity;
 import com.frierenflight.zoltraakcinematic.item.FirstClassPrivilegeItem;
 import net.minecraft.resources.ResourceKey;
@@ -25,8 +24,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Server-only lifecycle registry and stealth-window tracker for the Spiegel encounter,
- * {@link MirrorRefractionEntity} O(1) fast-path, and player-summoned {@link MirrorCloneEntity} ownership.
+ * Server-only lifecycle registry and stealth-window tracker for the Spiegel encounter
+ * and player-summoned {@link MirrorCloneEntity} ownership.
  * Strictly gated to {@code ServerLevel}, registers on {@code EntityJoinLevelEvent (LOWEST)} + tick backup,
  * unregisters on {@code EntityLeaveLevelEvent} + {@code Entity.remove()} + {@code LevelEvent.Unload}, and
  * lazily prunes stale entity IDs.
@@ -35,7 +34,6 @@ public final class SpiegelEvents {
 
     private static final Map<ResourceKey<Level>, Set<Integer>> ACTIVE_CORES = new ConcurrentHashMap<>();
     private static final Map<ResourceKey<Level>, Set<Integer>> ACTIVE_CLONES = new ConcurrentHashMap<>();
-    private static final Map<ResourceKey<Level>, Set<Integer>> ACTIVE_REFRACTIONS = new ConcurrentHashMap<>();
     private static final Map<UUID, UUID> PLAYER_SUMMONED_CLONES = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> BLINDSPOT_STEALTH_UNTIL = new ConcurrentHashMap<>();
 
@@ -59,8 +57,6 @@ public final class SpiegelEvents {
             registerCore(sl, core.getId());
         } else if (entity instanceof MirrorCloneEntity clone) {
             registerClone(sl, clone.getId());
-        } else if (entity instanceof MirrorRefractionEntity mirror) {
-            registerRefraction(sl, mirror.getId());
         }
     }
 
@@ -73,8 +69,6 @@ public final class SpiegelEvents {
             unregisterCore(sl, core.getId());
         } else if (entity instanceof MirrorCloneEntity clone) {
             unregisterClone(sl, clone.getId());
-        } else if (entity instanceof MirrorRefractionEntity mirror) {
-            unregisterRefraction(sl, mirror.getId());
         }
     }
 
@@ -82,7 +76,6 @@ public final class SpiegelEvents {
         if (event.getLevel() instanceof ServerLevel sl) {
             ACTIVE_CORES.remove(sl.dimension());
             ACTIVE_CLONES.remove(sl.dimension());
-            ACTIVE_REFRACTIONS.remove(sl.dimension());
         }
     }
 
@@ -168,34 +161,6 @@ public final class SpiegelEvents {
 
     public static int countActiveClones(ServerLevel level) {
         return countAndPrune(level, ACTIVE_CLONES, MirrorCloneEntity.class);
-    }
-
-    public static void registerRefraction(ServerLevel level, int entityId) {
-        ACTIVE_REFRACTIONS.computeIfAbsent(level.dimension(), k -> ConcurrentHashMap.newKeySet()).add(entityId);
-    }
-
-    public static void unregisterRefraction(@Nullable Level level, int entityId) {
-        if (!(level instanceof ServerLevel sl)) {
-            return;
-        }
-        Set<Integer> ids = ACTIVE_REFRACTIONS.get(sl.dimension());
-        if (ids != null) {
-            ids.remove(entityId);
-            if (ids.isEmpty()) {
-                ACTIVE_REFRACTIONS.remove(sl.dimension(), ids);
-            }
-        }
-    }
-
-    /**
-     * O(1) fast-path gate used by {@code DefenseBarrierInterceptor} and {@code ZoltraakCinematicBeamEntity}.
-     */
-    public static boolean hasActiveRefractions(@Nullable Level level) {
-        if (!(level instanceof ServerLevel sl)) {
-            return false;
-        }
-        Set<Integer> ids = ACTIVE_REFRACTIONS.get(sl.dimension());
-        return ids != null && !ids.isEmpty();
     }
 
     public static void trackPlayerMirrorClone(@Nullable UUID ownerPlayerUuid, @Nullable UUID cloneUuid) {
@@ -315,7 +280,6 @@ public final class SpiegelEvents {
     public static void clearAll() {
         ACTIVE_CORES.clear();
         ACTIVE_CLONES.clear();
-        ACTIVE_REFRACTIONS.clear();
         PLAYER_SUMMONED_CLONES.clear();
         BLINDSPOT_STEALTH_UNTIL.clear();
         FirstClassPrivilegeItem.clearAllThrottles();

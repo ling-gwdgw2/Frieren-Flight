@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Aling7788565. All Rights Reserved.
 package com.frierenflight.zoltraakcinematic.config;
 
+import com.frierenflight.zoltraakcinematic.logic.ConfigMigrationRules;
 import com.frierenflight.zoltraakcinematic.logic.SpellMath;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -10,6 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -18,6 +20,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class ZoltraakCinematicConfig {
     public static final ModConfigSpec SPEC;
+
+    // --- Internal Schema Migration Version (do not edit manually) ---
+    public static final ModConfigSpec.IntValue CONFIG_VERSION;
 
     // --- Gargantua Black Hole ---
     public static final ModConfigSpec.DoubleValue PULL_RADIUS;
@@ -134,7 +139,6 @@ public class ZoltraakCinematicConfig {
     public static final ModConfigSpec.IntValue MAX_ACTIVE_SPIEGEL_CORES_PER_LEVEL;
     public static final ModConfigSpec.IntValue SPIEGEL_PEDESTAL_RESET_SECONDS;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> MIRROR_CLONE_BLACKLISTED_SPELLS;
-    public static final ModConfigSpec.DoubleValue MIRROR_REFRACTION_REFLECT_MULTIPLIER;
     public static final ModConfigSpec.IntValue MAX_ACTIVE_PLAYER_MIRROR_CLONES_PER_LEVEL;
     public static final ModConfigSpec.DoubleValue MIRROR_CLONE_SUMMON_DAMAGE_SCALE;
     public static final ModConfigSpec.IntValue FIRST_CLASS_PRIVILEGE_COOLDOWN_REFUND_TICKS;
@@ -149,11 +153,17 @@ public class ZoltraakCinematicConfig {
     private record DimensionCache(int epoch, Set<String> spell, Set<String> ultimate, Set<String> flight, Set<String> cloneBlacklist) {}
 
     private static volatile ServerBalanceSnapshot remoteServerSnapshot;
+    private static final AtomicBoolean MIGRATING = new AtomicBoolean(false);
     private static final AtomicInteger CONFIG_EPOCH = new AtomicInteger(0);
     private static volatile DimensionCache cachedDimensions;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+
+        // 0. Internal Schema Migration Version (sentinel 0 detects pre-migration files after SPEC.correct())
+        CONFIG_VERSION = builder
+                .comment("Internal config migration version. Do NOT edit manually; used to upgrade untouched old defaults while keeping custom server/modpack values.")
+                .defineInRange("configVersion", 0, 0, 1000);
 
         // 1. Gargantua Black Hole
         builder.comment("Gargantua Black Hole Settings").push("gargantua");
@@ -271,8 +281,8 @@ public class ZoltraakCinematicConfig {
                 .comment("Full-charge (5.0s) mana cost multiplier relative to standard Zoltraak / Corrupted Zoltraak (default 2.4 = 2x of the 1.2x base cost).")
                 .defineInRange("convergentFullChargeManaMultiplier", 2.4d, 1.0d, 6.0d);
         CONVERGENT_MAX_DAMAGE_MULTIPLIER = builder
-                .comment("Maximum damage multiplier at full 5.0s charge for Convergent Zoltraak / Corrupted Convergent Zoltraak (scales smoothly from 1.0x at 0s).")
-                .defineInRange("convergentMaxDamageMultiplier", 2.85d, 1.0d, 6.0d);
+                .comment("Maximum damage multiplier at full 5.0s charge for Convergent Zoltraak / Corrupted Convergent Zoltraak (scales smoothly from 1.0x at 0s; default 8.0x = 128/160 base damage).")
+                .defineInRange("convergentMaxDamageMultiplier", 8.0d, 1.0d, 12.0d);
         CONVERGENT_MAX_SPLASH_MULTIPLIER = builder
                 .comment("Maximum splash radius multiplier at full 5.0s charge relative to beamSplashRadius (scales smoothly from 0.55x at 0s; default 1.35x = 16.2m).")
                 .defineInRange("convergentMaxSplashMultiplier", 1.35d, 0.55d, 4.0d);
@@ -480,9 +490,6 @@ public class ZoltraakCinematicConfig {
         MIRROR_CLONE_BLACKLISTED_SPELLS = builder
                 .comment("Additional spell IDs (e.g. \"modid:spell_name\") forbidden from being copied by Mirror Clones.")
                 .defineListAllowEmpty("mirrorCloneBlacklistedSpells", Collections.<String>emptyList(), o -> o instanceof String s && !s.isBlank());
-        MIRROR_REFRACTION_REFLECT_MULTIPLIER = builder
-                .comment("Base damage multiplier applied when Mirror Refraction reflects an incoming projectile or Zoltraak beam back at its caster.")
-                .defineInRange("mirrorRefractionReflectMultiplier", 1.25d, 0.5d, 2.5d);
         MAX_ACTIVE_PLAYER_MIRROR_CLONES_PER_LEVEL = builder
                 .comment("Maximum simultaneous player-summoned Mirror Clones (Mirror Clone spell) allowed per dimension (0 = unlimited).")
                 .defineInRange("maxActivePlayerMirrorClonesPerLevel", 6, 0, 32);
@@ -490,7 +497,7 @@ public class ZoltraakCinematicConfig {
                 .comment("Spell power multiplier for player-summoned Mirror Clones relative to the caster's Spell Power.")
                 .defineInRange("mirrorCloneSummonDamageScale", 0.45d, 0.10d, 1.50d);
         FIRST_CLASS_PRIVILEGE_COOLDOWN_REFUND_TICKS = builder
-                .comment("Ticks refunded from active Defense Magic & Mirror Refraction cooldowns when First-Class Mage Privilege triggers (30 ticks = 1.5s; 0 disables passive).")
+                .comment("Ticks refunded from active Defense Magic cooldown when First-Class Mage Privilege triggers (30 ticks = 1.5s; 0 disables passive).")
                 .defineInRange("firstClassPrivilegeCooldownRefundTicks", 30, 0, 200);
         builder.pop();
 
@@ -532,6 +539,51 @@ public class ZoltraakCinematicConfig {
     }
 
     /**
+     * Runs idempotent, value-checked non-destructive config schema migrations on
+     * {@code ModConfigEvent.Loading} / {@code ModConfigEvent.Reloading}.
+     * Guarded against re-entrancy when {@code SPEC.save()} triggers a nested reload event,
+     * and wrapped safely for read-only container {@code /config} mounts.
+     *
+     * @return {@code true} if migration updated {@code configVersion} (and attempted {@code SPEC.save()}).
+     */
+    public static boolean migrateIfNeeded() {
+        if (!SPEC.isLoaded() || !MIGRATING.compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            ConfigMigrationRules.CommonMigrationPlan plan = ConfigMigrationRules.planCommonMigration(
+                    new ConfigMigrationRules.CommonMigrationInput(
+                            CONFIG_VERSION.get(),
+                            CONVERGENT_MAX_DAMAGE_MULTIPLIER.get()
+                    )
+            );
+            if (!plan.needsSave()) {
+                return false;
+            }
+            if (plan.updateConvergentMaxDamage()) {
+                CONVERGENT_MAX_DAMAGE_MULTIPLIER.set(plan.newConvergentMaxDamage());
+            }
+            CONFIG_VERSION.set(plan.targetVersion());
+            invalidateCaches();
+            try {
+                SPEC.save();
+            } catch (Throwable t) {
+                System.err.println("[ZoltraakCinematic] Warning: could not persist migrated zoltraak_cinematic-common.toml (read-only config mount?): " + t.getMessage());
+            }
+            if (!plan.summary().isEmpty()) {
+                System.out.println("[ZoltraakCinematic] " + plan.summary());
+            }
+            return true;
+        } finally {
+            MIGRATING.set(false);
+        }
+    }
+
+    public static int getConfigVersion() {
+        return SPEC.isLoaded() ? CONFIG_VERSION.get() : ConfigMigrationRules.CURRENT_COMMON_CONFIG_VERSION;
+    }
+
+    /**
      * Captures the authoritative local TOML values (ignoring any remote client overlay) for S2C sync.
      */
     public static ServerBalanceSnapshot captureSnapshot() {
@@ -560,12 +612,11 @@ public class ZoltraakCinematicConfig {
                 SPEC.isLoaded() ? EXPLOSION_CAST_RANGE.get() : 72.0d,
                 SPEC.isLoaded() ? STAFF_CAST_SPEED_BONUS.get() : 0.15d,
                 SPEC.isLoaded() ? STAFF_MANA_REGEN_BONUS.get() : 0.25d,
-                SPEC.isLoaded() ? MIRROR_REFRACTION_REFLECT_MULTIPLIER.get() : 1.25d,
                 SPEC.isLoaded() ? CONVERGENT_MAX_CHARGE_TICKS.get() : 100,
                 SPEC.isLoaded() ? CONVERGENT_MIN_FIRE_INTERVAL_TICKS.get() : 10,
                 SPEC.isLoaded() ? CONVERGENT_BASE_MANA_MULTIPLIER.get() : 1.2d,
                 SPEC.isLoaded() ? CONVERGENT_FULL_CHARGE_MANA_MULTIPLIER.get() : 2.4d,
-                SPEC.isLoaded() ? CONVERGENT_MAX_DAMAGE_MULTIPLIER.get() : 2.85d,
+                SPEC.isLoaded() ? CONVERGENT_MAX_DAMAGE_MULTIPLIER.get() : 8.0d,
                 SPEC.isLoaded() ? CONVERGENT_MAX_SPLASH_MULTIPLIER.get() : 1.35d
         );
     }
@@ -797,7 +848,7 @@ public class ZoltraakCinematicConfig {
     public static double getConvergentMaxDamageMultiplier() {
         ServerBalanceSnapshot snap = remoteServerSnapshot;
         if (snap != null) return snap.convergentMaxDamageMultiplier();
-        return SPEC.isLoaded() ? CONVERGENT_MAX_DAMAGE_MULTIPLIER.get() : 2.85d;
+        return SPEC.isLoaded() ? CONVERGENT_MAX_DAMAGE_MULTIPLIER.get() : 8.0d;
     }
 
     public static double getConvergentMaxSplashMultiplier() {
@@ -1073,12 +1124,6 @@ public class ZoltraakCinematicConfig {
 
     public static Set<String> getMirrorCloneBlacklistSet() {
         return getDimensionCache().cloneBlacklist();
-    }
-
-    public static double getMirrorRefractionReflectMultiplier() {
-        ServerBalanceSnapshot snap = remoteServerSnapshot;
-        if (snap != null) return snap.mirrorRefractionReflectMultiplier();
-        return SPEC.isLoaded() ? MIRROR_REFRACTION_REFLECT_MULTIPLIER.get() : 1.25d;
     }
 
     public static int getMaxActivePlayerMirrorClonesPerLevel() {

@@ -897,7 +897,7 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
         recipe_dir = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID, 'recipe')
         actual = sorted(f[:-5] for f in os.listdir(recipe_dir) if f.endswith('.json'))
         self.assertEqual(actual, sorted(bm.EXPECTED_RECIPES))
-        self.assertEqual(len(actual), 20)
+        self.assertEqual(len(actual), 19)
 
         forbidden_ingredients = {
             'irons_spellbooks:silver_ring',
@@ -947,7 +947,6 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
             'gargantua_scroll': 'zoltraak_cinematic:gargantua',
             'corrupted_zoltraak_scroll': 'zoltraak_cinematic:corrupted_zoltraak',
             'corrupted_barrage_scroll': 'zoltraak_cinematic:corrupted_barrage',
-            'mirror_refraction_scroll': 'zoltraak_cinematic:mirror_refraction',
             'mirror_clone_scroll': 'zoltraak_cinematic:mirror_clone',
         }
         recipe_root = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'data', bm.MOD_ID, 'recipe')
@@ -1071,10 +1070,9 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
     def test_spiegel_phase_c_shaders_geckolib_3d_pedestal_and_sfx(self):
         res_root = os.path.join(bm.BASE_DIR, 'src', 'main', 'resources', 'assets', bm.MOD_ID)
 
-        # 1. Core Shaders: 32 total including mirror_clone, mirror_refraction & spiegel_core_sdf
-        self.assertEqual(len(bm.CORE_SHADER_NAMES), 32)
+        # 1. Core Shaders: 31 total including mirror_clone & spiegel_core_sdf
+        self.assertEqual(len(bm.CORE_SHADER_NAMES), 31)
         self.assertIn('mirror_clone', bm.CORE_SHADER_NAMES)
-        self.assertIn('mirror_refraction', bm.CORE_SHADER_NAMES)
         self.assertIn('spiegel_core_sdf', bm.CORE_SHADER_NAMES)
 
         # 2. Full Raymarched SDF spiegel_core_sdf shader files exist; orphaned legacy GeckoLib core assets removed
@@ -1099,13 +1097,12 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
         with Image.open(os.path.join(res_root, 'textures', 'entity', 'frieren_echo.png')) as skin:
             self.assertEqual(skin.size, (64, 64))
 
-        # 4. 6 custom Spiegel .ogg SFX files exist with valid OggS header
+        # 4. 5 custom Spiegel .ogg SFX files exist with valid OggS header
         for sfx in (
             'spiegel_awaken',
             'spiegel_shield_deflect',
             'spiegel_blindspot_chime',
             'spiegel_core_shatter',
-            'mirror_refraction_cast',
             'mirror_clone_swap',
         ):
             ogg_path = os.path.join(res_root, 'sounds', f'{sfx}.ogg')
@@ -1115,10 +1112,10 @@ class TestProgressionRecipesAndFocusTags(unittest.TestCase):
 
     def test_spiegel_phase_d_verifier_invariants(self):
         # 1. Core verifier lists stay strictly aligned with v3.2.0 Spiegel + King's Tomb + Convergent Zoltraak scope
-        self.assertEqual(len(bm.CORE_SHADER_NAMES), 32)
-        self.assertEqual(len(bm.EXPECTED_RECIPES), 20)
-        self.assertEqual(len(bm.BOUND_SCROLL_RECIPES), 8)
-        self.assertEqual(len(bm.REQUIRED_ASSETS), 123)
+        self.assertEqual(len(bm.CORE_SHADER_NAMES), 31)
+        self.assertEqual(len(bm.EXPECTED_RECIPES), 19)
+        self.assertEqual(len(bm.BOUND_SCROLL_RECIPES), 7)
+        self.assertEqual(len(bm.REQUIRED_ASSETS), 119)
         for req_model in (
             'assets/zoltraak_cinematic/models/item/spiegel_shard.json',
             'assets/zoltraak_cinematic/models/item/first_class_privilege.json',

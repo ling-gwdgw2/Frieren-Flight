@@ -63,6 +63,7 @@ public class ZoltraakCinematicMod {
         if (event.getConfig().getSpec() != ZoltraakCinematicConfig.SPEC) {
             return;
         }
+        ZoltraakCinematicConfig.migrateIfNeeded();
         ZoltraakCinematicConfig.invalidateCaches();
     }
 
@@ -70,6 +71,7 @@ public class ZoltraakCinematicMod {
         if (event.getConfig().getSpec() != ZoltraakCinematicConfig.SPEC) {
             return;
         }
+        ZoltraakCinematicConfig.migrateIfNeeded();
         ZoltraakCinematicConfig.invalidateCaches();
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         if (server != null && server.isRunning()) {
@@ -107,7 +109,6 @@ public class ZoltraakCinematicMod {
             event.accept(ModCinematicItems.TOMB_WARDED_STONE.get());
             event.accept(ModCinematicItems.KINGS_VAULT_DOOR.get());
             event.accept(ModCinematicItems.KINGS_TOMB_LOCATOR.get());
-            event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.MIRROR_REFRACTION.get(), 1, 1));
             event.accept(com.frierenflight.zoltraakcinematic.item.BoundSpellScrollItem.createVanillaScrollStack(ModCinematicSpells.MIRROR_CLONE.get(), 1, 1));
             event.accept(ModCinematicItems.SPIEGEL_SPAWN_EGG.get());
         }

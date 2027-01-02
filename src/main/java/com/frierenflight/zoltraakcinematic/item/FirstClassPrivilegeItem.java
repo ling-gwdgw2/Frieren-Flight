@@ -31,8 +31,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * First-Class Mage Privilege ({@code first_class_privilege}):
  * Tier 2.5 Curios Charm relic crafted from Spiegel Crystal Shards.
  * Grants +10% Cast Speed, +10% Cooldown Reduction, +100 Max Mana, plus an active combat passive:
- * successful Defense Barrier absorptions or Mirror Refraction reflections/parries refund 1.5s
- * (configurable, throttled to 1/sec) from active Defense Magic &amp; Mirror Refraction cooldowns.
+ * successful Defense Barrier absorptions refund 1.5s
+ * (configurable, throttled to 1/sec) from active Defense Magic cooldown.
  */
 public class FirstClassPrivilegeItem extends ZoltraakCurioItem {
 
@@ -52,9 +52,9 @@ public class FirstClassPrivilegeItem extends ZoltraakCurioItem {
 
     /**
      * Triggers the defensive cooldown refund passive when {@code owner} blocks damage with
-     * {@code DefenseBarrierEntity} or reflects/parries with {@code MirrorRefractionEntity}.
+     * {@code DefenseBarrierEntity}.
      *
-     * @return {@code true} if at least one defensive cooldown was reduced.
+     * @return {@code true} if the Defense Magic cooldown was reduced.
      */
     public static boolean onDefensiveSuccess(@Nullable LivingEntity owner) {
         if (!(owner instanceof ServerPlayer player) || !player.isAlive()) {
@@ -86,10 +86,8 @@ public class FirstClassPrivilegeItem extends ZoltraakCurioItem {
 
         Map<String, CooldownInstance> map = cooldowns.getSpellCooldowns();
         String defenseId = ModCinematicSpells.DEFENSE_MAGIC.get().getSpellId();
-        String refractionId = ModCinematicSpells.MIRROR_REFRACTION.get().getSpellId();
 
         boolean changed = refundSpellCooldown(cooldowns, map, defenseId, refundTicks);
-        changed |= refundSpellCooldown(cooldowns, map, refractionId, refundTicks);
 
         if (changed) {
             LAST_REFUND_TICK.put(pid, now);

@@ -102,7 +102,7 @@ public final class ZoltraakChargeMathTest {
             double circleH = ZoltraakChargeMath.computeCircleRadius(r, false);
             double circleC = ZoltraakChargeMath.computeCircleRadius(r, true);
             double anchor = ZoltraakChargeMath.computeAnchorForwardOffset(r);
-            float dmg = ZoltraakChargeMath.computeDamageMultiplier(r, 2.85);
+            float dmg = ZoltraakChargeMath.computeDamageMultiplier(r, 8.0);
             double hitbox = ZoltraakChargeMath.computeHitboxRadius(r);
             double splash = ZoltraakChargeMath.computeSplashMultiplier(r, 1.35);
             double drill = ZoltraakChargeMath.computeDrillRadiusMultiplier(r);
@@ -163,8 +163,9 @@ public final class ZoltraakChargeMathTest {
         assertNear(4.559d, ZoltraakChargeMath.computeHitboxRadius(1.0f), 1.0e-5d, "100% visual-synced hitbox radius = 4.559m (0.94 * 4.85)");
         assertNear(0.78f, ZoltraakChargeMath.computeImpactVfxScale(0.0f), 1.0e-5f, "0% impact VFX scale = 0.78");
         assertNear(2.65f, ZoltraakChargeMath.computeImpactVfxScale(1.0f), 1.0e-5f, "100% impact VFX scale = 2.65");
-        assertNear(1.00f, ZoltraakChargeMath.computeDamageMultiplier(0.0f, 2.85), 1.0e-5f, "0% damage mult = 1.0");
-        assertNear(2.85f, ZoltraakChargeMath.computeDamageMultiplier(1.0f, 2.85), 1.0e-5f, "100% damage mult = 2.85");
+        assertNear(1.00f, ZoltraakChargeMath.computeDamageMultiplier(0.0f, 8.0), 1.0e-5f, "0% damage mult = 1.0");
+        assertNear(8.00f, ZoltraakChargeMath.computeDamageMultiplier(1.0f, 8.0), 1.0e-5f, "100% damage mult = 8.0");
+        assertNear(12.00f, ZoltraakChargeMath.computeDamageMultiplier(1.0f, 99.0), 1.0e-5f, "Max damage mult upper clamp = 12.0");
         assertNear(0.55, ZoltraakChargeMath.computeSplashMultiplier(0.0f, 1.35), 1.0e-6, "0% splash mult = 0.55");
         assertNear(1.35, ZoltraakChargeMath.computeSplashMultiplier(1.0f, 1.35), 1.0e-6, "100% splash mult = 1.35");
         assertEquals(0, ZoltraakChargeMath.computeDrillDepthBonus(0.0f), "Tier 0 drill depth bonus = 0");
@@ -203,7 +204,7 @@ public final class ZoltraakChargeMathTest {
         assertEquals(10, ZoltraakCinematicConfig.getConvergentMinFireIntervalTicks(), "Default per-player shot CD = 10 ticks (0.5s)");
         assertNear(1.2, ZoltraakCinematicConfig.getConvergentBaseManaMultiplier(), 1.0e-6, "Default base mana mult = 1.2x");
         assertNear(2.4, ZoltraakCinematicConfig.getConvergentFullChargeManaMultiplier(), 1.0e-6, "Default full mana mult = 2.4x");
-        assertNear(2.85, ZoltraakCinematicConfig.getConvergentMaxDamageMultiplier(), 1.0e-6, "Default max damage mult = 2.85x");
+        assertNear(8.0, ZoltraakCinematicConfig.getConvergentMaxDamageMultiplier(), 1.0e-6, "Default max damage mult = 8.0x");
         assertNear(1.35, ZoltraakCinematicConfig.getConvergentMaxSplashMultiplier(), 1.0e-6, "Default max splash mult = 1.35x");
     }
 }

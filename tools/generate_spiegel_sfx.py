@@ -318,7 +318,6 @@ def main() -> int:
         ("spiegel_shield_deflect.ogg", synth_spiegel_shield_deflect),
         ("spiegel_blindspot_chime.ogg", synth_spiegel_blindspot_chime),
         ("spiegel_core_shatter.ogg", synth_spiegel_core_shatter),
-        ("mirror_refraction_cast.ogg", synth_mirror_refraction_cast),
         ("mirror_clone_swap.ogg", synth_mirror_clone_swap),
         ("kings_vault_locked.ogg", synth_kings_vault_locked),
         ("kings_vault_unseal.ogg", synth_kings_vault_unseal),

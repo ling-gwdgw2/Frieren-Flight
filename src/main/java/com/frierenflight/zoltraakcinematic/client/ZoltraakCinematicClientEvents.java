@@ -617,7 +617,6 @@ public class ZoltraakCinematicClientEvents {
         event.registerEntityRenderer(ModCinematicEntities.SPIEGEL_CORE.get(), com.frierenflight.zoltraakcinematic.client.renderer.SpiegelCoreRenderer::new);
         event.registerEntityRenderer(ModCinematicEntities.MIRROR_CLONE.get(), com.frierenflight.zoltraakcinematic.client.renderer.MirrorHumanoidRenderer::new);
         event.registerEntityRenderer(ModCinematicEntities.FRIEREN_ECHO.get(), com.frierenflight.zoltraakcinematic.client.renderer.MirrorHumanoidRenderer::new);
-        event.registerEntityRenderer(ModCinematicEntities.MIRROR_REFRACTION.get(), com.frierenflight.zoltraakcinematic.client.renderer.MirrorRefractionRenderer::new);
         event.registerBlockEntityRenderer(ModCinematicBlocks.QUAL_SEALING_STONE_BE.get(), QualSealingStoneRenderer::new);
         event.registerBlockEntityRenderer(ModCinematicBlocks.SPIEGEL_PEDESTAL_BE.get(), com.frierenflight.zoltraakcinematic.client.renderer.SpiegelPedestalRenderer::new);
         event.registerBlockEntityRenderer(ModCinematicBlocks.KINGS_VAULT_DOOR_BE.get(), com.frierenflight.zoltraakcinematic.client.renderer.KingsVaultDoorRenderer::new);

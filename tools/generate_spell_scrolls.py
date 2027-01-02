@@ -1054,7 +1054,6 @@ SCROLL_TARGETS: List[Tuple[str, Callable[[int], PixelCanvas]]] = [
     ("scroll_flight", render_flight_frame),
     ("scroll_gargantua", render_gargantua_frame),
     ("scroll_explosion", render_explosion_frame),
-    ("scroll_mirror_refraction", render_mirror_refraction_frame),
     ("scroll_mirror_clone", render_mirror_clone_frame),
     ("scroll_ordinary_magic", render_zoltraak_frame),
 ]

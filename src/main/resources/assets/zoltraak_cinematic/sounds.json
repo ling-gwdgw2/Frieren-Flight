@@ -206,15 +206,6 @@
       }
     ]
   },
-  "mirror_refraction_cast": {
-    "subtitle": "subtitles.zoltraak_cinematic.mirror_refraction_cast",
-    "sounds": [
-      {
-        "name": "zoltraak_cinematic:mirror_refraction_cast",
-        "attenuation_distance": 40
-      }
-    ]
-  },
   "mirror_clone_swap": {
     "subtitle": "subtitles.zoltraak_cinematic.mirror_clone_swap",
     "sounds": [

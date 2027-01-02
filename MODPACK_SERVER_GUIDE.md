@@ -15,16 +15,16 @@ Use this matrix to see **what can be customized**, **which layer controls it**, 
 
 | Customization Goal | Mechanism / Location | Applies When | Notes |
 | :--- | :--- | :--- | :--- |
-| Spell damage multipliers, ranges, splash radii, Convergent curves, barrage speed/homing, barrier HP/duration, Flight mana drain, boss stats, relic bonuses, PvP multiplier, dimension locks, entity caps | `config/zoltraak_cinematic-common.toml` (`104` options) | **Live reload** *(31 client-visible fields auto-sync via S2C Protocol v2)* | See [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) for all 104 keys. Swap held slot once to refresh Frieren's Staff attribute modifiers after live reload. |
+| Spell damage multipliers, ranges, splash radii, Convergent curves, barrage speed/homing, barrier HP/duration, Flight mana drain, boss stats, relic bonuses, PvP multiplier, dimension locks, entity caps | `config/zoltraak_cinematic-common.toml` (`104` options incl. internal `configVersion`) | **Live reload** *(30 client-visible fields auto-sync via S2C Protocol v2)* | See [`CONFIG_GUIDE.md`](CONFIG_GUIDE.md) for all 104 keys. Swap held slot once to refresh Frieren's Staff attribute modifiers after live reload. |
 | Per-spell **Enable/Disable**, **Cooldown**, **Mana Cost multiplier**, **Spell Power multiplier**, **Max Level**, **Min Rarity**, **Allow Scroll Forge Crafting** | `config/irons_spellbooks-server.toml` (`[Spells."zoltraak_cinematic:<id>"]`) | Server restart / config reload | Managed by **Iron's Spells 'n Spellbooks**, not `zoltraak_cinematic-common.toml`. See [Section 4](#4-layer-2--per-spell-balance-via-irons-spellbooks). |
 | Block protection against Zoltraak drilling & Explosion craters | Datapack Block Tags (`#zoltraak_cinematic:beam_unbreakable`, `#zoltraak_cinematic:explosion_unbreakable`) | `/reload` | Evaluated alongside claim mods, Bedrock, Obsidian-tier hardness, and containers. |
 | Mob immunity to Gargantua pull/blast, all mod spells, or Chronos Time Watch; custom boss classification | Datapack Entity Type Tags (`4` tags) | `/reload` | See [Section 5.1](#51-datapack-tags-9-mod-tags). |
 | Scroll Forge focus items for Ordinary Magic & Black Hole schools | Datapack Item Tags (`#zoltraak_cinematic:ordinary_magic_focus`, `#zoltraak_cinematic:black_hole_focus`) | `/reload` | Automatically wired into `#irons_spellbooks:school_focus`. |
-| Crafting recipes & bound scroll recipes (`20` recipes) | Datapack `recipe(s)/` or KubeJS `ServerEvents.recipes` | `/reload` | Crafted scrolls must output `irons_spellbooks:scroll` for Inscription Table compatibility. |
+| Crafting recipes & bound scroll recipes (`19` recipes) | Datapack `recipe(s)/` or KubeJS `ServerEvents.recipes` | `/reload` | Crafted scrolls must output `irons_spellbooks:scroll` for Inscription Table compatibility. |
 | Boss drops, King's Tomb chest loot, block drops (`6` loot tables) | Datapack `loot_table(s)/` or LootJS | `/reload` | Multiplayer bonus boss drops are toggled via `[server_rules].qualRaidBonusDrops`. |
 | Curios slot assignments (`charm`, `necklace`, `ring`, `spellbook`) | Datapack `data/curios/tags/item(s)/` | `/reload` | See [Section 5.4](#54-curios-slot-integration). |
 | **Ruins of the King's Tomb** spawn distance, biomes, structure exclusion, or disabling natural spawn | Datapack `worldgen/structure/` & `worldgen/structure_set/` | **New worlds / ungenerated chunks** | `minSpawnDistanceBlocks` / `maxSpawnDistanceBlocks` in TOML are informational only — override the `structure_set` JSON to change worldgen radius. |
-| Conditional gameplay rules, GameStages boss/vault gating, region-specific nerfs, dynamic Flight mana scaling, Mirror Refraction / Clone overrides | **13 Native Server Events** (`com.frierenflight.zoltraakcinematic.api.event.*`) via **KubeJS** or **Java Addon** | `/reload` *(KubeJS)* / restart *(Java)* | Posted natively to `NeoForge.EVENT_BUS` (1.21.1) and `MinecraftForge.EVENT_BUS` (1.20.1). See [Section 6](#6-layer-4--public-server-events-api-kubejs--java-addons). |
+| Conditional gameplay rules, GameStages boss/vault gating, region-specific nerfs, dynamic Flight mana scaling, Spiegel Clone overrides | **12 Native Server Events** (`com.frierenflight.zoltraakcinematic.api.event.*`) via **KubeJS** or **Java Addon** | `/reload` *(KubeJS)* / restart *(Java)* | Posted natively to `NeoForge.EVENT_BUS` (1.21.1) and `MinecraftForge.EVENT_BUS` (1.20.1). See [Section 6](#6-layer-4--public-server-events-api-kubejs--java-addons). |
 | Item/entity/GUI/scroll textures, localization (`en_us` / `th_th`), custom `.ogg` audio | Standard **Resource Pack** | `F3 + T` *(client)* | Original `.png` and `.ogg` assets may also be freely extracted/modified under [`LICENSE`](LICENSE). |
 | Client visuals (glow, shader quality, 1st-person beam/barrier/circle views, flashes, shake, cutscenes, volume) | `config/zoltraak_cinematic-client.toml` (`35` options) | **Real-time** *(per client)* | Modpacks may ship a default `zoltraak_cinematic-client.toml`, while letting players tune it in-game via `\`, Mods menu, or Sodium/Embeddium Video Settings. |
 
@@ -36,7 +36,7 @@ To prevent modpack developers from hunting for toggles that do not exist, the fo
 2. **Defense Barrier Mode Ratio (`0.75×`):** The 360° Geodesic Dome (`X`) always trades **25% durability** (`0.75×` capacity) compared to the Front Directional Shield (`Z`, `1.0×`), uses the same base mana cost, and allows a free (`0 MP`) `Z → X` conversion within `<= 20` ticks (`1.0s`) that preserves remaining HP percentage without healing or extending duration. *(Overall HP and duration scale via `[barrier].hpScale` and `[barrier].durationTicks`; per-hit absorption can be modified dynamically via `DefenseBarrierAbsorbEvent`.)*
 3. **Scroll Hotkey Anti-Exploit Guard:** The `X`, `Z`, and `V` hotkeys scan equipped spellbooks (Curios/hands) and—if `allowInventorySpellbookHotkeys = true`—non-scroll spellbooks in inventory, but **always exclude single-use scrolls** to prevent infinite unconsumed casts.
 4. **Mirror Clone Built-in Safety Floor:** `[spiegel].mirrorCloneBlacklistedSpells` appends to—and never disables—the mod's built-in teleport, summon, and ultimate spell guards on Mirror Clones.
-5. **Client Shaders, Procedural Geometry & Bytecode:** The 32 GLSL 150 core shaders (`assets/zoltraak_cinematic/shaders/core/*`), procedural rendering pipelines, and Java/Mixin code are **All Rights Reserved** under [`LICENSE`](LICENSE) and are not supported as modpack override targets.
+5. **Client Shaders, Procedural Geometry & Bytecode:** The 31 GLSL 150 core shaders (`assets/zoltraak_cinematic/shaders/core/*`), procedural rendering pipelines, and Java/Mixin code are **All Rights Reserved** under [`LICENSE`](LICENSE) and are not supported as modpack override targets.
 
 ---
 
@@ -63,12 +63,17 @@ Because **Zoltraak: Cinematic Edition** supports both loaders from a single sour
 
 ## 3. Layer 1 — Server Config (`zoltraak_cinematic-common.toml`) & S2C Sync
 
-`config/zoltraak_cinematic-common.toml` is organized into **11 sections (`104` options)**:
+`config/zoltraak_cinematic-common.toml` is organized into **11 sections** plus the root-level internal `configVersion` key (**`104` options total**):
 `[gargantua]`, `[flight]`, `[beams]`, `[barrage]`, `[barrier]`, `[qual_boss]`, `[items]`, `[explosion_magic]`, `[server_rules]`, `[spiegel]`, and `[kings_tomb]`.
+
+### Automatic `configVersion` Smart Migration
+- Starting in `v3.2.0`, `zoltraak_cinematic-common.toml` tracks an internal root-level `configVersion` key (current schema: `1`; missing key treated as legacy `0` after `SPEC.correct()`).
+- On boot and live reload, **non-destructive value-checked migration** updates only *untouched legacy defaults* (e.g., `v0 -> v1` upgrades `beams.convergentMaxDamageMultiplier` from `2.85` to `8.0`) and logs every change, while preserving any customized server/modpack values and advancing `configVersion` once.
+- **Modpack Packaging Tip:** Launch your pack once after updating `zoltraak_cinematic` so your shipped `config/zoltraak_cinematic-common.toml` already contains the current `configVersion` (preventing a one-time rewrite of player-side custom comments on first launch). Read-only `/config` mounts are handled gracefully without crashing startup.
 
 ### S2C Config Sync Behavior
 - On dedicated servers, the **server's** `zoltraak_cinematic-common.toml` is authoritative.
-- **31 client-relevant gameplay fields** (spell ranges, damage scales, splash/blast radii, Convergent charge/interval/mana/damage/splash curves, barrage homing/interval/lifetime/range, barrier HP/duration, flight base drain/save/auto-fly, Mirror Refraction multiplier, Explosion cast time/range, and Frieren's Staff bonuses) are automatically pushed to remote clients via S2C `ServerConfigSyncPayload` / `ForgeServerConfigSyncPacket` (**Protocol `v2`**) on player join and on live TOML reload.
+- **30 client-relevant gameplay fields** (spell ranges, damage scales, splash/blast radii, Convergent charge/interval/mana/damage/splash curves, barrage homing/interval/lifetime/range, barrier HP/duration, flight base drain/save/auto-fly, Explosion cast time/range, and Frieren's Staff bonuses) are automatically pushed to remote clients via S2C `ServerConfigSyncPayload` / `ForgeServerConfigSyncPacket` (**Protocol `v2`**) on player join and on live TOML reload.
 - Clients do **not** need matching `common.toml` files to see accurate tooltips, cast preview rings, or client-predicted ranges.
 
 ### Ready-to-Use Server & Modpack Profiles
@@ -138,7 +143,7 @@ Core per-spell RPG parameters—**Enabled**, **Cooldown**, **Mana Cost multiplie
 config/irons_spellbooks-server.toml
 ```
 
-### Complete Spell Registry & Built-In Defaults (`12` Spells)
+### Complete Spell Registry & Built-In Defaults (`11` Spells)
 
 | Spell ID (`zoltraak_cinematic:...`) | School | Min Rarity | Max Lv | Default Cooldown | Base Mana (+/Lv) | Scroll Forge Craft | Dungeon Loot |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -150,7 +155,6 @@ config/irons_spellbooks-server.toml
 | `corrupted_barrage` | `ordinary_magic` | `EPIC` | `1` | `16.0s` | `18` *(continuous)* | No *(Recipe)* | No |
 | `defense` | `ordinary_magic` | `UNCOMMON` | `10` | `10.0s` | `60` (`+6`) | Yes | Yes |
 | `flight` | `ordinary_magic` | `RARE` | `5` | `1.0s` | `25` *(ignition)* | Yes | Yes |
-| `mirror_refraction` | `ordinary_magic` | `EPIC` | `5` | `9.0s` | `55` (`+10`) | No *(Recipe)* | No |
 | `mirror_clone` | `ordinary_magic` | `LEGENDARY` | `5` | `26.0s` | `140` (`+20`) | No *(Recipe)* | No |
 | `gargantua` | `black_hole` | `LEGENDARY` | `1` | `600.0s` | `1000` | Yes (`Singularity Shard`) | No |
 | `explosion` | `irons_spellbooks:fire` | `LEGENDARY` | `1` | `120.0s` | `1000` | No *(Recipe)* | No |
@@ -214,11 +218,11 @@ All paths below show **NeoForge 1.21.1** singular paths first; apply the table i
 | `data/zoltraak_cinematic/loot_table/blocks/spiegel_pedestal.json` | Block drop when mining a player-placed `spiegel_pedestal`. |
 | `data/zoltraak_cinematic/loot_table/blocks/tomb_warded_stone.json` | Block drop when mining `tomb_warded_stone` (if `allowBreakVaultWalls = true`). |
 
-### 5.3 Recipes & Bound Scroll Recipes (`20` Files)
+### 5.3 Recipes & Bound Scroll Recipes (`19` Files)
 
-All `20` recipe IDs under `data/zoltraak_cinematic/recipe/` (1.21.1) or `recipes/` (1.20.1):
+All `19` recipe IDs under `data/zoltraak_cinematic/recipe/` (1.21.1) or `recipes/` (1.20.1):
 - **Progression & Gear (12):** `arcane_mana_crystal`, `singularity_shard`, `frieren_staff`, `ordinary_grimoire`, `elder_sage_grimoire`, `mirror_lotus_ring`, `mana_concealment_pendant`, `chronos_dilatation_watch`, `first_class_privilege`, `qual_sealing_stone`, `spiegel_pedestal`, `kings_tomb_locator`.
-- **Bound Spell Scrolls (8):** `convergent_zoltraak_scroll`, `corrupted_convergent_zoltraak_scroll`, `corrupted_zoltraak_scroll`, `corrupted_barrage_scroll`, `explosion_scroll`, `gargantua_scroll`, `mirror_refraction_scroll`, `mirror_clone_scroll`.
+- **Bound Spell Scrolls (7):** `convergent_zoltraak_scroll`, `corrupted_convergent_zoltraak_scroll`, `corrupted_zoltraak_scroll`, `corrupted_barrage_scroll`, `explosion_scroll`, `gargantua_scroll`, `mirror_clone_scroll`.
 
 > **Important for Bound Scroll Recipes:** Always output `irons_spellbooks:scroll` with the spell container payload so crafted scrolls work natively in Iron's Spellbooks' **Inscription Table**, **Arcane Anvil**, and **Alchemist Cauldron** (and automatically receive Zoltraak's animated 32×32 scroll artwork):
 
@@ -331,7 +335,6 @@ All **13** events live in package `com.frierenflight.zoltraakcinematic.api.event
 | `SpiegelAwakenEvent` | **Yes** | `level`, `pos`, `player` | `denyMessage` (`@Nullable Component`) | Fired when a player activates a Spiegel Mirror Pedestal. Canceling prevents awakening and displays `denyMessage`. |
 | `SpiegelCloneSpawnEvent` | **Yes** | `level`, `core`, `sourcePlayer`, `frierenEcho`, `copiedSpellIds` | `maxHealth` (`10.0..2048.0`) | Fired before a `MirrorCloneEntity` or `FrierenEchoEntity` joins a Spiegel encounter. |
 | `SpiegelCoreShatterEvent` | No | `level`, `core`, `breaker`, `blindspotKill`, `participatingPlayerCount` | *(read-only)* | Fired when `SpiegelCoreEntity` is shattered. |
-| `MirrorRefractionReflectEvent` | **Yes** | `level`, `mirrorOwner`, `incomingEntity`, `incomingAttacker`, `beamReflection`, `meleeParry` | `damageMultiplier` (`0.1..3.0`) | Fired before `MirrorRefractionEntity` reflects a projectile/beam or parries a frontal melee strike. Canceling lets the hit bypass the mirror. |
 | `KingsVaultUnlockEvent` | **Yes** | `level`, `doorPos`, `pedestalPos` | *(cancellable only)* | Fired right before a dungeon-bound `7×9` King's Vault Gate unseals after its linked Spiegel Core shatters. Canceling keeps the Royal Treasury sealed. |
 
 ---
@@ -396,17 +399,17 @@ NativeEvents.onEvent('com.frierenflight.zoltraakcinematic.api.event.FlightManaDr
 })
 ```
 
-#### 4. Cap Mirror Reflection Multiplier & Scale Spiegel Clones
+#### 4. Cap Spiegel Clone HP & Defense Barrier Absorption
 ```javascript
-NativeEvents.onEvent('com.frierenflight.zoltraakcinematic.api.event.MirrorRefractionReflectEvent', event => {
-    if (event.beamReflection) {
-        event.setDamageMultiplier(1.0) // Keep reflected Zoltraak beams at 1.0x instead of 1.25x
-    }
-})
-
 NativeEvents.onEvent('com.frierenflight.zoltraakcinematic.api.event.SpiegelCloneSpawnEvent', event => {
     if (!event.frierenEcho && event.maxHealth > 120.0) {
         event.setMaxHealth(120.0)
+    }
+})
+
+NativeEvents.onEvent('com.frierenflight.zoltraakcinematic.api.event.DefenseBarrierAbsorbEvent', event => {
+    if (event.absorbAmount > 150.0) {
+        event.setAbsorbAmount(150.0) // Cap single-hit barrier drain
     }
 })
 ```
@@ -475,11 +478,11 @@ Full terms live in **[`LICENSE`](LICENSE)** (`All Rights Reserved` by `Aling7788
 ## 9. Appendix — Complete Registry ID Reference (`zoltraak_cinematic`)
 
 - **Schools (`2`):** `ordinary_magic`, `black_hole`
-- **Spells (`12`):** `zoltraak`, `convergent_zoltraak`, `corrupted_zoltraak`, `corrupted_convergent_zoltraak`, `zoltraak_barrage`, `corrupted_barrage`, `defense`, `flight`, `mirror_refraction`, `mirror_clone`, `gargantua`, `explosion`
+- **Spells (`11`):** `zoltraak`, `convergent_zoltraak`, `corrupted_zoltraak`, `corrupted_convergent_zoltraak`, `zoltraak_barrage`, `corrupted_barrage`, `defense`, `flight`, `mirror_clone`, `gargantua`, `explosion`
 - **Attributes (`4`):** `zoltraak_spell_power`, `zoltraak_magic_resist`, `black_hole_spell_power`, `black_hole_magic_resist`
 - **Mob Effects (`1`):** `flight`
 - **Damage Types (`2`):** `gargantua`, `explosion`
-- **Entities (`11`):** `zoltraak_beam`, `zoltraak_charge_circle`, `zoltraak_barrage_projectile`, `defense_barrier`, `qual_boss`, `gargantua`, `explosion`, `spiegel_core`, `mirror_clone`, `frieren_echo`, `mirror_refraction`
+- **Entities (`10`):** `zoltraak_beam`, `zoltraak_charge_circle`, `zoltraak_barrage_projectile`, `defense_barrier`, `qual_boss`, `gargantua`, `explosion`, `spiegel_core`, `mirror_clone`, `frieren_echo`
 - **Blocks (`5`):** `qual_sealing_stone`, `spiegel_pedestal`, `tomb_warded_stone`, `kings_vault_door`, `kings_vault_door_part`
 - **Items (`23`):** `frieren_staff`, `ordinary_grimoire`, `elder_sage_grimoire`, `mirror_lotus_ring`, `mana_concealment_pendant`, `corruption_core`, `chronos_dilatation_watch`, `first_class_privilege`, `arcane_mana_crystal`, `singularity_shard`, `horn_of_corruption`, `spiegel_shard`, `qual_sealing_stone`, `qual_spawn_egg`, `spiegel_pedestal`, `spiegel_spawn_egg`, `kings_tomb_locator`, `kings_vault_door`, `tomb_warded_stone`, `gargantua_scroll`, `corrupted_zoltraak_scroll`, `corrupted_barrage_scroll`, `explosion_scroll`
 - **Worldgen (`3`):** Structure `ruins_of_the_kings_tomb`, Placement `unique_ring`, Structure Tag `#zoltraak_cinematic:kings_tomb`

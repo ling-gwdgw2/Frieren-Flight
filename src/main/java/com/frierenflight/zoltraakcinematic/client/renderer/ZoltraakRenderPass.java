@@ -147,7 +147,6 @@ public final class ZoltraakRenderPass {
       QualSealingStoneRenderer.clearDeferred();
       GargantuaPreviewRenderer.clearDeferred();
       DefenseBarrierRenderer.clearDeferred();
-      MirrorRefractionRenderer.clearDeferred();
       SpiegelCoreRenderer.clearDeferred();
       QualBossRenderer.clearDeferred();
       ExplosionMagicRenderer.clearDeferred();
@@ -208,12 +207,11 @@ public final class ZoltraakRenderPass {
       boolean hasSealing = QualSealingStoneRenderer.hasDeferredDraw();
       boolean hasPreview = GargantuaPreviewRenderer.hasDeferredDraw();
       boolean hasBarrier = DefenseBarrierRenderer.hasDeferredDraw();
-      boolean hasMirrorRefraction = MirrorRefractionRenderer.hasDeferredDraw();
       boolean hasSpiegelCore = SpiegelCoreRenderer.hasDeferredDraw();
       boolean hasQual = QualBossRenderer.hasDeferredDraw();
       boolean hasExplosionCharge = ExplosionChargeRenderer.hasDeferredDraw();
       boolean hasExplosionMagic = ExplosionMagicRenderer.hasDeferredDraw();
-      if (DRAWS.isEmpty() && !hasBarrage && !hasChargeCircle && !hasSealing && !hasPreview && !hasBarrier && !hasMirrorRefraction && !hasSpiegelCore && !hasQual && !hasExplosionCharge && !hasExplosionMagic) {
+      if (DRAWS.isEmpty() && !hasBarrage && !hasChargeCircle && !hasSealing && !hasPreview && !hasBarrier && !hasSpiegelCore && !hasQual && !hasExplosionCharge && !hasExplosionMagic) {
          return;
       }
 
@@ -274,10 +272,6 @@ public final class ZoltraakRenderPass {
          }
          if (hasBarrier) {
             DefenseBarrierRenderer.renderIrisPhase1(BUFFERS, modelView);
-            BUFFERS.endBatch();
-         }
-         if (hasMirrorRefraction) {
-            MirrorRefractionRenderer.renderIrisPhase1(BUFFERS, modelView);
             BUFFERS.endBatch();
          }
          if (hasSpiegelCore) {
@@ -1651,12 +1645,11 @@ public final class ZoltraakRenderPass {
          boolean hasSealingDeferred = QualSealingStoneRenderer.hasDeferredDraw();
          boolean hasGargantuaPreviewDeferred = GargantuaPreviewRenderer.hasDeferredDraw();
          boolean hasBarrierDeferred = DefenseBarrierRenderer.hasDeferredDraw();
-         boolean hasMirrorRefractionDeferred = MirrorRefractionRenderer.hasDeferredDraw();
          boolean hasSpiegelCoreDeferred = SpiegelCoreRenderer.hasDeferredDraw();
          boolean hasQualVfxDeferred = QualBossRenderer.hasDeferredDraw();
          boolean hasExplosionChargeDeferred = ExplosionChargeRenderer.hasDeferredDraw();
          boolean hasExplosionMagicDeferred = ExplosionMagicRenderer.hasDeferredDraw();
-         if (!DRAWS.isEmpty() || hasBarrageDeferred || hasChargeCircleDeferred || hasSealingDeferred || hasGargantuaPreviewDeferred || hasBarrierDeferred || hasMirrorRefractionDeferred || hasSpiegelCoreDeferred || hasQualVfxDeferred || hasExplosionChargeDeferred || hasExplosionMagicDeferred) {
+         if (!DRAWS.isEmpty() || hasBarrageDeferred || hasChargeCircleDeferred || hasSealingDeferred || hasGargantuaPreviewDeferred || hasBarrierDeferred || hasSpiegelCoreDeferred || hasQualVfxDeferred || hasExplosionChargeDeferred || hasExplosionMagicDeferred) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null) {
                DRAWS.clear();
@@ -1665,7 +1658,6 @@ public final class ZoltraakRenderPass {
                QualSealingStoneRenderer.clearDeferred();
                GargantuaPreviewRenderer.clearDeferred();
                DefenseBarrierRenderer.clearDeferred();
-               MirrorRefractionRenderer.clearDeferred();
                SpiegelCoreRenderer.clearDeferred();
                QualBossRenderer.clearDeferred();
                ExplosionMagicRenderer.clearDeferred();
@@ -1747,10 +1739,6 @@ public final class ZoltraakRenderPass {
                      DefenseBarrierRenderer.renderDeferred(BUFFERS, modelView);
                   }
 
-                  if (hasMirrorRefractionDeferred) {
-                     MirrorRefractionRenderer.renderDeferred(BUFFERS, modelView);
-                  }
-
                   if (hasSpiegelCoreDeferred) {
                      SpiegelCoreRenderer.renderDeferred(BUFFERS, modelView);
                   }
@@ -1777,7 +1765,6 @@ public final class ZoltraakRenderPass {
                   QualSealingStoneRenderer.clearDeferred();
                   GargantuaPreviewRenderer.clearDeferred();
                   DefenseBarrierRenderer.clearDeferred();
-                  MirrorRefractionRenderer.clearDeferred();
                   SpiegelCoreRenderer.clearDeferred();
                   QualBossRenderer.clearDeferred();
                   ExplosionMagicRenderer.clearDeferred();

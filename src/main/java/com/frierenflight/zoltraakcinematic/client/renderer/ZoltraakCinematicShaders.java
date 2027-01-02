@@ -42,7 +42,6 @@ public final class ZoltraakCinematicShaders {
    public static ShaderInstance explosionPyroclast;
    public static ShaderInstance explosionPost;
    public static ShaderInstance mirrorClone;
-   public static ShaderInstance mirrorRefraction;
    public static ShaderInstance spiegelCoreSdf;
 
    private static com.mojang.blaze3d.shaders.AbstractUniform uZolBeamOptions;
@@ -53,7 +52,6 @@ public final class ZoltraakCinematicShaders {
    private static com.mojang.blaze3d.shaders.AbstractUniform uBlackBeamEndEye;
    private static com.mojang.blaze3d.shaders.AbstractUniform uMirrorCloneState;
    private static com.mojang.blaze3d.shaders.AbstractUniform uMirrorCloneTint;
-   private static com.mojang.blaze3d.shaders.AbstractUniform uMirrorRefractionState;
    private static com.mojang.blaze3d.shaders.AbstractUniform uSpiegelTime;
    private static com.mojang.blaze3d.shaders.AbstractUniform uSpiegelState;
    private static com.mojang.blaze3d.shaders.AbstractUniform uSpiegelCameraLocal;
@@ -112,12 +110,6 @@ public final class ZoltraakCinematicShaders {
       if (uMirrorCloneTint != null) uMirrorCloneTint.set(tintR, tintG, tintB, tintA);
    }
 
-   public static void setMirrorRefractionUniforms(float ageSec, float openScale, float flashStrength, float shatterProgress) {
-      if (mirrorRefraction != null && uMirrorRefractionState != null) {
-         uMirrorRefractionState.set(ageSec, openScale, flashStrength, shatterProgress);
-      }
-   }
-
    public static void setSpiegelCoreSharedUniforms(
       float timeSec, float spinRad, float bobOffset, float scale,
       float exposed01, float blindspot01, float deflectFlash01, float shatter01,
@@ -148,7 +140,7 @@ public final class ZoltraakCinematicShaders {
 
    @SubscribeEvent
    /**
-    * Registers all 32 custom Core GLSL 150 shaders for the Zoltraak Cinematic rendering pipeline.
+    * Registers all 31 custom Core GLSL 150 shaders for the Zoltraak Cinematic rendering pipeline.
     */
    public static void onRegisterShaders(RegisterShadersEvent e) {
       registerSafe(e, "cinematic_singularity_corona", s -> corona = s);
@@ -211,10 +203,6 @@ public final class ZoltraakCinematicShaders {
          mirrorClone = s;
          uMirrorCloneState = s != null ? s.safeGetUniform("MirrorState") : null;
          uMirrorCloneTint = s != null ? s.safeGetUniform("MirrorTint") : null;
-      });
-      registerSafe(e, "mirror_refraction", DefaultVertexFormat.POSITION_TEX_COLOR, s -> {
-         mirrorRefraction = s;
-         uMirrorRefractionState = s != null ? s.safeGetUniform("RefractionState") : null;
       });
       registerSafe(e, "spiegel_core_sdf", DefaultVertexFormat.POSITION_TEX_COLOR, s -> {
          spiegelCoreSdf = s;

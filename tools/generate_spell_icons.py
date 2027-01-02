@@ -857,7 +857,6 @@ def main() -> int:
         ("flight", make_flight),
         ("explosion", make_explosion),
         ("gargantua", make_gargantua),
-        ("mirror_refraction", make_mirror_refraction),
         ("mirror_clone", make_mirror_clone),
     ]
     OUT_DIR.mkdir(parents=True, exist_ok=True)

@@ -125,21 +125,19 @@ public final class BossAndConfigUiTest {
     public void serverBalanceSnapshotSanitizesBoundsAndAppliesOverlaySafely() {
         ServerBalanceSnapshot def = ServerBalanceSnapshot.defaults();
         assertNear(128.0, def.beamRange(), 1.0e-6, "Default beamRange");
-        assertNear(0.34, def.barrageHoming(), 1.0e-6, "Default barrageHoming included in 31-field snapshot");
+        assertNear(0.34, def.barrageHoming(), 1.0e-6, "Default barrageHoming included in 30-field snapshot");
         assertNear(72.0, def.explosionCastRange(), 1.0e-6, "Default explosionCastRange");
         assertNear(56.0, def.gargantuaCastRange(), 1.0e-6, "Default gargantuaCastRange");
         assertNear(0.10, def.staffCastSpeedBonus(), 1.0e-6, "Default staffCastSpeedBonus is 0.10");
         assertNear(0.15, def.staffManaRegenBonus(), 1.0e-6, "Default staffManaRegenBonus is 0.15");
-        assertNear(1.25, def.mirrorRefractionReflectMultiplier(), 1.0e-6, "Default mirrorRefractionReflectMultiplier is 1.25");
         assertEquals(100, def.convergentMaxChargeTicks(), "Default convergentMaxChargeTicks is 100");
         assertEquals(10, def.convergentMinFireIntervalTicks(), "Default convergentMinFireIntervalTicks is 10");
         assertNear(1.2, def.convergentBaseManaMultiplier(), 1.0e-6, "Default convergentBaseManaMultiplier is 1.2");
         assertNear(2.4, def.convergentFullChargeManaMultiplier(), 1.0e-6, "Default convergentFullChargeManaMultiplier is 2.4");
-        assertNear(2.85, def.convergentMaxDamageMultiplier(), 1.0e-6, "Default convergentMaxDamageMultiplier is 2.85");
+        assertNear(8.0, def.convergentMaxDamageMultiplier(), 1.0e-6, "Default convergentMaxDamageMultiplier is 8.0");
         assertNear(1.35, def.convergentMaxSplashMultiplier(), 1.0e-6, "Default convergentMaxSplashMultiplier is 1.35");
         assertNear(0.10, ZoltraakCinematicConfig.getStaffCastSpeedBonus(), 1.0e-6, "Config fallback staffCastSpeedBonus is 0.10");
         assertNear(0.15, ZoltraakCinematicConfig.getStaffManaRegenBonus(), 1.0e-6, "Config fallback staffManaRegenBonus is 0.15");
-        assertNear(1.25, ZoltraakCinematicConfig.getMirrorRefractionReflectMultiplier(), 1.0e-6, "Config fallback mirrorRefractionReflectMultiplier is 1.25");
 
         // Sanitizer must clamp out-of-range, negative, and NaN/Infinity inputs
         ServerBalanceSnapshot clamped = ServerBalanceSnapshot.sanitized(
@@ -150,7 +148,6 @@ public final class BossAndConfigUiTest {
                 5.0, 99999.0, 5.0,
                 0.0, 100.0, 999, 500.0,
                 5.0, -1.0,
-                9.0,
                 999, 1, Double.NaN, 99.0, -2.0, 0.1
         );
         assertNear(128.0, clamped.beamRange(), 1.0e-6, "NaN beamRange falls back to 128.0");
@@ -165,7 +162,6 @@ public final class BossAndConfigUiTest {
         assertNear(160.0, clamped.explosionCastRange(), 1.0e-6, "explosionCastRange clamps to max 160.0");
         assertNear(1.0, clamped.staffCastSpeedBonus(), 1.0e-6, "staffCastSpeedBonus clamps to max 1.0");
         assertNear(0.0, clamped.staffManaRegenBonus(), 1.0e-6, "staffManaRegenBonus clamps to min 0.0");
-        assertNear(2.5, clamped.mirrorRefractionReflectMultiplier(), 1.0e-6, "mirrorRefractionReflectMultiplier clamps to max 2.5");
         assertEquals(200, clamped.convergentMaxChargeTicks(), "convergentMaxChargeTicks clamps to max 200");
         assertEquals(2, clamped.convergentMinFireIntervalTicks(), "convergentMinFireIntervalTicks clamps to min 2");
         assertNear(1.2, clamped.convergentBaseManaMultiplier(), 1.0e-6, "NaN convergentBaseManaMultiplier falls back to 1.2");
@@ -183,7 +179,6 @@ public final class BossAndConfigUiTest {
                     80.0, 500.0, 40.0,
                     1.4, 30.0, 90, 48.0,
                     0.35, 0.50,
-                    1.85,
                     80, 14, 1.5, 3.0, 2.4, 1.2
             );
             ZoltraakCinematicConfig.applySyncedSnapshot(remote);
@@ -193,7 +188,6 @@ public final class BossAndConfigUiTest {
             assertNear(0.55, ZoltraakCinematicConfig.getBarrageHoming(), 1.0e-6, "Barrage homing reflects overlay");
             assertNear(48.0, ZoltraakCinematicConfig.getExplosionCastRange(), 1.0e-6, "Explosion cast range reflects overlay");
             assertNear(0.35, ZoltraakCinematicConfig.getStaffCastSpeedBonus(), 1.0e-6, "Staff cast speed reflects overlay");
-            assertNear(1.85, ZoltraakCinematicConfig.getMirrorRefractionReflectMultiplier(), 1.0e-6, "Mirror refraction multiplier reflects overlay");
             assertEquals(80, ZoltraakCinematicConfig.getConvergentMaxChargeTicks(), "convergentMaxChargeTicks reflects overlay");
             assertEquals(14, ZoltraakCinematicConfig.getConvergentMinFireIntervalTicks(), "convergentMinFireIntervalTicks reflects overlay");
             assertNear(1.5, ZoltraakCinematicConfig.getConvergentBaseManaMultiplier(), 1.0e-6, "convergentBaseManaMultiplier reflects overlay");
@@ -206,7 +200,6 @@ public final class BossAndConfigUiTest {
             ServerBalanceSnapshot localCaptured = ZoltraakCinematicConfig.captureSnapshot();
             assertNear(1.0, localCaptured.beamDamageScale(), 1.0e-6, "captureSnapshot ignores remote overlay");
             assertNear(72.0, localCaptured.explosionCastRange(), 1.0e-6, "captureSnapshot keeps local explosionCastRange");
-            assertNear(1.25, localCaptured.mirrorRefractionReflectMultiplier(), 1.0e-6, "captureSnapshot keeps local mirrorRefractionReflectMultiplier");
             assertEquals(10, localCaptured.convergentMinFireIntervalTicks(), "captureSnapshot keeps local convergentMinFireIntervalTicks");
             assertNear(1.35, localCaptured.convergentMaxSplashMultiplier(), 1.0e-6, "captureSnapshot keeps local convergentMaxSplashMultiplier");
         } finally {
@@ -214,7 +207,6 @@ public final class BossAndConfigUiTest {
         }
         assertFalse(ZoltraakCinematicConfig.hasSyncedSnapshot(), "Overlay cleared cleanly");
         assertNear(1.0, ZoltraakCinematicConfig.getBeamDamageScale(), 1.0e-6, "Cleared overlay restores local default");
-        assertNear(1.25, ZoltraakCinematicConfig.getMirrorRefractionReflectMultiplier(), 1.0e-6, "Cleared overlay restores default mirrorRefractionReflectMultiplier");
         assertEquals(10, ZoltraakCinematicConfig.getConvergentMinFireIntervalTicks(), "Cleared overlay restores default convergentMinFireIntervalTicks");
         assertNear(1.35, ZoltraakCinematicConfig.getConvergentMaxSplashMultiplier(), 1.0e-6, "Cleared overlay restores default convergentMaxSplashMultiplier");
         assertNear(1.0, ZoltraakCinematicConfig.getPvpDamageMultiplier(), 1.0e-6, "Default pvpDamageMultiplier is 1.0");
@@ -541,7 +533,7 @@ public final class BossAndConfigUiTest {
         assertEquals(3, SpellMath.resolveTooltipThemeBand(modId, modId, "explosion_scroll", true, null),
                 "explosion_scroll -> band 3");
 
-        // Band 4: SPIEGEL (4 items + 2 Mirror scrolls)
+        // Band 4: SPIEGEL (4 items + Mirror Clone scroll)
         for (String item : new String[]{
                 "spiegel_pedestal", "spiegel_shard", "spiegel_spawn_egg", "first_class_privilege"
         }) {
@@ -549,7 +541,7 @@ public final class BossAndConfigUiTest {
                     "SPIEGEL item " + item + " -> band 4");
         }
 
-        // Iron's Spells scrolls bound to all 12 mod spells
+        // Iron's Spells scrolls bound to all 11 mod spells
         assertEquals(0, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:zoltraak"), "scroll zoltraak -> 0");
         assertEquals(0, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:convergent_zoltraak"), "scroll convergent_zoltraak -> 0");
         assertEquals(0, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:zoltraak_barrage"), "scroll zoltraak_barrage -> 0");
@@ -560,7 +552,6 @@ public final class BossAndConfigUiTest {
         assertEquals(1, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:corrupted_barrage"), "scroll corrupted_barrage -> 1");
         assertEquals(2, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:gargantua"), "scroll gargantua -> 2");
         assertEquals(3, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:explosion"), "scroll explosion -> 3");
-        assertEquals(4, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:mirror_refraction"), "scroll mirror_refraction -> 4");
         assertEquals(4, SpellMath.resolveTooltipThemeBand(modId, "irons_spellbooks", "scroll", true, "zoltraak_cinematic:mirror_clone"), "scroll mirror_clone -> 4");
 
         // Non-mod exclusions stay untouched (-1)

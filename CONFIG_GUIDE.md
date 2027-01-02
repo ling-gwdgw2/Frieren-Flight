@@ -1,6 +1,6 @@
 # Zoltraak: Cinematic Edition — Player Configuration Guide
 
-> **Version:** `3.2.0` • **Minecraft:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `139` (`35` Visual/Audio + `104` Gameplay)
+> **Version:** `3.2.0` • **Minecraft:** NeoForge `1.21.1` & Forge `1.20.1` • **Total Options:** `139` (`35` Visual/Audio + `104` Gameplay incl. internal `configVersion`)
 >
 > A simple, easy-to-follow guide to customizing visuals, sound, performance, and gameplay in **Zoltraak: Cinematic Edition** — no coding required.
 >
@@ -149,7 +149,7 @@ Adjust how bright each spell glows (`0.0` = `0%` off, `1.0` = `100%` normal, `2.
 | `zoltraak` | `1.0` | `0.0` – `2.0` | Standard Zoltraak, Corrupted Zoltraak, and Convergent Zoltraak beams & magic circles |
 | `greatZoltraak` | `1.0` | `0.0` – `2.0` | Crouch-charged Great Zoltraak beams |
 | `barrage` | `1.0` | `0.0` – `2.0` | 24-circle Rapid Barrage arrays and bolts |
-| `barrier` | `1.0` | `0.0` – `2.0` | Defense Barrier glow seams, hit sparks, and Mirror Refraction mirrors *(shield outlines remain visible even at `0%`)* |
+| `barrier` | `1.0` | `0.0` – `2.0` | Defense Barrier glow seams and hit sparks *(shield outlines remain visible even at `0%`)* |
 | `gargantua` | `1.0` | `0.0` – `2.0` | Gargantua glowing ring, core, and aiming reticle |
 | `qual` | `1.0` | `0.0` – `2.0` | Qual boss aura, Sealing Stone ritual, Spiegel crystal core & pedestal, and Mirror Clone glow *(crystal outline stays visible even at `0%`)* |
 | `explosion` | `1.0` | `0.0` – `2.0` | Explosion Magic sky rings, strike beam, and fireball dome |
@@ -180,6 +180,7 @@ Adjust how bright each spell glows (`0.0` = `0%` off, `1.0` = `100%` normal, `2.
 You can find this file at `.minecraft/config/zoltraak_cinematic-common.toml` (or `server/config/` on a server). You don't need to touch everything — just edit the options you want!
 
 > **Helpful Notes:**
+> - **Automatic Default Upgrades (`configVersion`):** The top-level `configVersion` key is managed automatically by the mod (do not edit it manually). When a new update adjusts a default balance value, untouched old defaults are upgraded automatically while any value you customized yourself is preserved.
 > - **Time is in ticks:** `20 ticks = 1 second` (for example, `120 ticks = 6 seconds`, `240 ticks = 12 seconds`).
 > - **Multiplayer Sync:** On multiplayer servers, the server's settings control gameplay and automatically sync tooltips, spell ranges, staff bonuses, and blast preview sizes to all players *(if you change Frieren's Staff bonuses while in-game, switch hotbar slots once to see the updated stats)*.
 
@@ -238,7 +239,7 @@ You can find this file at `.minecraft/config/zoltraak_cinematic-common.toml` (or
 | `convergentMinFireIntervalTicks` | `10` | `2` – `40` | Shortest pause between Left-Click shots while holding Convergent Zoltraak (`10` = 0.5 seconds). |
 | `convergentBaseManaMultiplier` | `1.2` | `1.0` – `3.0` | Mana cost multiplier for firing Convergent Zoltraak at `0%` charge *(releasing without firing costs `0` mana)*. |
 | `convergentFullChargeManaMultiplier` | `2.4` | `1.0` – `6.0` | Mana cost multiplier for firing Convergent Zoltraak at `100%` full charge. |
-| `convergentMaxDamageMultiplier` | `2.85` | `1.0` – `6.0` | Damage multiplier at `100%` full charge for Convergent Zoltraak. |
+| `convergentMaxDamageMultiplier` | `8.0` | `1.0` – `12.0` | Damage multiplier at `100%` full charge for Convergent Zoltraak (`8.0` = `128` Human / `160` Corrupted base damage). |
 | `convergentMaxSplashMultiplier` | `1.35` | `0.55` – `4.0` | Splash radius multiplier at `100%` full charge for Convergent Zoltraak. |
 
 ---
@@ -331,7 +332,7 @@ You can find this file at `.minecraft/config/zoltraak_cinematic-common.toml` (or
 
 ---
 
-### 4.10 Spiegel Boss, Mirror Spells & Privilege Relic (`[spiegel]` — 17 Options)
+### 4.10 Spiegel Boss, Mirror Clone & Privilege Relic (`[spiegel]` — 16 Options)
 
 | Setting Name | Default | Range / Values | What It Does |
 | :--- | :---: | :---: | :--- |
@@ -348,10 +349,9 @@ You can find this file at `.minecraft/config/zoltraak_cinematic-common.toml` (or
 | `maxActiveSpiegelCoresPerLevel` | `2` | `0` – `16` | Max simultaneous Spiegel fights per dimension (`0` = unlimited). |
 | `spiegelPedestalResetSeconds` | `300` | `0` – `7200` | Cooldown (in seconds) before a dormant Spiegel Pedestal can be recharged with an Arcane Mana Crystal (`300` = 5 minutes). |
 | `mirrorCloneBlacklistedSpells` | `[]` | List of spell IDs | Extra spell IDs (e.g., `["modid:spell_name"]`) that Mirror Clones are never allowed to copy. |
-| `mirrorRefractionReflectMultiplier` | `1.25` | `0.5` – `2.5` | Damage multiplier when **Mirror Refraction** bounces a projectile or Zoltraak beam back at the attacker (`1.25` = 25% stronger). |
 | `maxActivePlayerMirrorClonesPerLevel` | `6` | `0` – `32` | Max player-summoned Mirror Clones allowed at the same time per dimension (`0` = unlimited). |
 | `mirrorCloneSummonDamageScale` | `0.45` | `0.10` – `1.50` | How strong a player-summoned Mirror Clone's spells are compared to yours (`0.45` = 45% of your spell power). |
-| `firstClassPrivilegeCooldownRefundTicks` | `30` | `0` – `200` | Cooldown time refunded on Defense Magic & Mirror Refraction when **First-Class Mage Privilege** triggers (`30` = 1.5 seconds; `0` = off). |
+| `firstClassPrivilegeCooldownRefundTicks` | `30` | `0` – `200` | Cooldown time refunded on Defense Magic when **First-Class Mage Privilege** triggers (`30` = 1.5 seconds; `0` = off). |
 
 ---
 

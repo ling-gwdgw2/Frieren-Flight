@@ -44,7 +44,6 @@ public final class ZoltraakScrollModelHandler {
             "flight",
             "gargantua",
             "explosion",
-            "mirror_refraction",
             "mirror_clone"
     };
 

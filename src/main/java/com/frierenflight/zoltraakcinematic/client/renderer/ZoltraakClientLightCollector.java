@@ -527,28 +527,6 @@ public final class ZoltraakClientLightCollector {
                 continue;
             }
 
-            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity mirror && mirror.isAlive()) {
-                if (barrierGlow <= 0.005f) continue;
-                if (camPos == null) camPos = new Vec3(camX, camY, camZ);
-                Vec3 mPos = mirror.getPosition(partialTick);
-                double mDist = camPos.distanceTo(mPos);
-                if (mDist < 72.0) {
-                    float mFade = ZoltraakLightBufferPacker.worldDistanceFade(mDist, 72.0);
-                    float flashBoost = mirror.getReflectFlashTicks() > 0 ? 1.55f : 1.0f;
-                    float mMult = mFade * flashBoost * Mth.clamp(barrierGlow, 0.0f, 2.0f);
-                    float mPeak = ZoltraakLightBufferPacker.linearizeHuePreserving(0.76f * mMult, 0.62f * mMult, 1.25f * mMult, SCRATCH_LIN_RGB);
-                    if (mPeak > 1.0e-4f) {
-                        emitter.emitPoint(
-                                mPos.x, mPos.y, mPos.z,
-                                8.5f * flashBoost,
-                                SCRATCH_LIN_RGB[0], SCRATCH_LIN_RGB[1], SCRATCH_LIN_RGB[2], mPeak,
-                                0.55f, false, 0.36f * mFade, ZoltraakLightBridge.PRIORITY_SPELL + 10.0
-                        );
-                    }
-                }
-                continue;
-            }
-
             if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.SpiegelCoreEntity spiegelCore
                     && (spiegelCore.isAlive() || spiegelCore.deathTime > 0)) {
                 if (camPos == null) camPos = new Vec3(camX, camY, camZ);
@@ -1500,26 +1478,6 @@ public final class ZoltraakClientLightCollector {
                 if (aux != null) {
                     if (auxPoints == null) auxPoints = new ArrayList<>(6);
                     auxPoints.add(aux);
-                }
-                continue;
-            }
-
-            if (entity instanceof com.frierenflight.zoltraakcinematic.entity.spiegel.MirrorRefractionEntity mirror && mirror.isAlive()) {
-                if (barrierGlow > 0.005f) {
-                    Vec3 mPos = mirror.getPosition(partial);
-                    double mDist = camPos.distanceTo(mPos);
-                    if (mDist < 72.0) {
-                        float mFade = distanceFade(mDist, 72.0, 0.75, false);
-                        float flashBoost = mirror.getReflectFlashTicks() > 0 ? 1.55f : 1.0f;
-                        float mMult = mFade * flashBoost * Mth.clamp(barrierGlow, 0.0f, 2.0f);
-                        double score = (0.85 * flashBoost * barrierGlow * mFade) / Math.max(3.5, mDist);
-                        if (auxPoints == null) auxPoints = new ArrayList<>(6);
-                        auxPoints.add(new AuxPointLight(
-                                mPos, 8.5f * flashBoost,
-                                0.76f * mMult, 0.62f * mMult, 1.25f * mMult,
-                                0.36f * mFade, score
-                        ));
-                    }
                 }
                 continue;
             }
